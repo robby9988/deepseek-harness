@@ -153,7 +153,13 @@ function parseRecord(line: string): GrepMatch | undefined {
   if (typeof data.lines !== 'object' || data.lines === null) throw malformedRecord('a match record has no line content')
   const lines = data.lines as { text?: unknown; bytes?: unknown }
   if (typeof lines.text === 'string') {
-    return { path: pathText, lineNumber: data.line_number, line: lines.text.replace(/\r?\n$/, '') }
+    const rawText = lines.text
+    let end = rawText.length
+    if (end > 0 && rawText.charCodeAt(end - 1) === 10) {
+      end--
+      if (end > 0 && rawText.charCodeAt(end - 1) === 13) end--
+    }
+    return { path: pathText, lineNumber: data.line_number, line: end === rawText.length ? rawText : rawText.slice(0, end) }
   }
   if (typeof lines.bytes === 'string') {
     return { path: pathText, lineNumber: data.line_number, line: '(line is not valid UTF-8)' }
@@ -170,10 +176,16 @@ function parseRecord(line: string): GrepMatch | undefined {
  */
 export function parseGrepMatches(stdout: string): GrepMatch[] {
   const matches: GrepMatch[] = []
-  for (const line of stdout.split('\n')) {
-    if (line.length === 0) continue
-    const match = parseRecord(line)
-    if (match !== undefined) matches.push(match)
+  let start = 0
+  const len = stdout.length
+  while (start < len) {
+    let end = stdout.indexOf('\n', start)
+    if (end === -1) end = len
+    if (end > start) {
+      const match = parseRecord(stdout.slice(start, end))
+      if (match !== undefined) matches.push(match)
+    }
+    start = end + 1
   }
   return matches
 }
@@ -323,16 +335,19 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
       const run = await runRipgrep(ctx, exec, 'grep', buildGrepCommand(input), caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
       if (run.noMatches) return { matches: [] }
 
-      const all: GrepMatch[] = []
-      for (const raw of parseGrepMatches(run.stdout)) {
-        const match: GrepMatch = {
-          path: toWorkdirRelative(raw.path, run.workdir),
-          lineNumber: raw.lineNumber,
-          line: raw.line,
+      const matches = parseGrepMatches(run.stdout)
+      // Ripgrep emits one file's matches contiguously; cache the last relativized path.
+      let lastRawPath: string | undefined
+      let lastRelPath = ''
+      for (let i = 0; i < matches.length; i++) {
+        const raw = matches[i] as GrepMatch
+        if (raw.path !== lastRawPath) {
+          lastRawPath = raw.path
+          lastRelPath = toWorkdirRelative(raw.path, run.workdir)
         }
-        all.push(match)
+        matches[i] = { path: lastRelPath, lineNumber: raw.lineNumber, line: raw.line }
       }
-      return { matches: all }
+      return { matches }
     },
     presentCall: presentGrepCall,
     presentResult: presentGrepResult,

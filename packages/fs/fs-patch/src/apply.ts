@@ -156,13 +156,34 @@ export function applyHunksJs(before: string, hunks: readonly PatchHunk[]): Apply
 
   // Stable ordering also preserves patch order for insertions at the same source index.
   replacements.sort((left, right) => left.start - right.start)
-  let lines = original
-  for (const replacement of replacements.reverse()) {
-    lines = [
-      ...lines.slice(0, replacement.start),
-      ...replacement.newLines,
-      ...lines.slice(replacement.start + replacement.oldLength),
-    ]
+  let nonOverlapping = true
+  for (let i = 1; i < replacements.length; i++) {
+    const prev = replacements[i - 1] as Replacement
+    const curr = replacements[i] as Replacement
+    if (prev.start + prev.oldLength > curr.start) {
+      nonOverlapping = false
+      break
+    }
+  }
+  let lines: string[]
+  if (nonOverlapping) {
+    lines = []
+    let cursor = 0
+    for (const replacement of replacements) {
+      for (let i = cursor; i < replacement.start; i++) lines.push(original[i] as string)
+      for (let i = 0; i < replacement.newLines.length; i++) lines.push(replacement.newLines[i] as string)
+      cursor = replacement.start + replacement.oldLength
+    }
+    for (let i = cursor; i < original.length; i++) lines.push(original[i] as string)
+  } else {
+    lines = original
+    for (const replacement of replacements.reverse()) {
+      lines = [
+        ...lines.slice(0, replacement.start),
+        ...replacement.newLines,
+        ...lines.slice(replacement.start + replacement.oldLength),
+      ]
+    }
   }
   if (lines.at(-1) !== '') lines.push('')
   return { ok: true, after: lines.join('\n') }

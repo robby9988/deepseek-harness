@@ -24,42 +24,52 @@ export class EventSourceParserStream extends TransformStream<string, EventSource
     let discardLf = false
     let eventName: string | undefined
     let eventId: string | undefined
-    let dataLines: string[] = []
-    let hasData = false
+    let singleData: string | undefined
+    let dataLines: string[] | undefined
 
     const dispatch = (controller: TransformStreamDefaultController<EventSourceMessage>) => {
-      if (!hasData) {
+      if (singleData === undefined && dataLines === undefined) {
         eventName = undefined
         return
       }
+      const data = dataLines !== undefined ? dataLines.join('\n') : (singleData as string)
       const message: EventSourceMessage = {
-        data: dataLines.join('\n'),
+        data,
         ...(eventName ? { event: eventName } : {}),
         ...(eventId !== undefined ? { id: eventId } : {}),
       }
       eventName = undefined
-      dataLines = []
-      hasData = false
+      singleData = undefined
+      dataLines = undefined
       controller.enqueue(message)
     }
 
     const processLine = (line: string, controller: TransformStreamDefaultController<EventSourceMessage>) => {
-      if (line === '') {
+      if (line.length === 0) {
         dispatch(controller)
         return
       }
-      if (line.startsWith(':')) {
-        options.onComment?.(line.slice(1).startsWith(' ') ? line.slice(2) : line.slice(1))
+      if (line.charCodeAt(0) === 58) {
+        options.onComment?.(line.charCodeAt(1) === 32 ? line.slice(2) : line.slice(1))
         return
       }
       const colonIdx = line.indexOf(':')
       const field = colonIdx === -1 ? line : line.slice(0, colonIdx)
-      let value = colonIdx === -1 ? '' : line.slice(colonIdx + 1)
-      if (value.startsWith(' ')) value = value.slice(1)
+      let value = ''
+      if (colonIdx !== -1) {
+        const valStart = line.charCodeAt(colonIdx + 1) === 32 ? colonIdx + 2 : colonIdx + 1
+        value = line.slice(valStart)
+      }
 
       if (field === 'data') {
-        dataLines.push(value)
-        hasData = true
+        if (dataLines !== undefined) {
+          dataLines.push(value)
+        } else if (singleData === undefined) {
+          singleData = value
+        } else {
+          dataLines = [singleData, value]
+          singleData = undefined
+        }
       } else if (field === 'event') {
         eventName = value
       } else if (field === 'id') {
@@ -75,27 +85,47 @@ export class EventSourceParserStream extends TransformStream<string, EventSource
         let text = chunk
         if (isFirstChunk) {
           isFirstChunk = false
-          if (text.startsWith('\uFEFF')) text = text.slice(1)
+          if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1)
         }
         let lineStart = 0
-        for (let i = 0; i < text.length; i++) {
-          const ch = text.charCodeAt(i)
-          if (discardLf) {
-            discardLf = false
-            if (ch === 10) {
-              lineStart = i + 1
-              continue
-            }
-          }
-          if (ch === 13 || ch === 10) {
-            const line = buffer + text.slice(lineStart, i)
-            buffer = ''
-            lineStart = i + 1
-            processLine(line, controller)
-            discardLf = ch === 13
-          }
+        const len = text.length
+        if (discardLf) {
+          discardLf = false
+          if (lineStart < len && text.charCodeAt(lineStart) === 10) lineStart++
         }
-        buffer += text.slice(lineStart)
+        let nextLf = text.indexOf('\n', lineStart)
+        let nextCr = text.indexOf('\r', lineStart)
+        while (nextLf !== -1 || nextCr !== -1) {
+          let breakIdx: number
+          let isCr: boolean
+          if (nextCr !== -1 && (nextLf === -1 || nextCr < nextLf)) {
+            breakIdx = nextCr
+            isCr = true
+          } else {
+            breakIdx = nextLf
+            isCr = false
+          }
+          const segment = text.slice(lineStart, breakIdx)
+          const line = buffer.length > 0 ? buffer + segment : segment
+          buffer = ''
+          processLine(line, controller)
+          if (isCr) {
+            if (breakIdx + 1 < len) {
+              lineStart = text.charCodeAt(breakIdx + 1) === 10 ? breakIdx + 2 : breakIdx + 1
+            } else {
+              lineStart = len
+              discardLf = true
+            }
+          } else {
+            lineStart = breakIdx + 1
+          }
+          if (nextLf !== -1 && nextLf < lineStart) nextLf = text.indexOf('\n', lineStart)
+          if (nextCr !== -1 && nextCr < lineStart) nextCr = text.indexOf('\r', lineStart)
+        }
+        if (lineStart < len) {
+          const tail = text.slice(lineStart)
+          buffer = buffer.length > 0 ? buffer + tail : tail
+        }
       },
       flush() {
         // Per WHATWG EventSource spec and DeepSeek Harness `sse.ts`,
