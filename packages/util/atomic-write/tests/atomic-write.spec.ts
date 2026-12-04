@@ -510,4 +510,19 @@ describe('withFileLock', () => {
     await holder
     expect(await patient).toBe('patient')
   })
+
+  it('recovers when a previous takeover claimant exited before removing the dead lock', async () => {
+    const deadClaimantPid = EXITED_PID - 1
+    probeExited([EXITED_PID, deadClaimantPid])
+    const dir = await scratch()
+    const target = join(dir, 'document')
+    const lockPath = `${target}.lock`
+    const held = record(EXITED_PID)
+    const claimPath = `${lockPath}.takeover-${createHash('sha256').update(held).digest('hex').slice(0, 16)}`
+    await writeFile(lockPath, held, { mode: 0o600 })
+    await writeFile(claimPath, record(deadClaimantPid), { mode: 0o600 })
+
+    const result = await withFileLock(target, async () => 'recovered', { waitMs: 1_000 })
+    expect(result).toBe('recovered')
+  })
 })

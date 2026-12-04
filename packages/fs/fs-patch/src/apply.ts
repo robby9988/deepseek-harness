@@ -105,7 +105,7 @@ interface PassIndex {
 
 /** Lazy per-pass normalized line cache + first-line inverted index shared across hunks. */
 class LineSearchCache {
-  private readonly passes: (PassIndex | undefined)[] = new Array(MATCH_PASSES.length)
+  private readonly passes: (PassIndex | undefined)[] = Array.from<PassIndex | undefined>({ length: MATCH_PASSES.length })
 
   constructor(private readonly lines: readonly string[]) {}
 
