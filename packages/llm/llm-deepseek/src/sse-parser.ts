@@ -46,7 +46,7 @@ export class EventSourceParserStream extends TransformStream<string, EventSource
         return
       }
       const message: EventSourceMessage = {
-        data: dataLines.join('\n'),
+        data: dataLines.length === 1 ? (dataLines[0] as string) : dataLines.join('\n'),
         ...(eventName ? { event: eventName } : {}),
         ...(eventId !== undefined ? { id: eventId } : {}),
       }
@@ -58,18 +58,18 @@ export class EventSourceParserStream extends TransformStream<string, EventSource
     }
 
     const processLine = (line: string, controller: TransformStreamDefaultController<EventSourceMessage>) => {
-      if (line === '') {
+      if (line.length === 0) {
         dispatch(controller)
         return
       }
-      if (line.startsWith(':')) {
-        options.onComment?.(line.slice(1).startsWith(' ') ? line.slice(2) : line.slice(1))
+      if (line.charCodeAt(0) === 58) {
+        options.onComment?.(line.charCodeAt(1) === 32 ? line.slice(2) : line.slice(1))
         return
       }
       const colonIdx = line.indexOf(':')
       const field = colonIdx === -1 ? line : line.slice(0, colonIdx)
       let value = colonIdx === -1 ? '' : line.slice(colonIdx + 1)
-      if (value.startsWith(' ')) value = value.slice(1)
+      if (value.charCodeAt(0) === 32) value = value.slice(1)
 
       if (field === 'data') {
         eventChars += value.length + (hasData ? 1 : 0)
@@ -93,28 +93,40 @@ export class EventSourceParserStream extends TransformStream<string, EventSource
         let text = chunk
         if (isFirstChunk) {
           isFirstChunk = false
-          if (text.startsWith('\uFEFF')) text = text.slice(1)
+          if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1)
         }
         let lineStart = 0
-        for (let i = 0; i < text.length; i++) {
-          const ch = text.charCodeAt(i)
-          if (discardLf) {
-            discardLf = false
-            if (ch === 10) {
-              lineStart = i + 1
-              continue
-            }
+        if (discardLf) {
+          discardLf = false
+          if (text.charCodeAt(0) === 10) lineStart = 1
+        }
+        // Native indexOf scan avoids per-character JS loop overhead on large SSE payloads.
+        let nextLf = text.indexOf('\n', lineStart)
+        let nextCr = text.indexOf('\r', lineStart)
+        while (nextLf !== -1 || nextCr !== -1) {
+          const isCr = nextCr !== -1 && (nextLf === -1 || nextCr < nextLf)
+          const idx = isCr ? nextCr : nextLf
+          const segmentLen = idx - lineStart
+          if (buffer.length + segmentLen > maxLineChars) {
+            throw new RangeError(`SSE line exceeded maximum length of ${maxLineChars} characters`)
           }
-          if (ch === 13 || ch === 10) {
-            const segmentLen = i - lineStart
-            if (buffer.length + segmentLen > maxLineChars) {
-              throw new RangeError(`SSE line exceeded maximum length of ${maxLineChars} characters`)
+          const line = buffer.length === 0 ? text.slice(lineStart, idx) : buffer + text.slice(lineStart, idx)
+          buffer = ''
+          processLine(line, controller)
+          if (isCr) {
+            if (idx + 1 < text.length) {
+              lineStart = text.charCodeAt(idx + 1) === 10 ? idx + 2 : idx + 1
+            } else {
+              lineStart = text.length
+              discardLf = true
             }
-            const line = buffer.length === 0 ? text.slice(lineStart, i) : buffer + text.slice(lineStart, i)
-            buffer = ''
-            lineStart = i + 1
-            processLine(line, controller)
-            discardLf = ch === 13
+            nextCr = lineStart < text.length ? text.indexOf('\r', lineStart) : -1
+            if (nextLf !== -1 && nextLf < lineStart) {
+              nextLf = lineStart < text.length ? text.indexOf('\n', lineStart) : -1
+            }
+          } else {
+            lineStart = idx + 1
+            nextLf = lineStart < text.length ? text.indexOf('\n', lineStart) : -1
           }
         }
         const tailLen = text.length - lineStart
