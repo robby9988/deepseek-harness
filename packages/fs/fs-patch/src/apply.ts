@@ -6,6 +6,36 @@
 
 import type { ApplyHunksResult, PatchHunk } from './types.ts'
 
+type ApplyHunksFn = (before: string, hunks: readonly PatchHunk[]) => ApplyHunksResult
+
+function loadNativeApplyHunks(): ApplyHunksFn | undefined {
+  const proc = (globalThis as { process?: { env?: Record<string, string | undefined>; getBuiltinModule?: (id: string) => unknown } }).process
+  if (!proc || proc.env?.FAST_ANYTHING_DISABLE || typeof proc.getBuiltinModule !== 'function') {
+    return undefined
+  }
+  try {
+    const nodeModule = proc.getBuiltinModule('node:module') as { createRequire?: (url: string) => (id: string) => unknown } | undefined
+    if (!nodeModule || typeof nodeModule.createRequire !== 'function') return undefined
+    const req = nodeModule.createRequire(import.meta.url)
+    for (const candidate of [
+      '../native/dsh_fs_patch_native.node',
+      '../../../../.fast/lib/fa_packages_fs_fs_patch_lib_index_applyhunks.node',
+    ]) {
+      try {
+        const mod = req(candidate) as { applyHunks?: ApplyHunksFn }
+        if (typeof mod?.applyHunks === 'function') return mod.applyHunks
+      } catch {
+        // Try next candidate or fall back to pure TypeScript implementation.
+      }
+    }
+  } catch {
+    // Non-Node or unavailable native binary: fall back to pure TypeScript.
+  }
+  return undefined
+}
+
+const nativeApplyHunks = loadNativeApplyHunks()
+
 const WHITE_SPACE = /\p{White_Space}/u
 
 function trimWhitespace(value: string, leading: boolean): string {
@@ -55,14 +85,9 @@ interface Replacement {
 }
 
 /**
- * Apply parsed hunks to LF-normalized text without I/O or input mutation.
- * All searches use the original text; a failed search returns no partial text.
- * Successful nonempty output ends in LF, including initially unterminated text.
- * @param before - text normalized by the caller; CR characters receive no line-ending handling.
- * @param hunks - ordered hunks from parsePatch; EOF searches follow NormalizeToLf tail semantics.
- * @returns new text or the first unmatched hunk, without throwing for a match failure.
+ * Pure TypeScript fallback implementation of {@link applyHunks}.
  */
-export function applyHunks(before: string, hunks: readonly PatchHunk[]): ApplyHunksResult {
+export function applyHunksJs(before: string, hunks: readonly PatchHunk[]): ApplyHunksResult {
   const original = before.split('\n')
   if (original.at(-1) === '') original.pop()
   const replacements: Replacement[] = []
@@ -113,4 +138,21 @@ export function applyHunks(before: string, hunks: readonly PatchHunk[]): ApplyHu
   }
   if (lines.at(-1) !== '') lines.push('')
   return { ok: true, after: lines.join('\n') }
+}
+
+/**
+ * Apply parsed hunks to LF-normalized text without I/O or input mutation.
+ * Uses the compiled Rust napi-rs accelerator (ported with fast-anything) when available
+ * unless `FAST_ANYTHING_DISABLE=1` is set, falling back transparently to {@link applyHunksJs}.
+ * All searches use the original text; a failed search returns no partial text.
+ * Successful nonempty output ends in LF, including initially unterminated text.
+ * @param before - text normalized by the caller; CR characters receive no line-ending handling.
+ * @param hunks - ordered hunks from parsePatch; EOF searches follow NormalizeToLf tail semantics.
+ * @returns new text or the first unmatched hunk, without throwing for a match failure.
+ */
+export function applyHunks(before: string, hunks: readonly PatchHunk[]): ApplyHunksResult {
+  if (nativeApplyHunks !== undefined) {
+    return nativeApplyHunks(before, hunks)
+  }
+  return applyHunksJs(before, hunks)
 }

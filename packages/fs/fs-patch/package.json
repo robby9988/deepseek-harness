@@ -34,5 +34,8 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
+  },
+  "scripts": {
+    "build:native": "node scripts/build-native.mjs"
   }
 }

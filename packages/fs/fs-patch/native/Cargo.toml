@@ -1,0 +1,23 @@
+[package]
+name = "dsh_fs_patch_native"
+version = "0.2.3-alpha.3"
+edition = "2024"
+publish = false
+description = "Native Rust napi-rs accelerator for @deepseek-ai/dsh-fs-patch applyHunks (ported via fast-anything)"
+
+[lib]
+name = "dsh_fs_patch_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "3" }
+napi-derive = "3"
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[workspace]
