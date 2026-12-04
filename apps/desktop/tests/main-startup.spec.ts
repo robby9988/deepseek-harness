@@ -541,7 +541,10 @@ describe('desktop main startup', () => {
     await readyForUpdate()
     expect(harness.hosts).toHaveLength(1)
     expect(harness.dialog.showMessageBox).not.toHaveBeenCalledWith(expect.objectContaining({ title: en.startupFailed }))
-    expect(request.mock.calls.some(([url]) => String(url).includes('/api/v0/check_client_update'))).toBe(false)
+    expect(request.mock.calls.some(([input]) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      return url.includes('/api/v0/check_client_update')
+    })).toBe(false)
     expect(testAuth.login).not.toHaveBeenCalled()
   })
 

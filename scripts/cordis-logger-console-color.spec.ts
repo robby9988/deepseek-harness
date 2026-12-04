@@ -29,7 +29,7 @@ it.each([
 it.each([
   ['', 1], ['true', 1], ['false', 0], ['0', 0], ['1', 1], ['2', 2], ['3', 3], ['4', 3],
 ])('allows FORCE_COLOR=%s to control a non-TTY stream', (value, level) => {
-  expect(getStdoutColorLevel({ env: { FORCE_COLOR: String(value) }, argv: [], isTTY: false, getColorDepth: () => 24 })).toBe(level)
+  expect(getStdoutColorLevel({ env: { FORCE_COLOR: value }, argv: [], isTTY: false, getColorDepth: () => 24 })).toBe(level)
 })
 
 it.each([
