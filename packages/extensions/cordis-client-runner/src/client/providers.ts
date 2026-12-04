@@ -4,10 +4,25 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
-import { queryEventApi, queryServiceApi } from './api-catalog.ts'
 import type { ClientCordisInspectProviderRegistration } from './inspect-registry.ts'
-import { CLIENT_SLOT_API } from './slot-catalog.ts'
 import type { ClientSlotEntry } from './slot-catalog.ts'
+
+type ClientApiCatalogModule = typeof import('./api-catalog.ts')
+
+let clientApiCatalogPromise: Promise<ClientApiCatalogModule> | undefined
+let slotCatalogPromise: Promise<ReadonlyMap<string, ClientSlotEntry>> | undefined
+
+function loadClientApiCatalog(): Promise<ClientApiCatalogModule> {
+  clientApiCatalogPromise ??= import('./api-catalog.ts')
+  return clientApiCatalogPromise
+}
+
+function loadSlotCatalog(): Promise<ReadonlyMap<string, ClientSlotEntry>> {
+  slotCatalogPromise ??= import('./slot-catalog.ts').then(
+    module => new Map(module.CLIENT_SLOT_API.map(entry => [entry.key, entry])),
+  )
+  return slotCatalogPromise
+}
 
 /* jscpd:ignore-start */
 const EMPTY_INPUT = { type: 'object', properties: {}, additionalProperties: false } as const
@@ -80,7 +95,7 @@ export function clientInspectProviders(ctx: Context): ClientCordisInspectProvide
       'Service',
       'Progressive Client Service discovery: compact capability/signature directory, then one exact coding contract.',
       'listService',
-      input => queryServiceApi(readExact(input, 'service')) as unknown as JsonValue,
+      async input => (await loadClientApiCatalog()).queryServiceApi(readExact(input, 'service')) as unknown as JsonValue,
       SERVICE_INPUT,
       SERVICE_OUTPUT,
     ),
@@ -88,7 +103,7 @@ export function clientInspectProviders(ctx: Context): ClientCordisInspectProvide
       'Event',
       'Progressive Client Event discovery: compact listener directory, then one exact event contract.',
       'listEvents',
-      input => queryEventApi(readExact(input, 'event')) as unknown as JsonValue,
+      async input => (await loadClientApiCatalog()).queryEventApi(readExact(input, 'event')) as unknown as JsonValue,
       EVENT_INPUT,
       EVENT_OUTPUT,
     ),
@@ -107,7 +122,7 @@ export function clientInspectProviders(ctx: Context): ClientCordisInspectProvide
           outputSchema: SUBTREE_OUTPUT,
         }],
       },
-      query(method, input) {
+      async query(method, input) {
         if (method !== 'listSubTree') throw new Error(`unknown Slots inspect method "${method}"`)
         const slots = ctx.get('slots')
         if (slots === undefined) throw new Error('Client Slots service is not running')
@@ -115,12 +130,13 @@ export function clientInspectProviders(ctx: Context): ClientCordisInspectProvide
           && typeof input.root === 'string' ? input.root : undefined
         const trees = slots.snapshot(root)
         const selected = trees[0]
-        return Promise.resolve({
+        const slotCatalog = await loadSlotCatalog()
+        return {
           ...root === undefined ? {} : { requestedRoot: { name: root, available: trees.length > 0 } },
-          trees: trees.map(compactSlotTree),
-          ...root === undefined || selected === undefined ? {} : { selected: inspectLiveSlot(selected) },
+          trees: trees.map(node => compactSlotTree(node, slotCatalog)),
+          ...root === undefined || selected === undefined ? {} : { selected: inspectLiveSlot(selected, slotCatalog) },
           referencedTypes: [],
-        })
+        }
       },
     },
     registration('Theme', 'Current theme token names and light/dark override requirements.', 'listTokens', () => {
@@ -171,7 +187,6 @@ function readExact(input: JsonValue | undefined, field: string): string | undefi
 
 type LiveCompositionNode = ReturnType<SlotRegistry['snapshot']>[number]
 
-const SLOT_CATALOG = new Map(CLIENT_SLOT_API.map(entry => [entry.key, entry]))
 const GUARDED_SLOT_KEYS = new Map<string, {
   description: string
   values: readonly { value: string; description: string }[]
@@ -185,16 +200,16 @@ const GUARDED_SLOT_KEYS = new Map<string, {
   }],
 ])
 
-function compactSlotTree(node: LiveCompositionNode): JsonValue {
+function compactSlotTree(node: LiveCompositionNode, slotCatalog: ReadonlyMap<string, ClientSlotEntry>): JsonValue {
   if (node.type === 'factory') {
     return {
       type: node.type,
       name: node.name,
       scope: node.scope,
-      children: node.children.map(compactSlotTree),
+      children: node.children.map(child => compactSlotTree(child, slotCatalog)),
     }
   }
-  const catalog = SLOT_CATALOG.get(node.name)
+  const catalog = slotCatalog.get(node.name)
   const guardedKeys = catalog === undefined ? undefined : GUARDED_SLOT_KEYS.get(catalog.key)
   return {
     type: node.type,
@@ -216,11 +231,11 @@ function compactSlotTree(node: LiveCompositionNode): JsonValue {
         ...guardedKeys === undefined ? {} : { allowedKeys: guardedKeys.values.map(value => ({ ...value })) },
       },
     },
-    children: node.children.map(compactSlotTree),
+    children: node.children.map(child => compactSlotTree(child, slotCatalog)),
   }
 }
 
-function inspectLiveSlot(node: LiveCompositionNode): JsonValue {
+function inspectLiveSlot(node: LiveCompositionNode, slotCatalog: ReadonlyMap<string, ClientSlotEntry>): JsonValue {
   if (node.type === 'factory') {
     return {
       type: node.type,
@@ -229,7 +244,7 @@ function inspectLiveSlot(node: LiveCompositionNode): JsonValue {
       ...node.registrant === undefined ? {} : { registrant: node.registrant },
     }
   }
-  const catalog = SLOT_CATALOG.get(node.name)
+  const catalog = slotCatalog.get(node.name)
   return {
     type: node.type,
     name: node.name,
