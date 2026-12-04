@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
-import { boot, initProfile, readProfileManifest, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
+import { boot, initProfile, readProfileManifest, readProfilePatches, reconcileProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { FSWatcher } from 'chokidar'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -270,4 +270,33 @@ it('watches a home patch also named by repeated or linked-directory overlays onc
   f.emit(1, homePatch)
   await f.drain()
   expect(f.ctx.get('profileProbe')).toBe('home')
+})
+
+it('skips redundant watcher reloads after explicit reconciliation inside runExclusive', async () => {
+  const f = await fixture()
+  f.commit()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = vi.spyOn(include, 'update')
+  onTestFinished(() => { update.mockRestore() })
+
+  const original = readFileSync(f.profile.patchPath, 'utf8')
+  writeFileSync(f.profile.patchPath, original.replace('initial', 'via-reconcile-profile'))
+  await f.ctx.hmr.runExclusive(() => f.ctx.hmr.reconcileProfile())
+  expect(f.ctx.get('profileProbe')).toBe('via-reconcile-profile')
+  expect(update).toHaveBeenCalledTimes(1)
+
+  f.emit(0, f.profile.patchPath)
+  await f.drain()
+  expect(update).toHaveBeenCalledTimes(1)
+
+  writeFileSync(f.profile.patchPath, original.replace('initial', 'via-reconcile-patches'))
+  await f.ctx.hmr.runExclusive(async () => {
+    await reconcileProfilePatches(f.ctx, readProfilePatches('test', f.profile), 'test')
+  })
+  expect(f.ctx.get('profileProbe')).toBe('via-reconcile-patches')
+  expect(update).toHaveBeenCalledTimes(2)
+
+  f.emit(0, f.profile.patchPath)
+  await f.drain()
+  expect(update).toHaveBeenCalledTimes(2)
 })

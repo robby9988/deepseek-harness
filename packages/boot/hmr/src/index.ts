@@ -260,6 +260,8 @@ class Hmr extends Service {
   private readonly files = new ModuleFiles()
   /** Every module statically reachable from the process entry point, including those under node_modules; collected on first use. */
   private hostModules!: () => Promise<Set<string>>
+  private readProfileInputs: (() => { bundles: string; inputs: string }) | undefined
+  private pendingProfileInputs: { bundles: string; inputs: string } | undefined
 
   /** Serialize a caller-owned mutation with all automatic reload paths.
    * @param operation Work that must not overlap module or configuration replacement.
@@ -392,9 +394,9 @@ class Hmr extends Service {
       })
       let lastInputs: string | undefined
       let lastBundles = JSON.stringify(profile.startedBundles)
-      const refresh = async (manifestOnly: boolean): Promise<void> => {
-        const bundles = JSON.stringify(readProfileManifest('dsh', profile.dir).dsh?.profile?.bundles ?? [])
-        if (manifestOnly && bundles === lastBundles) return
+      const readInputs = (
+        bundles: string = JSON.stringify(readProfileManifest('dsh', profile.dir).dsh?.profile?.bundles ?? []),
+      ): { bundles: string; inputs: string } => {
         const inputs = JSON.stringify([bundles, ...patchFiles.map((filename) => {
           try { return readFileSync(filename, 'utf8') }
           catch (error) {
@@ -402,6 +404,31 @@ class Hmr extends Service {
             throw error
           }
         })])
+        return { bundles, inputs }
+      }
+      this.readProfileInputs = readInputs
+      // Sync watched-input snapshots after any explicit reconciliation inside runExclusive
+      // (such as PluginManager or ConfigEditor) so delayed watcher events do not trigger a second reload.
+      const stopReloadSync = this.ownerContext[Context.root].on('app-boot/config-reload', () => {
+        if (this.executing.getStore() !== true) return
+        try {
+          const snapshot = this.pendingProfileInputs ?? readInputs()
+          lastInputs = snapshot.inputs
+          lastBundles = snapshot.bundles
+        } catch (_error) {
+          // Leave the previous snapshot intact so a subsequent watcher event can retry.
+        }
+      })
+      yield () => {
+        stopReloadSync()
+        this.readProfileInputs = undefined
+        this.pendingProfileInputs = undefined
+        return Promise.resolve()
+      }
+      const refresh = async (manifestOnly: boolean): Promise<void> => {
+        const bundles = JSON.stringify(readProfileManifest('dsh', profile.dir).dsh?.profile?.bundles ?? [])
+        if (manifestOnly && bundles === lastBundles) return
+        const { inputs } = readInputs(bundles)
         if (inputs === lastInputs) return
         const { warnings, pending, restartReason } = await this.reconcileProfile()
         if (restartReason !== undefined) this.ctx.logger.warn('restart required: %s', restartReason)
@@ -946,6 +973,11 @@ class Hmr extends Service {
     let comparedAt = 0
     let pending: PendingModule[] = []
     try {
+      try {
+        this.pendingProfileInputs = this.readProfileInputs?.()
+      } catch (_error) {
+        this.pendingProfileInputs = undefined
+      }
       const patches = readProfilePatches('dsh', profile)
       comparedAt = this.files.now()
       // A failed comparison keeps every record, so the next recomposition compares the same modules again.
@@ -982,6 +1014,7 @@ class Hmr extends Service {
       const restartReason = compared === undefined || unavailable ? 'module-comparison' : result.restartReason
       return { warnings: result.warnings, pending, ...restartReason === undefined ? {} : { restartReason } }
     } finally {
+      this.pendingProfileInputs = undefined
       const recorded = comparison
       await this.contained('evicting dropped packages', () => {
         const kept = mappedDirectories(this.ownerContext.get('pluginPackages')?.resolution)
