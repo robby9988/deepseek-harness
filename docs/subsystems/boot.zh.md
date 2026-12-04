@@ -640,15 +640,17 @@ Source: [`packages/boot/app-boot/src/profile-context.ts`](../../packages/boot/ap
 
 #### `app-boot/config-reload` — emit
 
-Profile patches were reconciled into the running Loader tree: every entry update settled and no new inactive entry was introduced. Carries no diff; listeners re-read Loader entries.
+Profile patches were reconciled into the running Loader tree: every entry update settled and no new inactive entry was introduced. Listeners re-read Loader entries for their current state.
 
 ```ts cordis-catalog
 /**
  * Profile patches were reconciled into the running Loader tree: every entry update settled and no new
- * inactive entry was introduced. Carries no diff; listeners re-read Loader entries.
+ * inactive entry was introduced. Listeners re-read Loader entries for their current state.
  * @mode emit
+ * @param patches Borrowed read-only input patches before compatibility filtering; omitted by notifications
+ * that do not identify the applied inputs.
  */
-'app-boot/config-reload'(): void
+'app-boot/config-reload'(patches?: readonly PatchOptions[]): void
 ```
 
 Source: [`packages/boot/app-boot/src/index.ts`](../../packages/boot/app-boot/src/index.ts)

@@ -86,6 +86,8 @@ The intentional differences from Codex are ownership and result reporting: the D
 
 The [parser](src/parse.ts) builds syntax records without a Session or provider dependency. The [text updater](src/apply.ts) locates every hunk against the original text before constructing a complete result. The [types](src/types.ts) carry syntax locations and match failures; the [filesystem reference](../../../docs/subsystems/filesystem.md#patch-syntax-records) owns the public type definitions.
 
+In a source checkout with a Rust toolchain, `pnpm --filter @deepseek-ai/dsh-fs-patch build:native` builds the optional accelerator for the current platform. Node loads it when available; missing or incompatible binaries leave the TypeScript implementation active. Each call also uses TypeScript when `FAST_ANYTHING_DISABLE` is nonempty or any input contains an unpaired UTF-16 surrogate. Clearing the environment variable re-enables an already loaded accelerator. The native parity tests call the compiled addon directly and are explicitly skipped when it has not been built.
+
 </details>
 
 <a id="further-exploration"></a>
@@ -100,6 +102,7 @@ The [parser](src/parse.ts) builds syntax records without a Session or provider d
 
 - Text updates implement only `NormalizeToLf`; callers own line-ending conversion.
 - The public API accepts complete strings, not streaming deltas.
+- Published packages do not include a prebuilt native accelerator; they use the TypeScript implementation.
 
 <a id="dev-note"></a>
 ### Dev Note

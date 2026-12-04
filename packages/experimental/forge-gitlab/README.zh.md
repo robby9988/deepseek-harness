@@ -82,7 +82,7 @@ kind: "package-reference"
 | [`src/viewer.ts`](src/viewer.ts) | viewer 列表、计数与用户名查询，以及摘要映射 |
 | [`src/description.ts`](src/description.ts) | 描述与标签读取，以及上传文件的地址 |
 | [`src/activity.ts`](src/activity.ts) | 笔记与状态变化读取，以及到活动条目的映射 |
-| [`src/pool.ts`](src/pool.ts) | 有上限的并发 |
+| [`src/pool.ts`](src/pool.ts) | 通过包内限流器按先进先出顺序启动任务；等待全部任务结束后报告失败 |
 | [`src/glab.ts`](src/glab.ts) | 在宿主上执行 `glab`，清理环境变量并施加限制 |
 | [`src/urls.ts`](src/urls.ts) | 远端、合并请求与 issue URL 解析，以及项目路径校验 |
 

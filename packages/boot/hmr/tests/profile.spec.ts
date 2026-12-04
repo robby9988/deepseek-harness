@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
-import { boot, initProfile, readProfileManifest, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
+import { boot, initProfile, readProfileManifest, readProfilePatches, reconcileProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { FSWatcher } from 'chokidar'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -270,4 +270,111 @@ it('watches a home patch also named by repeated or linked-directory overlays onc
   f.emit(1, homePatch)
   await f.drain()
   expect(f.ctx.get('profileProbe')).toBe('home')
+})
+
+it('skips redundant watcher reloads after explicit reconciliation inside runExclusive', async () => {
+  const f = await fixture()
+  f.commit()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = vi.spyOn(include, 'update')
+  onTestFinished(() => { update.mockRestore() })
+
+  const original = readFileSync(f.profile.patchPath, 'utf8')
+  writeFileSync(f.profile.patchPath, original.replace('initial', 'via-reconcile-profile'))
+  await f.ctx.hmr.runExclusive(() => f.ctx.hmr.reconcileProfile())
+  expect(f.ctx.get('profileProbe')).toBe('via-reconcile-profile')
+  expect(update).toHaveBeenCalledTimes(1)
+
+  f.emit(0, f.profile.patchPath)
+  await f.drain()
+  expect(update).toHaveBeenCalledTimes(1)
+
+  writeFileSync(f.profile.patchPath, original.replace('initial', 'via-reconcile-patches'))
+  await f.ctx.hmr.runExclusive(async () => {
+    await reconcileProfilePatches(f.ctx, readProfilePatches('test', f.profile), 'test')
+  })
+  expect(f.ctx.get('profileProbe')).toBe('via-reconcile-patches')
+  expect(update).toHaveBeenCalledTimes(2)
+
+  f.emit(0, f.profile.patchPath)
+  await f.drain()
+  expect(update).toHaveBeenCalledTimes(2)
+})
+
+it.each(['profile', 'patches'] as const)('applies writes made while explicit %s reconciliation is pending', async (mode) => {
+  const f = await fixture()
+  f.commit()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const originalUpdate = include.update.bind(include)
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const update = vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    entered.resolve(undefined)
+    await release.promise
+    return originalUpdate(...args)
+  })
+  const original = readFileSync(f.profile.patchPath, 'utf8')
+  writeFileSync(f.profile.patchPath, original.replace('initial', 'first'))
+  const operation = f.ctx.hmr.runExclusive(async () => {
+    if (mode === 'profile') await f.ctx.hmr.reconcileProfile()
+    else await reconcileProfilePatches(f.ctx, readProfilePatches('test', f.profile), 'test')
+  })
+  onTestFinished(async () => {
+    release.resolve(undefined)
+    try { await operation }
+    finally { update.mockRestore() }
+  })
+  try {
+    await Promise.race([entered.promise, operation])
+    expect(update).toHaveBeenCalledTimes(1)
+    writeFileSync(f.profile.patchPath, original.replace('initial', 'second'))
+    f.emit(0, f.profile.patchPath)
+  } finally {
+    release.resolve(undefined)
+  }
+  await operation
+  await f.drain()
+  expect(f.ctx.get('profileProbe')).toBe('second')
+  expect(update).toHaveBeenCalledTimes(2)
+})
+
+it('reconciles a bundle change made during a patch-only update even when the patches stay equal', async () => {
+  const f = await fixture()
+  f.commit()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const originalUpdate = include.update.bind(include)
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const update = vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    entered.resolve(undefined)
+    await release.promise
+    return originalUpdate(...args)
+  })
+  const operation = f.ctx.hmr.runExclusive(async () => {
+    await reconcileProfilePatches(f.ctx, readProfilePatches('test', f.profile), 'test')
+  })
+  onTestFinished(async () => {
+    release.resolve(undefined)
+    try { await operation }
+    finally { update.mockRestore() }
+  })
+  try {
+    await Promise.race([entered.promise, operation])
+    expect(update).toHaveBeenCalledTimes(1)
+    const packageDir = join(f.dir, 'node_modules', 'added')
+    mkdirSync(packageDir, { recursive: true })
+    writeFileSync(join(packageDir, 'package.json'), JSON.stringify({ name: 'added', dsh: { bundle: { patch: './cordis.patch.yml' } } }))
+    writeFileSync(join(packageDir, 'cordis.patch.yml'), '[]\n')
+    const manifest = readProfileManifest('test', f.dir)
+    manifest.dsh!.profile!.bundles = ['added']
+    const manifestPath = join(f.dir, 'package.json')
+    writeFileSync(manifestPath, JSON.stringify(manifest))
+    f.emit(2, manifestPath)
+  } finally {
+    release.resolve(undefined)
+  }
+  await operation
+  await f.drain()
+  expect(f.ctx.get('profileProbe')).toBe('initial')
+  expect(update).toHaveBeenCalledTimes(2)
 })

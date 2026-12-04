@@ -1,34 +1,23 @@
-import { describe, expect, it } from 'vitest'
-import { applyHunks, applyHunksJs } from '../src/apply.ts'
-import type { PatchHunk } from '../src/types.ts'
+import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { applyHunksJs } from '../src/apply.ts'
+import type { ApplyHunksResult, PatchHunk } from '../src/types.ts'
 
-describe('applyHunks native vs JS parity & edge cases', () => {
-  it('preserves unpaired UTF-16 surrogates losslessly via automatic JS fallback', () => {
-    const before = 'line1\nvalue = "\uD800"\nline3\n'
-    const hunks: PatchHunk[] = [{
-      lineNumber: 2,
-      oldLines: ['value = "\uD800"'],
-      newLines: ['value = "\uD800_ok"'],
-      isEndOfFile: false,
-    }]
-    const res = applyHunks(before, hunks)
-    expect(res).toEqual(applyHunksJs(before, hunks))
-    expect(res.ok && res.after).toBe('line1\nvalue = "\uD800_ok"\nline3\n')
+const nativeAvailable = existsSync(new URL('../native/dsh_fs_patch_native.node', import.meta.url))
+let nativeApply: (before: string, hunks: readonly PatchHunk[]) => ApplyHunksResult
+
+// This suite requires `pnpm --filter @deepseek-ai/dsh-fs-patch build:native`; absence is an explicit skip.
+describe.skipIf(!nativeAvailable)('compiled applyHunks native parity', () => {
+  beforeAll(() => {
+    const addon = createRequire(import.meta.url)('../native/dsh_fs_patch_native.node') as { applyHunks?: typeof nativeApply }
+    if (typeof addon.applyHunks !== 'function') throw new Error('Native addon does not export applyHunks')
+    nativeApply = addon.applyHunks
   })
 
-  it('respects dynamic FAST_ANYTHING_DISABLE toggling at runtime', () => {
-    const before = 'a\nb\nc\n'
-    const hunks: PatchHunk[] = [{ lineNumber: 2, oldLines: ['b'], newLines: ['B'], isEndOfFile: false }]
-    const prev = process.env.FAST_ANYTHING_DISABLE
-    try {
-      process.env.FAST_ANYTHING_DISABLE = '1'
-      expect(applyHunks(before, hunks)).toEqual({ ok: true, after: 'a\nB\nc\n' })
-      delete process.env.FAST_ANYTHING_DISABLE
-      expect(applyHunks(before, hunks)).toEqual({ ok: true, after: 'a\nB\nc\n' })
-    } finally {
-      if (prev === undefined) delete process.env.FAST_ANYTHING_DISABLE
-      else process.env.FAST_ANYTHING_DISABLE = prev
-    }
+  it.each(['\u000bfoo', 'foo\u000b', '\u000bfoo\u000b'])('matches vertical-tab whitespace in %j', (line) => {
+    const hunks: PatchHunk[] = [{ lineNumber: 2, oldLines: ['foo'], newLines: ['bar'], isEndOfFile: false }]
+    expect(nativeApply(`${line}\n`, hunks)).toEqual({ ok: true, after: 'bar\n' })
   })
 
   it('matches JS on Unicode whitespace, smart punctuation, CR, and overlapping EOF hunks', () => {
@@ -59,7 +48,7 @@ describe('applyHunks native vs JS parity & edge cases', () => {
       },
     ]
     for (const c of cases) {
-      expect(applyHunks(c.before, c.hunks)).toEqual(applyHunksJs(c.before, c.hunks))
+      expect(nativeApply(c.before, c.hunks)).toEqual(applyHunksJs(c.before, c.hunks))
     }
   })
 
@@ -79,7 +68,7 @@ describe('applyHunks native vs JS parity & edge cases', () => {
         isEndOfFile: false,
       }
     })
-    const rustRes = applyHunks(before, hunks)
+    const rustRes = nativeApply(before, hunks)
     const jsRes = applyHunksJs(before, hunks)
     expect(rustRes).toEqual(jsRes)
     expect(rustRes.ok).toBe(true)

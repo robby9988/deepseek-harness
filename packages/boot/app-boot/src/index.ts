@@ -52,10 +52,12 @@ declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
      * Profile patches were reconciled into the running Loader tree: every entry update settled and no new
-     * inactive entry was introduced. Carries no diff; listeners re-read Loader entries.
+     * inactive entry was introduced. Listeners re-read Loader entries for their current state.
      * @mode emit
+     * @param patches Borrowed read-only input patches before compatibility filtering; omitted by notifications
+     * that do not identify the applied inputs.
      */
-    'app-boot/config-reload'(): void
+    'app-boot/config-reload'(patches?: readonly PatchOptions[]): void
   }
 }
 
@@ -423,7 +425,7 @@ async function recompose(
       return !previousFailures.some(previous => sameFailure(previous, failure))
     })
     if (introduced.length > 0) throw new Error(activationDiagnostic(binName, introduced, false).trimEnd())
-    ctx.emit('app-boot/config-reload')
+    ctx.emit('app-boot/config-reload', patches)
     return { warnings: failures.map(reloadDiagnostic) }
   } finally {
     // Before the generation applies, the rows removed first and the entries the caller stopped run again.

@@ -86,6 +86,8 @@ if (operation?.kind === 'update') {
 
 [解析器](src/parse.ts) 构建语法记录，不依赖 Session 或提供方。[文本更新器](src/apply.ts) 先在原文本中定位每个 hunk，再构建完整结果。[类型](src/types.ts) 携带语法位置与匹配失败；[文件系统参考](../../../docs/subsystems/filesystem.zh.md#patch-syntax-records) 维护公开类型定义。
 
+在具备 Rust 工具链的源码工作区中，`pnpm --filter @deepseek-ai/dsh-fs-patch build:native` 为当前平台构建可选加速器。Node 在其可用时加载；二进制缺失或不兼容时继续使用 TypeScript 实现。每次调用还会在 `FAST_ANYTHING_DISABLE` 非空或任意输入包含未配对的 UTF-16 代理项时使用 TypeScript。清空该环境变量会重新启用已加载的加速器。原生一致性测试直接调用编译后的扩展，尚未构建时会明确跳过。
+
 </details>
 
 <a id="further-exploration"></a>
@@ -100,6 +102,7 @@ if (operation?.kind === 'update') {
 
 - 文本更新只实现 `NormalizeToLf`；调用方负责行尾转换。
 - 公开 API 接受完整字符串，不接收流式增量。
+- 发布包不包含预构建的原生加速器，使用 TypeScript 实现。
 
 <a id="dev-note"></a>
 ### 开发备注

@@ -31,5 +31,6 @@ root.logger('app').info('started')
 | `showTime` | Timestamp template. |
 | `label` | Label width, margin, and alignment options. |
 
-The Node entry uses `node:util.inspect` for `%o` and `%O`; the browser entry
-passes log arguments through to `console`.
+When `colors` is omitted, the Node entry detects stdout color support from terminal capabilities, color flags before `--`, and `FORCE_COLOR`/`NO_COLOR`. Explicit `colors` configuration overrides this default.
+
+The Node entry uses `node:util.inspect` for `%o` and `%O`; the browser entry passes log arguments through to `console`.

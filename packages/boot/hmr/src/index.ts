@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { watchConfig as watchExactConfig } from './watch-config.ts'
 import { Context, FiberState, Inject, Service, type Fiber, type Plugin } from '@deepseek-ai/cordis'
 import type { Entry, ModuleLoader, ModuleJob, ResolveResult } from '@deepseek-ai/cordis-plugin-loader'
-import type { Include } from '@deepseek-ai/cordis-plugin-include'
+import type { Include, PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { FSWatcher, watch, type ChokidarOptions } from 'chokidar'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
@@ -18,6 +18,7 @@ import { ModuleFiles } from './module-files.ts'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
+import { isDeepStrictEqual } from 'node:util'
 import picomatch from 'picomatch'
 import z from '@deepseek-ai/schemastery'
 
@@ -260,6 +261,8 @@ class Hmr extends Service {
   private readonly files = new ModuleFiles()
   /** Every module statically reachable from the process entry point, including those under node_modules; collected on first use. */
   private hostModules!: () => Promise<Set<string>>
+  private readProfileInputs: (() => { bundles: string; inputs: string }) | undefined
+  private pendingProfileInputs: { bundles: string; inputs: string } | undefined
 
   /** Serialize a caller-owned mutation with all automatic reload paths.
    * @param operation Work that must not overlap module or configuration replacement.
@@ -392,9 +395,9 @@ class Hmr extends Service {
       })
       let lastInputs: string | undefined
       let lastBundles = JSON.stringify(profile.startedBundles)
-      const refresh = async (manifestOnly: boolean): Promise<void> => {
-        const bundles = JSON.stringify(readProfileManifest('dsh', profile.dir).dsh?.profile?.bundles ?? [])
-        if (manifestOnly && bundles === lastBundles) return
+      const readInputs = (
+        bundles: string = JSON.stringify(readProfileManifest('dsh', profile.dir).dsh?.profile?.bundles ?? []),
+      ): { bundles: string; inputs: string } => {
         const inputs = JSON.stringify([bundles, ...patchFiles.map((filename) => {
           try { return readFileSync(filename, 'utf8') }
           catch (error) {
@@ -402,6 +405,40 @@ class Hmr extends Service {
             throw error
           }
         })])
+        return { bundles, inputs }
+      }
+      this.readProfileInputs = readInputs
+      const appliedInputs = (patches: readonly PatchOptions[] | undefined): { bundles: string; inputs: string } | undefined => {
+        if (patches === undefined) return
+        const before = readInputs()
+        // A patch-only update does not publish a changed bundle resolution.
+        if (before.bundles !== lastBundles) return
+        if (!isDeepStrictEqual(readProfilePatches('dsh', profile), patches)) return
+        return readInputs().inputs === before.inputs ? before : undefined
+      }
+      const stopReloadSync = this.ownerContext.on('app-boot/config-reload', (patches) => {
+        if (this.executing.getStore() !== true) return
+        let snapshot = this.pendingProfileInputs
+        try {
+          snapshot ??= appliedInputs(patches)
+        } catch (_unreadableInputs) {
+          // Leave the previous snapshot intact so a subsequent watcher event can retry.
+          return
+        }
+        if (snapshot === undefined) return
+        lastInputs = snapshot.inputs
+        lastBundles = snapshot.bundles
+      }, { global: true })
+      yield () => {
+        stopReloadSync()
+        this.readProfileInputs = undefined
+        this.pendingProfileInputs = undefined
+        return Promise.resolve()
+      }
+      const refresh = async (manifestOnly: boolean): Promise<void> => {
+        const bundles = JSON.stringify(readProfileManifest('dsh', profile.dir).dsh?.profile?.bundles ?? [])
+        if (manifestOnly && bundles === lastBundles) return
+        const { inputs } = readInputs(bundles)
         if (inputs === lastInputs) return
         const { warnings, pending, restartReason } = await this.reconcileProfile()
         if (restartReason !== undefined) this.ctx.logger.warn('restart required: %s', restartReason)
@@ -946,6 +983,11 @@ class Hmr extends Service {
     let comparedAt = 0
     let pending: PendingModule[] = []
     try {
+      try {
+        this.pendingProfileInputs = this.readProfileInputs?.()
+      } catch (_error) {
+        this.pendingProfileInputs = undefined
+      }
       const patches = readProfilePatches('dsh', profile)
       comparedAt = this.files.now()
       // A failed comparison keeps every record, so the next recomposition compares the same modules again.
@@ -982,6 +1024,7 @@ class Hmr extends Service {
       const restartReason = compared === undefined || unavailable ? 'module-comparison' : result.restartReason
       return { warnings: result.warnings, pending, ...restartReason === undefined ? {} : { restartReason } }
     } finally {
+      this.pendingProfileInputs = undefined
       const recorded = comparison
       await this.contained('evicting dropped packages', () => {
         const kept = mappedDirectories(this.ownerContext.get('pluginPackages')?.resolution)

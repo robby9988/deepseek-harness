@@ -6111,10 +6111,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'app-boot/config-reload',
     mode: 'emit',
-    signature: '\'app-boot/config-reload\'(): void',
+    signature: '\'app-boot/config-reload\'(patches?: readonly PatchOptions[]): void',
     summary: 'Profile patches were reconciled into the running Loader tree: every entry update settled and no new inactive entry was introduced.',
-    description: 'Profile patches were reconciled into the running Loader tree: every entry update settled and no new inactive entry was introduced. Carries no diff; listeners re-read Loader entries.',
-    parameters: [],
+    description: 'Profile patches were reconciled into the running Loader tree: every entry update settled and no new inactive entry was introduced. Listeners re-read Loader entries for their current state.',
+    parameters: [{ name: 'patches', description: 'Borrowed read-only input patches before compatibility filtering; omitted by notifications that do not identify the applied inputs.' }],
   },
   {
     name: 'approval/request',

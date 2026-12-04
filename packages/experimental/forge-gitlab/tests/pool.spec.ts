@@ -30,4 +30,19 @@ describe('bounded concurrency', () => {
   it('does nothing without items', async () => {
     await expect(pool([], 4, async () => { throw new Error('not run') })).resolves.toBeUndefined()
   })
+
+  it('starts queued tasks in input order after a rejected task releases its slot', async () => {
+    const started: number[] = []
+    await expect(pool([1, 2, 3], 1, async (item) => {
+      started.push(item)
+      if (item === 1) throw new Error('first failed')
+    })).rejects.toThrow('first failed')
+    expect(started).toEqual([1, 2, 3])
+  })
+
+  it.each([0, -1, 1.5, NaN])('rejects invalid concurrency %s before starting work', async (limit) => {
+    let started = false
+    await expect(pool([1], limit, async () => { started = true })).rejects.toThrow(TypeError)
+    expect(started).toBe(false)
+  })
 })

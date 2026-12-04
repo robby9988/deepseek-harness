@@ -1,6 +1,6 @@
 /** Bounded concurrency for independent GitLab reads. */
 
-import pLimit from 'p-limit'
+import pLimit from './p-limit.ts'
 
 /**
  * Run `task` on every item, at most `limit` at a time.

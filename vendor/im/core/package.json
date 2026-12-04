@@ -47,12 +47,11 @@
     "@deepseek-ai/cordis-plugin-http": "workspace:~"
   },
   "dependencies": {
-    "@deepseek-ai/satori-element": "workspace:~",
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/cosmokit": "workspace:~",
-    "path-to-regexp": "^8.3.0",
-    "path-to-regexp-typed": "^8.0.0",
-    "@deepseek-ai/schemastery": "workspace:~"
+    "@deepseek-ai/satori-element": "workspace:~",
+    "@deepseek-ai/schemastery": "workspace:~",
+    "path-to-regexp-typed": "^8.0.0"
   },
   "publishConfig": {
     "access": "public"

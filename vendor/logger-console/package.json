@@ -36,7 +36,6 @@
   },
   "dependencies": {
     "@deepseek-ai/cosmokit": "workspace:~",
-    "@deepseek-ai/schemastery": "workspace:~",
-    "supports-color": "^9.4.0"
+    "@deepseek-ai/schemastery": "workspace:~"
   }
 }

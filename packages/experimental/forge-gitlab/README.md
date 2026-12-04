@@ -82,7 +82,7 @@ Each status query reads several merge requests under aliases with their project 
 | [`src/viewer.ts`](src/viewer.ts) | Viewer list, count, and username queries, and summary mapping |
 | [`src/description.ts`](src/description.ts) | Description and label reads, and the addresses of uploads |
 | [`src/activity.ts`](src/activity.ts) | Note and state change reads, and their mapping to activity entries |
-| [`src/pool.ts`](src/pool.ts) | Bounded concurrency |
+| [`src/pool.ts`](src/pool.ts) | FIFO task admission through the private limiter; waits for all tasks before reporting a rejection |
 | [`src/glab.ts`](src/glab.ts) | Host `glab` execution with environment scrubbing and limits |
 | [`src/urls.ts`](src/urls.ts) | Remote, merge request, and issue URL parsing, and project path validation |
 

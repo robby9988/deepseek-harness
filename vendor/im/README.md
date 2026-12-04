@@ -12,7 +12,7 @@ This directory holds the five IM packages derived from [satorijs/satori](https:/
 | `adapter-qq/` | `@deepseek-ai/cordis-plugin-im-adapter-qq` | `@satorijs/adapter-qq` | 5.0.0-alpha.0 | https://github.com/satorijs/satori (`adapters/qq`, re-ported: its `src/` at the pin is `bot/`, `internal/`, `http.ts`, `message.ts`, `types.ts`, `utils.ts`, `ws.ts`; see I12 and the sync caveat there) | `662c3daff128b4b610ebbc393bac388679e60010` |
 | `markdown/` | `@deepseek-ai/cordis-plugin-im-markdown` | `@satorijs/markdown` | 4.0.0-alpha.0 | https://github.com/satorijs/satori (`packages/element`, split from `src/markdown.ts`; see I4) | `662c3daff128b4b610ebbc393bac388679e60010` |
 
-The upstream line these packages follow is Satori PR #416 (`feat/v5`, "migrate to cordis v4"), still open at the pin. Their third-party dependencies stay on npm: `path-to-regexp` and `path-to-regexp-typed` (`core/`), the markdown parser closure of `markdown/` (`mdast-util-from-markdown`, `mdast-util-gfm`, `micromark-extension-gfm`, `mdast-util-to-hast`, `hast-util-raw`), and `protobufjs`, `mdast-util-to-markdown` and `mdast-util-gfm` (`adapter-lark/`).
+The upstream line these packages follow is Satori PR #416 (`feat/v5`, "migrate to cordis v4"), still open at the pin. Their third-party dependencies stay on npm: `path-to-regexp-typed` (`core/`), the markdown parser closure of `markdown/` (`mdast-util-from-markdown`, `mdast-util-gfm`, `micromark-extension-gfm`, `mdast-util-to-hast`, `hast-util-raw`), and `protobufjs`, `mdast-util-to-markdown` and `mdast-util-gfm` (`adapter-lark/`).
 
 ## Local modifications
 

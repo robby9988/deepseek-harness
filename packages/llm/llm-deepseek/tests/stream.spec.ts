@@ -120,6 +120,14 @@ describe('SSE framing and provider failures', () => {
     expect(result.result).toContainEqual({ type: 'text-delta', index: 0, text: 'Hello 世界' })
     expect(result.activity).toBe(textEvents.length + 2)
   })
+  it('accepts CR-only frames through the terminal message_stop', async () => {
+    const result = await read(sse(textEvents).replaceAll('\n', '\r'), true)
+    expect(result.result.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+  })
+  it('uses the JSON event type when an SSE event field is empty', async () => {
+    const result = await read(sse(textEvents).replace(/^event: .+$/gmu, 'event:'), true)
+    expect(result.result.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+  })
   it.each(['data: not-json\n\n', 'data: []\n\n', 'event: ping\ndata: {"type":"other"}\n\n', 'data: {}\n\n'])('rejects malformed SSE %#', async (text) => {
     await expect(read(text)).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
   })

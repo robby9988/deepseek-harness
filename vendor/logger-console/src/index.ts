@@ -1,6 +1,6 @@
 import { Formatter } from '@deepseek-ai/cordis'
 import { inspect } from 'node:util'
-import supportsColor from 'supports-color'
+import { getStdoutColorLevel } from './color-level.ts'
 import { ConsoleExporter as Base } from './shared.ts'
 
 /** Re-export shared console exporter config and base implementation. */
@@ -20,7 +20,7 @@ export class ConsoleExporter extends Base {
   getDefaults() {
     return {
       ...super.getDefaults(),
-      colors: (supportsColor.stdout ? supportsColor.stdout.level : 0) as false | 0 | 1 | 2 | 3,
+      colors: getStdoutColorLevel() as false | 0 | 1 | 2 | 3,
     }
   }
 }

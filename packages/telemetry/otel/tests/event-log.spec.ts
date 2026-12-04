@@ -1,7 +1,9 @@
 import { Agent, createServer, type RequestListener } from 'node:http'
 import { Agent as HttpsAgent } from 'node:https'
 import { once } from 'node:events'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterEach, expect, it, vi } from 'vitest'
+import { CompressionAlgorithm } from '@opentelemetry/otlp-exporter-base'
 import { EventLogReporter, type EventLogOptions } from '../src/event-log.ts'
 
 const cleanup: (() => Promise<void>)[] = []
@@ -78,6 +80,22 @@ it('rejects responses exceeding the OTLP response-body limit', async () => {
   sender.emit(event)
   await sender.shutdown()
   expect(onFailure).toHaveBeenCalledWith('Product telemetry export failed', expect.any(Error))
+})
+
+it('decodes compressed collector responses before SDK deserialization', async () => {
+  const sent: Buffer[] = []
+  const url = await collector((req, res) => {
+    req.on('data', (chunk: Buffer) => { sent.push(chunk) })
+    req.on('end', () => { res.writeHead(200, { 'content-encoding': 'gzip' }).end(gzipSync('{}')) })
+  })
+  const { sender, onFailure } = reporter(url, {
+    compression: CompressionAlgorithm.GZIP,
+    headers: async () => ({ 'accept-encoding': 'gzip' }),
+  })
+  sender.emit(event)
+  await sender.shutdown()
+  expect(onFailure).not.toHaveBeenCalled()
+  expect(gunzipSync(Buffer.concat(sent)).toString()).toContain('synthetic')
 })
 
 it('discards a queued channel on cancellation without cancelling another channel', async () => {

@@ -15,29 +15,40 @@ function getNodeProcess(): NodeProcess | undefined {
 
 function loadNativeApplyHunks(): ApplyHunksFn | undefined {
   const proc = getNodeProcess()
-  if (!proc || typeof proc.getBuiltinModule !== 'function') return undefined
+  if (!proc || typeof proc.getBuiltinModule !== 'function') {
+    return undefined
+  }
+  let nodeModule: { createRequire?: (url: string) => (id: string) => unknown } | undefined
   try {
-    const nodeModule = proc.getBuiltinModule('node:module') as { createRequire?: (url: string) => (id: string) => unknown } | undefined
-    if (!nodeModule?.createRequire) return undefined
-    const req = nodeModule.createRequire(import.meta.url)
-    for (const candidate of [
-      '../native/dsh_fs_patch_native.node',
-      '../../../../.fast/lib/fa_packages_fs_fs_patch_lib_index_applyhunks.node',
-    ]) {
-      try {
-        const mod = req(candidate) as { applyHunks?: ApplyHunksFn }
-        if (typeof mod?.applyHunks === 'function') return mod.applyHunks
-      } catch {
-        // Try next candidate or fall back to pure TypeScript.
-      }
+    nodeModule = proc.getBuiltinModule('node:module') as { createRequire?: (url: string) => (id: string) => unknown } | undefined
+  } catch (_nodeModuleUnavailable) {
+    // Non-Node or restricted runtime without node:module: fall back to pure TypeScript.
+    return undefined
+  }
+  if (!nodeModule || typeof nodeModule.createRequire !== 'function') return undefined
+  let req: (id: string) => unknown
+  try {
+    req = nodeModule.createRequire(import.meta.url)
+  } catch (_createRequireUnavailable) {
+    // Non-file module URL cannot create a CJS loader: fall back to pure TypeScript.
+    return undefined
+  }
+  for (const candidate of [
+    '../native/dsh_fs_patch_native.node',
+    '../../../../.fast/lib/fa_packages_fs_fs_patch_lib_index_applyhunks.node',
+  ]) {
+    let mod: { applyHunks?: ApplyHunksFn } | undefined
+    try {
+      mod = req(candidate) as { applyHunks?: ApplyHunksFn }
+    } catch (_nativeCandidateUnavailable) {
+      // Missing or ABI-incompatible native binary: try next candidate or fall back to pure TypeScript.
     }
-  } catch {
-    // Non-Node runtime: fall back to pure TypeScript.
+    if (typeof mod?.applyHunks === 'function') return mod.applyHunks
   }
   return undefined
 }
 
-/** Guard against unpaired UTF-16 surrogates, which N-API UTF-8 conversion would replace with U+FFFD. */
+/** N-API's UTF-8 conversion cannot preserve unpaired UTF-16 surrogates. */
 function isWellFormedInput(before: string, hunks: readonly PatchHunk[]): boolean {
   if (!before.isWellFormed()) return false
   for (const hunk of hunks) {
@@ -98,7 +109,12 @@ interface Replacement {
   newLines: readonly string[]
 }
 
-/** Pure TypeScript fallback implementation of {@link applyHunks}. */
+/**
+ * Pure TypeScript fallback implementation of {@link applyHunks}.
+ * @param before - LF-normalized source text.
+ * @param hunks - ordered hunks searched against the original text.
+ * @returns complete replacement text or the first unmatched hunk, without input mutation.
+ */
 export function applyHunksJs(before: string, hunks: readonly PatchHunk[]): ApplyHunksResult {
   const original = before.split('\n')
   if (original.at(-1) === '') original.pop()
@@ -154,8 +170,14 @@ export function applyHunksJs(before: string, hunks: readonly PatchHunk[]): Apply
 
 /**
  * Apply parsed hunks to LF-normalized text without I/O or input mutation.
- * Uses the compiled Rust napi-rs accelerator when available unless `FAST_ANYTHING_DISABLE=1`
- * is set or input contains unpaired UTF-16 surrogates, falling back to {@link applyHunksJs}.
+ * Uses the compiled Rust napi-rs accelerator when available. Each call falls back to
+ * {@link applyHunksJs} when FAST_ANYTHING_DISABLE is nonempty or an input contains an
+ * unpaired UTF-16 surrogate.
+ * All searches use the original text; a failed search returns no partial text.
+ * Successful nonempty output ends in LF, including initially unterminated text.
+ * @param before - text normalized by the caller; CR characters receive no line-ending handling.
+ * @param hunks - ordered hunks from parsePatch; EOF searches follow NormalizeToLf tail semantics.
+ * @returns new text or the first unmatched hunk, without throwing for a match failure.
  */
 export function applyHunks(before: string, hunks: readonly PatchHunk[]): ApplyHunksResult {
   if (nativeApplyHunks !== undefined && !getNodeProcess()?.env?.FAST_ANYTHING_DISABLE && isWellFormedInput(before, hunks)) {

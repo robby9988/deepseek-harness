@@ -53,8 +53,8 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 fn norm_fast<'a>(s: &'a str, pass: Pass) -> &'a str {
     match pass {
         Pass::Exact => s,
-        Pass::TrimEnd => if s.is_ascii() { s.trim_ascii_end() } else { s.trim_end() },
-        Pass::TrimBoth | Pass::Punct => if s.is_ascii() { s.trim_ascii() } else { s.trim() },
+        Pass::TrimEnd => s.trim_end(),
+        Pass::TrimBoth | Pass::Punct => s.trim(),
     }
 }
 

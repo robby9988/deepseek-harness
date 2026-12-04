@@ -1,6 +1,6 @@
-/** SSE framing delegated to eventsource-parser; JSON errors remain provider failures. */
+/** SSE event decoding; JSON errors remain provider failures. */
 
-import { EventSourceParserStream } from 'eventsource-parser/stream'
+import { EventSourceParserStream } from './sse-parser.ts'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { object } from './replay.ts'
 import { providerError } from './transport.ts'
