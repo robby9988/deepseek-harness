@@ -137,10 +137,10 @@ export class RemoteStreamMuxServer {
     this.heartbeatTimer = setInterval(() => {
       for (const socket of this.server.clients) {
         if (socket.readyState !== WebSocket.OPEN) continue
-        const missed = this.missedHeartbeats.get(socket) as number
+        const missed = this.missedHeartbeats.get(socket) ?? 0
         if (missed >= MAX_MISSED_HEARTBEATS) {
           setImmediate(() => {
-            if ((this.missedHeartbeats.get(socket) as number) >= MAX_MISSED_HEARTBEATS) {
+            if ((this.missedHeartbeats.get(socket) ?? 0) >= MAX_MISSED_HEARTBEATS) {
               socket.terminate()
             }
           })

@@ -1,5 +1,11 @@
 /** Incremental SSE framing over decoded text; unterminated events are discarded. */
 
+/** Default maximum characters buffered for a single SSE line (16 MiB). */
+export const DEFAULT_MAX_SSE_LINE_CHARS = 16 * 1024 * 1024
+
+/** Default maximum characters accumulated across data lines in one SSE event (32 MiB). */
+export const DEFAULT_MAX_SSE_EVENT_CHARS = 32 * 1024 * 1024
+
 /** One complete SSE event; an empty event name uses the default event type. */
 export interface EventSourceMessage {
   id?: string
@@ -7,10 +13,14 @@ export interface EventSourceMessage {
   data: string
 }
 
-/** Optional transport activity and reconnection metadata consumers. */
+/** Optional transport activity, reconnection metadata, and safety bounds. */
 export interface EventSourceParserStreamOptions {
   onComment?: (comment: string) => void
   onRetry?: (retry: number) => void
+  /** Maximum characters permitted in a single line before failing closed. */
+  maxLineChars?: number
+  /** Maximum characters permitted across all `data:` lines in one event before failing closed. */
+  maxEventChars?: number
 }
 
 /**
@@ -19,12 +29,15 @@ export interface EventSourceParserStreamOptions {
  */
 export class EventSourceParserStream extends TransformStream<string, EventSourceMessage> {
   constructor(options: EventSourceParserStreamOptions = {}) {
+    const maxLineChars = options.maxLineChars ?? DEFAULT_MAX_SSE_LINE_CHARS
+    const maxEventChars = options.maxEventChars ?? DEFAULT_MAX_SSE_EVENT_CHARS
     let buffer = ''
     let isFirstChunk = true
     let discardLf = false
     let eventName: string | undefined
     let eventId: string | undefined
     let dataLines: string[] = []
+    let eventChars = 0
     let hasData = false
 
     const dispatch = (controller: TransformStreamDefaultController<EventSourceMessage>) => {
@@ -39,6 +52,7 @@ export class EventSourceParserStream extends TransformStream<string, EventSource
       }
       eventName = undefined
       dataLines = []
+      eventChars = 0
       hasData = false
       controller.enqueue(message)
     }
@@ -58,6 +72,10 @@ export class EventSourceParserStream extends TransformStream<string, EventSource
       if (value.startsWith(' ')) value = value.slice(1)
 
       if (field === 'data') {
+        eventChars += value.length + (hasData ? 1 : 0)
+        if (eventChars > maxEventChars) {
+          throw new RangeError(`SSE event data exceeded maximum size of ${maxEventChars} characters`)
+        }
         dataLines.push(value)
         hasData = true
       } else if (field === 'event') {
@@ -88,14 +106,24 @@ export class EventSourceParserStream extends TransformStream<string, EventSource
             }
           }
           if (ch === 13 || ch === 10) {
-            const line = buffer + text.slice(lineStart, i)
+            const segmentLen = i - lineStart
+            if (buffer.length + segmentLen > maxLineChars) {
+              throw new RangeError(`SSE line exceeded maximum length of ${maxLineChars} characters`)
+            }
+            const line = buffer.length === 0 ? text.slice(lineStart, i) : buffer + text.slice(lineStart, i)
             buffer = ''
             lineStart = i + 1
             processLine(line, controller)
             discardLf = ch === 13
           }
         }
-        buffer += text.slice(lineStart)
+        const tailLen = text.length - lineStart
+        if (tailLen > 0) {
+          if (buffer.length + tailLen > maxLineChars) {
+            throw new RangeError(`SSE line exceeded maximum length of ${maxLineChars} characters`)
+          }
+          buffer += text.slice(lineStart)
+        }
       },
       flush() {
         // Per WHATWG EventSource spec and DeepSeek Harness `sse.ts`,

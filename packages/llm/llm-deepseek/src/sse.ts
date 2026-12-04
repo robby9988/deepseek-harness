@@ -11,18 +11,27 @@ import { providerError } from './transport.ts'
  * @returns JSON events, including message_stop; the translator owns completion.
  */
 export async function* parseSse(body: ReadableStream<BufferSource>, activity: () => void): AsyncGenerator<Record<string, unknown>> {
-  const events = body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream({ onComment: activity }))
-  for await (const frame of events) {
-    activity()
-    let raw: unknown
-    try { raw = JSON.parse(frame.data) } catch (_invalidSseJson) {
-      throw new LlmError('DeepSeek Messages SSE contains invalid JSON', 'MALFORMED_RESPONSE')
+  const events = body
+    .pipeThrough(new TextDecoderStream('utf-8', { ignoreBOM: true }))
+    .pipeThrough(new EventSourceParserStream({ onComment: activity }))
+  try {
+    for await (const frame of events) {
+      activity()
+      let raw: unknown
+      try { raw = JSON.parse(frame.data) } catch (_invalidSseJson) {
+        throw new LlmError('DeepSeek Messages SSE contains invalid JSON', 'MALFORMED_RESPONSE')
+      }
+      const event = object(raw)
+      if (typeof event.type !== 'string' || (frame.event !== undefined && frame.event !== event.type)) {
+        throw new LlmError('DeepSeek Messages SSE event type mismatch', 'MALFORMED_RESPONSE')
+      }
+      if (event.type === 'error') throw providerError(event, undefined)
+      yield event
     }
-    const event = object(raw)
-    if (typeof event.type !== 'string' || (frame.event !== undefined && frame.event !== event.type)) {
-      throw new LlmError('DeepSeek Messages SSE event type mismatch', 'MALFORMED_RESPONSE')
+  } catch (error) {
+    if (error instanceof RangeError) {
+      throw new LlmError(`DeepSeek Messages SSE frame limit exceeded: ${error.message}`, 'MALFORMED_RESPONSE')
     }
-    if (event.type === 'error') throw providerError(event, undefined)
-    yield event
+    throw error
   }
 }
