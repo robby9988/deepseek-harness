@@ -1,14 +1,15 @@
 /** Installed launcher scripts preserve terminal invocation through a minimal runtime fixture. */
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { prepareDesktopCli } from '../scripts/prepare-cli.ts'
+import { WINDOWS_STANDALONE_IDENTITY } from '../scripts/desktop-package-environment.mjs'
 
-function fixture() {
+function fixture(executableName = 'DeepSeek Harness') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-cli-launcher-')))
   const children: ChildProcessWithoutNullStreams[] = []
   const exits: Promise<unknown>[] = []
@@ -23,8 +24,8 @@ function fixture() {
   const platform = process.platform === 'win32' ? 'win32' : 'darwin'
   const resources = join(application, ...platform === 'darwin' ? ['Contents', 'Resources'] : ['resources'])
   const cli = join(resources, 'runtime', 'cli')
-  prepareDesktopCli(cli, platform)
-  const electron = join(application, ...platform === 'darwin' ? ['Contents', 'MacOS', 'DeepSeek Harness'] : ['DeepSeek Harness.exe'])
+  prepareDesktopCli(cli, platform, executableName)
+  const electron = join(application, ...platform === 'darwin' ? ['Contents', 'MacOS', 'DeepSeek Harness'] : [`${executableName}.exe`])
   mkdirSync(dirname(electron), { recursive: true })
   if (platform === 'win32') copyFileSync(process.execPath, electron)
   else symlinkSync(process.execPath, electron)
@@ -62,15 +63,26 @@ function fixture() {
   return { root, command, start }
 }
 
-it('preserves common arguments, cwd, environment, binary input, stderr and exit status', async () => {
-  const f = fixture()
-  const args = ['plugin', '--profile', 'desktop', 'hello world', '中文 🚀', '']
-  const run = f.start(args)
-  const input = Buffer.from([0, 1, 10, 255])
-  run.child.stdin.end(input)
-  expect(await run.closed, run.stderr()).toBe(23)
-  expect(JSON.parse(run.stdout())).toEqual({ args, cwd: f.root, value: 'kept', nodeMode: '1', input: input.toString('hex') })
-  expect(run.stderr()).toBe('separate stderr\n')
+it.each(process.platform === 'win32' ? ['DeepSeek Harness', WINDOWS_STANDALONE_IDENTITY.productName] : ['DeepSeek Harness'])(
+  'preserves arguments, cwd, environment, binary input, stderr and exit status through %s', async (executableName) => {
+    const f = fixture(executableName)
+    const args = ['plugin', '--profile', 'desktop', 'hello world', '中文 🚀', '']
+    const run = f.start(args)
+    const input = Buffer.from([0, 1, 10, 255])
+    run.child.stdin.end(input)
+    expect(await run.closed, run.stderr()).toBe(23)
+    expect(JSON.parse(run.stdout())).toEqual({ args, cwd: f.root, value: 'kept', nodeMode: '1', input: input.toString('hex') })
+    expect(run.stderr()).toBe('separate stderr\n')
+  })
+
+it('prepares the standalone Windows launcher for the renamed application and keeps its command interface', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'standalone-cli-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  prepareDesktopCli(root, 'win32', WINDOWS_STANDALONE_IDENTITY.productName)
+  const launcher = readFileSync(join(root, 'bin', 'dsh.cmd'), 'utf8')
+  expect(launcher).toContain('DeepSeek Harness Robby9988.exe')
+  expect(launcher).toContain('dsh-desktop-host\\lib\\cli.js" %*')
+  expect(launcher).toContain('exit /b %errorlevel%')
 })
 
 it.skipIf(process.platform === 'win32')('resolves chained command symlinks without expanding argument contents', async () => {

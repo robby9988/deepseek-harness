@@ -1,0 +1,378 @@
+name: Fork Windows standalone prerelease
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: 'Full 40-character source commit SHA containing standalone packaging'
+        required: true
+        type: string
+
+# This fork-only route does not use the upstream signing, npm, or COS publication jobs.
+permissions: {}
+
+jobs:
+  package:
+    if: github.repository == 'robby9988/deepseek-harness'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DSH_TELEMETRY_DISABLED: '1'
+      # The complete build still runs all artifacts and aggregate checks, one worker at a time.
+      DSH_GATE_CONCURRENCY: '1'
+      DSH_GATE_FAIL_FAST: '1'
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      artifact_name: ${{ steps.version.outputs.artifact_name }}
+      asset_name: ${{ steps.collect.outputs.asset_name }}
+    steps:
+      - name: Validate source and prepare native Windows
+        id: source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:SOURCE_SHA -cnotmatch '^[0-9a-fA-F]{40}$') {
+            throw 'source_sha must be a full 40-character commit SHA.'
+          }
+          "sha=$($env:SOURCE_SHA.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          git config --global core.longpaths true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          reg add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+          clean: true
+
+      - name: Verify exact clean source
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($actual.Trim() -cne $env:SOURCE_SHA) { throw 'Checkout does not match source_sha.' }
+          $changes = git status --porcelain=v1 --untracked-files=normal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($changes) { throw "Source checkout is not clean: $changes" }
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '24.22.3'
+
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          version: '11.28.5'
+          dest: ${{ runner.temp }}/fork-pnpm
+
+      - uses: actions/setup-python@v6.3.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Check toolchain and runner resources
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $nodeVersion = node --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($nodeVersion.Trim() -cne 'v24.22.3') { throw 'Unexpected Node version.' }
+          $pnpmVersion = pnpm --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($pnpmVersion.Trim() -cne '11.28.5') { throw 'Unexpected pnpm version.' }
+          $python = (Get-Command python -ErrorAction Stop).Source
+          "PYTHON=$python" >> $env:GITHUB_ENV
+          & $python --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not $visualStudio) { throw 'MSVC x86/x64 build tools are required.' }
+          Get-Command pwsh, git, tar -ErrorAction Stop | Select-Object Name, Source | Format-Table
+          $memory = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+          Write-Host "Node $nodeVersion; pnpm $pnpmVersion; RAM ${memory} GiB; Visual Studio $visualStudio"
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name, Used, Free | Format-Table
+
+      - name: Install locked dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Resolve supported build version
+        id: version
+        env:
+          PACKAGE_VERSION_MODE: build-number
+        run: |
+          @'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { desktopCiVersion } from './apps/desktop/scripts/desktop-ci-version.mjs';
+          const product = JSON.parse(readFileSync('package.json', 'utf8'));
+          const desktop = JSON.parse(readFileSync('apps/desktop/package.json', 'utf8'));
+          if (product.version !== desktop.version) throw new Error('Desktop and root product versions differ.');
+          const version = desktopCiVersion(process.env, product.version);
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ntag=v${version}\nartifact_name=fork-windows-x64-${version}\n`);
+          console.log(`Standalone build version: ${version}`);
+          '@ | node --input-type=module
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Preflight unsigned standalone packaging
+        env:
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          pnpm run package:desktop:win:x64:unsigned --standalone --check --build-version $env:BUILD_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run focused native Windows regressions
+        run: |
+          # cli-launcher executes the generated dsh.cmd with the fork's actual executable name.
+          $specs = @(
+            'apps/desktop/tests/cli-launcher.spec.ts',
+            'apps/desktop/tests/desktop-package-environment.spec.ts',
+            'apps/desktop/tests/installer-packaging.spec.ts',
+            'apps/desktop/tests/main-startup.spec.ts',
+            'apps/desktop/tests/package-target-stages.spec.ts',
+            'apps/desktop/tests/package-target.spec.ts'
+          )
+          pnpm exec vitest run --maxWorkers=2 @specs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run full lint after Host contracts
+        env:
+          DSH_OXLINT_THREADS: '1'
+          GOMEMLIMIT: '8GiB'
+        run: |
+          # The root lint script compiles host-contracts before invoking the full lint gate.
+          pnpm run lint
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build full installer and run packaged runtime smoke
+        env:
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # This complete entrypoint includes build/check, native compilation, payload, Host, and Office smoke.
+          # Standalone supplies its own fork identity and requires no .env.windows or policy endpoint.
+          pnpm run package:desktop:win:x64:unsigned --standalone --build-version $env:BUILD_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run complete documentation synchronization checks
+        run: |
+          # The complete package step has built the library declarations these checks consume.
+          pnpm run doc-sync
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify packaged identity and disabled update services
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          @'
+          import { existsSync, writeFileSync } from 'node:fs';
+          import { createRequire } from 'node:module';
+          import { join, resolve } from 'node:path';
+          const desktopRequire = createRequire(resolve('apps/desktop/package.json'));
+          const builderRequire = createRequire(desktopRequire.resolve('app-builder-lib'));
+          const { extractFile } = builderRequire('@electron/asar');
+          const resources = resolve('apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked/resources');
+          const packaged = JSON.parse(extractFile(join(resources, 'app.asar'), 'package.json').toString('utf8'));
+          const expected = {
+            name: '@robby9988/deepseek-harness-desktop',
+            version: process.env.BUILD_VERSION,
+            dshBuildCommit: process.env.SOURCE_SHA,
+            dshBuildDirty: false,
+            dshStandalone: true,
+            dshDesktopAppId: 'io.github.robby9988.deepseek-harness.standalone',
+          };
+          for (const [key, value] of Object.entries(expected)) {
+            if (packaged[key] !== value) throw new Error(`Packaged ${key} does not match the requested standalone build.`);
+          }
+          if (Object.hasOwn(packaged, 'dshMandatoryUpdatePolicy')) throw new Error('Standalone package contains a mandatory-update policy.');
+          if (existsSync(join(resources, 'app-update.yml'))) throw new Error('Standalone package contains automatic-updater configuration.');
+          const identity = Object.fromEntries(Object.keys(expected).map(key => [key, packaged[key]]));
+          writeFileSync(join(process.env.RUNNER_TEMP, 'fork-packaged-identity.json'), `${JSON.stringify(identity, null, 2)}\n`);
+          console.log('Verified actual ASAR version, source commit, clean flag, fork identity, and disabled update services.');
+          '@ | node --input-type=module
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Collect installer, checksums, and source record
+        id: collect
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $changes = git status --porcelain=v1 --untracked-files=normal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($changes) { throw "Packaging changed the source checkout: $changes" }
+          $directory = Join-Path $env:GITHUB_WORKSPACE 'apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts'
+          $installers = @(Get-ChildItem -LiteralPath $directory -Filter '*-unsigned.exe' -File)
+          if ($installers.Count -ne 1) { throw "Expected one unsigned installer, found $($installers.Count)." }
+          $installer = $installers[0]
+          $expectedName = "deepseek-harness-robby9988-$($env:BUILD_VERSION)-win-x64-unsigned.exe"
+          if ($installer.Name -cne $expectedName) { throw "Unexpected installer name: $($installer.Name)" }
+          $record = [ordered]@{
+            repository = $env:GITHUB_REPOSITORY
+            source_sha = $env:SOURCE_SHA
+            workflow_sha = $env:WORKFLOW_SHA
+            version = $env:BUILD_VERSION
+            target = 'win-x64'
+            distribution = 'standalone'
+            unsigned = $true
+            asset = $installer.Name
+            packaged_metadata = (Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'fork-packaged-identity.json') -Raw | ConvertFrom-Json)
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            run_url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          }
+          $recordPath = Join-Path $directory 'build-info.json'
+          $record | ConvertTo-Json | Set-Content -LiteralPath $recordPath -Encoding utf8NoBOM
+          $checksums = @($installer.FullName, $recordPath) | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $([System.IO.Path]::GetFileName($_))"
+          }
+          [System.IO.File]::WriteAllText((Join-Path $directory 'SHA256SUMS'), ($checksums -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+          "asset_name=$($installer.Name)" >> $env:GITHUB_OUTPUT
+          @(
+            '## Standalone Windows x64 installer',
+            '',
+            "Version: $env:BUILD_VERSION",
+            "Source commit: $env:SOURCE_SHA",
+            "Installer: $($installer.Name)",
+            '',
+            'Complete packaging and its payload, Host, and Office smoke checks passed.',
+            'Unsigned standalone build; updates are installed manually.'
+          ) >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload verified release assets
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ steps.version.outputs.artifact_name }}
+          path: |
+            apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/*-unsigned.exe
+            apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/SHA256SUMS
+            apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/build-info.json
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    if: github.repository == 'robby9988/deepseek-harness'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      SOURCE_SHA: ${{ needs.package.outputs.source_sha }}
+      BUILD_VERSION: ${{ needs.package.outputs.version }}
+      RELEASE_TAG: ${{ needs.package.outputs.tag }}
+      ASSET_NAME: ${{ needs.package.outputs.asset_name }}
+    steps:
+      # No source checkout or execution of packaged code occurs in this write-permission job.
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: ${{ needs.package.outputs.artifact_name }}
+          path: ${{ runner.temp }}/fork-release-assets
+
+      - name: Verify downloaded build assets
+        shell: bash
+        env:
+          ASSET_DIRECTORY: ${{ runner.temp }}/fork-release-assets
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BUILD_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]
+          [[ "$RELEASE_TAG" == "v$BUILD_VERSION" ]]
+          [[ "$ASSET_NAME" == "deepseek-harness-robby9988-$BUILD_VERSION-win-x64-unsigned.exe" ]]
+          cd "$ASSET_DIRECTORY"
+          [[ "$(find . -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 3 ]]
+          test -f "$ASSET_NAME"
+          test -f SHA256SUMS
+          test -f build-info.json
+          sha256sum --check --strict SHA256SUMS
+          jq --exit-status --arg repository "$GITHUB_REPOSITORY" --arg sha "$SOURCE_SHA" \
+            --arg version "$BUILD_VERSION" --arg asset "$ASSET_NAME" \
+            '.repository == $repository and .source_sha == $sha and .version == $version
+             and .asset == $asset and .target == "win-x64"
+             and .distribution == "standalone" and .unsigned == true
+             and .packaged_metadata.version == $version and .packaged_metadata.dshBuildCommit == $sha
+             and .packaged_metadata.dshBuildDirty == false and .packaged_metadata.dshStandalone == true
+             and .packaged_metadata.dshDesktopAppId == "io.github.robby9988.deepseek-harness.standalone"
+             and .packaged_metadata.name == "@robby9988/deepseek-harness-desktop"' build-info.json
+
+      - name: Create draft, verify uploaded assets, and publish prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_DIRECTORY: ${{ runner.temp }}/fork-release-assets
+        run: |
+          set -euo pipefail
+          existing_tag=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$RELEASE_TAG" \
+            --jq ".[] | select(.ref == \"refs/tags/$RELEASE_TAG\") | .ref")
+          existing_release=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id")
+          if [[ -n "$existing_tag" || -n "$existing_release" ]]; then
+            echo '::error::Release tag already exists; this workflow never replaces a tag or release.'
+            exit 1
+          fi
+          resolved_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA" --jq .sha)
+          [[ "$resolved_sha" == "$SOURCE_SHA" ]]
+          {
+            printf 'Windows x64 standalone build from this fork.\n\n'
+            printf 'Version: `%s`\n\n' "$BUILD_VERSION"
+            printf 'Source: https://github.com/%s/commit/%s\n\n' "$GITHUB_REPOSITORY" "$SOURCE_SHA"
+            printf '%s\n' \
+              '- Unsigned fork-branded installer; Windows may show an unverified-publisher warning.' \
+              '- Standalone mode has no mandatory-update policy or automatic updater; install updates manually.' \
+              '- Shares the existing DSH_HOME / Desktop profile and dsh:// protocol with existing installations.' \
+              '- The complete packaging entrypoint passed its payload, Host, and Office smoke checks.' \
+              '- Interactive installation and upgrade acceptance have not been performed by this workflow.' \
+              '- SHA256SUMS covers the installer and build-info.json; the source and workflow commits are recorded there.'
+          } > "$RUNNER_TEMP/fork-release-notes.md"
+          # Creating the ref is atomic: an existing tag causes an error instead of being moved.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$RELEASE_TAG" -f sha="$SOURCE_SHA" > "$RUNNER_TEMP/fork-release-ref.json"
+          jq --exit-status --arg sha "$SOURCE_SHA" '.object.type == "commit" and .object.sha == $sha' \
+            "$RUNNER_TEMP/fork-release-ref.json"
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" --verify-tag --draft --prerelease \
+            --title "DeepSeek Harness fork $BUILD_VERSION · Windows x64 standalone" \
+            --notes-file "$RUNNER_TEMP/fork-release-notes.md"
+          # The by-tag REST endpoint only promises published releases; drafts are resolved by ID.
+          release_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id")
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            "$ASSET_DIRECTORY/$ASSET_NAME" "$ASSET_DIRECTORY/SHA256SUMS" "$ASSET_DIRECTORY/build-info.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$RUNNER_TEMP/fork-release.json"
+          jq --exit-status --arg sha "$SOURCE_SHA" --arg tag "$RELEASE_TAG" --arg asset "$ASSET_NAME" \
+            '.draft == true and .prerelease == true and .target_commitish == $sha and .tag_name == $tag
+             and (([.assets[].name] | sort) == ([$asset, "SHA256SUMS", "build-info.json"] | sort))' \
+            "$RUNNER_TEMP/fork-release.json"
+          verification_directory="$RUNNER_TEMP/fork-release-verification"
+          mkdir "$verification_directory"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$verification_directory"
+          cmp "$ASSET_DIRECTORY/SHA256SUMS" "$verification_directory/SHA256SUMS"
+          (cd "$verification_directory" && sha256sum --check --strict SHA256SUMS)
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
+          [[ "$tag_sha" == "$SOURCE_SHA" ]]
+          # An upload or verification failure leaves a draft, never a published empty release.
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$RUNNER_TEMP/fork-release-published.json"
+          jq --exit-status --arg sha "$SOURCE_SHA" '.draft == false and .prerelease == true and .target_commitish == $sha' \
+            "$RUNNER_TEMP/fork-release-published.json"
+          release_url=$(jq --raw-output .html_url "$RUNNER_TEMP/fork-release-published.json")
+          printf '## Published standalone prerelease\n\n[%s](%s)\n\nSource: `%s`\n' \
+            "$RELEASE_TAG" "$release_url" "$SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"

@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { loadDesktopPackageEnvironment, localMacOSPackageEnvironment, validateDesktopPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
+import { isStandaloneWindowsPackage, loadDesktopPackageEnvironment, localMacOSPackageEnvironment, standaloneWindowsPackageEnvironment,
+  validateDesktopPackageEnvironment, WINDOWS_STANDALONE_IDENTITY } from '../scripts/desktop-package-environment.mjs'
 import { resolveWindowsPackageSettings } from '../scripts/windows-package-settings.mjs'
 
 const WINDOWS = { platform: 'win32', arch: 'x64' } as const
@@ -23,6 +24,51 @@ async function withDirectory(action: (directory: string) => Promise<void>): Prom
 }
 
 describe('Desktop local packaging configuration', () => {
+  it('selects standalone Windows identity without inheriting release services, presets or credentials', () => {
+    const parent = {
+      PATH: 'build-tools', HTTPS_PROXY: 'http://proxy.example:8080',
+      DSH_PACKAGING_PRESET: 'production', DSH_PACKAGING_CONFIG_DIR: 'missing-config',
+      DSH_DESKTOP_APP_ID: 'com.example.release', DSH_DESKTOP_UNSIGNED: '0', DSH_DESKTOP_STANDALONE: '0',
+      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: 'invalid-json',
+      DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+      DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'unused-pin', CSC_LINK: 'missing.pfx', APPLE_API_KEY: 'missing.p8',
+      DOWNLOAD_PROD_COS_SECRET_KEY: 'unused-secret',
+    }
+    const selected = standaloneWindowsPackageEnvironment(parent)
+    expect(selected).toEqual({
+      PATH: parent.PATH, HTTPS_PROXY: parent.HTTPS_PROXY,
+      DSH_DESKTOP_APP_ID: WINDOWS_STANDALONE_IDENTITY.appId,
+      DSH_DESKTOP_UNSIGNED: '1', DSH_DESKTOP_STANDALONE: '1',
+      DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64',
+    })
+    expect(() => { validateDesktopPackageEnvironment(selected, WINDOWS, { unsigned: true }) }).not.toThrow()
+    expect(() => { validateDesktopPackageEnvironment(selected, WINDOWS) }).toThrow('standalone')
+    expect(() => { validateDesktopPackageEnvironment(selected, WINDOWS, { unsigned: true, prepareOnly: true }) }).toThrow('standalone')
+    expect(parent.DSH_DESKTOP_APP_ID).toBe('com.example.release')
+    expect(parent.DSH_DESKTOP_UNSIGNED).toBe('0')
+  })
+
+  it('does not accept an inherited standalone flag in ordinary file-owned Windows packaging', async () => {
+    await withDirectory(async (directory) => {
+      await writeFile(join(directory, '.env.windows'), 'DSH_DESKTOP_APP_ID=com.example.desktop\n')
+      const selected = loadDesktopPackageEnvironment('win32', { DSH_DESKTOP_STANDALONE: '1' }, directory, { unsigned: true })
+      expect(selected).not.toHaveProperty('DSH_DESKTOP_STANDALONE')
+      expect(() => { validateDesktopPackageEnvironment(selected, WINDOWS, { unsigned: true }) })
+        .toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
+    })
+  })
+
+  it('rejects inconsistent standalone modes before selecting a policy-free package', () => {
+    const selected = standaloneWindowsPackageEnvironment({})
+    expect(isStandaloneWindowsPackage({}, WINDOWS)).toBe(false)
+    expect(isStandaloneWindowsPackage({ DSH_DESKTOP_STANDALONE: '0' }, WINDOWS)).toBe(false)
+    expect(() => isStandaloneWindowsPackage({ ...selected, DSH_DESKTOP_STANDALONE: 'yes' }, WINDOWS)).toThrow('must be 0 or 1')
+    expect(() => isStandaloneWindowsPackage({ ...selected, DSH_DESKTOP_UNSIGNED: '0' }, WINDOWS)).toThrow('unsigned Windows x64')
+    expect(() => isStandaloneWindowsPackage(selected, MACOS)).toThrow('unsigned Windows x64')
+    expect(() => isStandaloneWindowsPackage(selected, { platform: 'win32', arch: 'arm64' })).toThrow('unsigned Windows x64')
+    expect(() => isStandaloneWindowsPackage({ ...selected, DSH_DESKTOP_APP_ID: 'com.example.release' }, WINDOWS)).toThrow('fork application identifier')
+  })
+
   it('loads file-owned compression and defaults to fast Windows archive compression', async () => {
     expect(resolveWindowsPackageSettings({}).compressionLevel).toBe(3)
     await withDirectory(async (directory) => {

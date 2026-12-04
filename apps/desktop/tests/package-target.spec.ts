@@ -58,6 +58,20 @@ describe('desktop package target', () => {
       .toThrow(/--build-version requires a value/u)
   })
 
+  it('requires explicit unsigned Windows packaging for standalone installers and configuration checks', () => {
+    for (const flags of [[], ['--check'], ['--dir']]) {
+      expect(parseDesktopPackageInvocation(['win-x64', '--unsigned', '--standalone', ...flags], 'win32', 'x64'))
+        .toMatchObject({ standalone: true, unsigned: true, target: { name: 'win-x64' } })
+    }
+    expect(parseDesktopPackageInvocation(['win-x64', '--unsigned'], 'win32', 'x64').standalone).toBe(false)
+    for (const flags of [['--standalone'], ['--unsigned', '--standalone', '--prepare-only'],
+      ['--unsigned', '--standalone', '--build-version', 'auto']]) {
+      expect(() => parseDesktopPackageInvocation(['win-x64', ...flags], 'win32', 'x64')).toThrow('standalone')
+    }
+    expect(() => parseDesktopPackageInvocation(['mac-arm64', '--unsigned', '--standalone'], 'darwin', 'arm64'))
+      .toThrow('standalone')
+  })
+
   it('keeps electron-builder publishing disabled for the separate validated upload', () => {
     const target = resolveDesktopPackageTarget('mac-arm64', 'darwin', 'arm64')
     expect(desktopElectronBuilderArguments(target, false)).toEqual([

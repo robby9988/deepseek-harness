@@ -534,6 +534,17 @@ afterEach(async () => {
 })
 
 describe('desktop main startup', () => {
+  it('starts packaged Desktop without policy metadata and ignores ambient policy configuration', async () => {
+    vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG', 'invalid-json-must-not-be-read')
+    const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}))
+    vi.stubGlobal('fetch', request)
+    await readyForUpdate()
+    expect(harness.hosts).toHaveLength(1)
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalledWith(expect.objectContaining({ title: en.startupFailed }))
+    expect(request.mock.calls.some(([url]) => String(url).includes('/api/v0/check_client_update'))).toBe(false)
+    expect(testAuth.login).not.toHaveBeenCalled()
+  })
+
   it.each([true, false])('selects the package manager before Host startup (packaged=%s)', async (packaged) => {
     harness.app.isPackaged = packaged
     await readyForUpdate()

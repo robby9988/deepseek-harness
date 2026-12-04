@@ -7,6 +7,7 @@ import { withMacOSNotarizationProxy } from '../scripts/macos-notarization-proxy.
 import { packageMacOSArtifacts } from '../scripts/package-macos.ts'
 import { withWindowsSigningStage } from '../scripts/windows-signing-stage.mjs'
 import { prepareWindowsSignatureCacheDirectory } from '../scripts/windows-signature-cache-directory.mjs'
+import { standaloneWindowsPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 
 vi.mock('../scripts/macos-notarization-proxy.ts', () => ({
   withMacOSNotarizationProxy: vi.fn(async (_proxy: string | undefined, action: () => Promise<void>) => action()),
@@ -44,6 +45,24 @@ function supervisor(failure?: string) {
     }) }
   return { run, stages }
 }
+
+it('builds standalone Windows through the complete unsigned pipeline without signing or release records', async () => {
+  const { run, stages } = supervisor()
+  const invocation = parseDesktopPackageInvocation(['win-x64', '--unsigned', '--standalone'], 'win32', 'x64')
+  await packageTarget(invocation, standaloneWindowsPackageEnvironment({}), run)
+  expect(stages).toContain('run build --profile local')
+  expect(stages).toContain('run build:native --arch x64')
+  expect(stages).toContain('run prepare:runtime')
+  expect(stages).toContain('exec tsx scripts/smoke-packaged-runtime.ts --unsigned')
+  expect(stages.some(stage => stage.includes('windows-signing') || stage.includes('sign:primary-runtime'))).toBe(false)
+  expect(withWindowsSigningStage).not.toHaveBeenCalled()
+  expect(writeFileSync).not.toHaveBeenCalled()
+  for (const [, , , options] of run.run.mock.calls) {
+    expect(options.env.DSH_DESKTOP_STANDALONE).toBe('1')
+    expect(options.env.DSH_DESKTOP_UNSIGNED).toBe('1')
+    expect(options.env).not.toHaveProperty('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG')
+  }
+})
 
 it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons before package and runtime preparation in every signing mode', async (target) => {
   for (const mode of [undefined, '--unsigned', '--prepare-only']) {

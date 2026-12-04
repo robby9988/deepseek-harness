@@ -1,5 +1,28 @@
 /** Select local test defaults or platform release settings without changing the caller's environment. */
 
+/** Identity of this fork's explicitly selected, unsigned Windows distribution. */
+export const WINDOWS_STANDALONE_IDENTITY: Readonly<{
+  appId: 'io.github.robby9988.deepseek-harness.standalone'
+  productName: 'DeepSeek Harness Robby9988'
+  packageName: '@robby9988/deepseek-harness-desktop'
+  artifactPrefix: 'deepseek-harness-robby9988'
+}>
+
+/**
+ * Select the fork's standalone Windows build without loading release files or credentials.
+ * @param environment Parent environment retained for build tools and networking.
+ * @returns Windows x64 unsigned environment without update services.
+ */
+export function standaloneWindowsPackageEnvironment(environment?: NodeJS.ProcessEnv): NodeJS.ProcessEnv
+
+/**
+ * Validate the explicit standalone marker before selecting its policy and application identity.
+ * @param environment Packaging subprocess environment.
+ * @param target Selected runtime target.
+ * @returns Whether this is the fork's unsigned Windows x64 distribution.
+ */
+export function isStandaloneWindowsPackage(environment: NodeJS.ProcessEnv, target: { platform: string, arch: string }): boolean
+
 /**
  * Select local macOS test defaults without reading dotenv files or inheriting release settings.
  * @param environment Parent environment, retained for build tools and networking.

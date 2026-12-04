@@ -5,6 +5,7 @@ import { Arch, Platform } from 'electron-builder'
 import { AppInfo, Packager } from 'app-builder-lib'
 import { expandMacro } from 'app-builder-lib/out/util/macroExpander.js'
 import { describe, expect, it, vi } from 'vitest'
+import { standaloneWindowsPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 
 const { execute, write } = vi.hoisted(() => ({ execute: vi.fn(async () => undefined), write: vi.fn(async () => undefined) }))
 vi.mock('node:child_process', async (importOriginal) => {
@@ -18,6 +19,35 @@ vi.mock('node:fs/promises', async importOriginal => ({
 }))
 
 describe('installer preparation preserves application dependencies', () => {
+  it('packages the standalone Windows identity without update metadata or signing', async () => {
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const config = createElectronBuilderConfig(standaloneWindowsPackageEnvironment({}), 'win32', 'x64')
+    expect({ appId: config.appId, productName: config.productName, packageName: config.extraMetadata.name,
+      author: config.extraMetadata.author, standalone: config.extraMetadata.dshStandalone,
+      artifactName: config.artifactName, publish: config.publish, forceCodeSigning: config.win.forceCodeSigning,
+    }).toMatchInlineSnapshot(`
+      {
+        "appId": "io.github.robby9988.deepseek-harness.standalone",
+        "artifactName": "deepseek-harness-robby9988-\${version}-\${os}-\${arch}-unsigned.\${ext}",
+        "author": {
+          "name": "robby9988",
+        },
+        "forceCodeSigning": false,
+        "packageName": "@robby9988/deepseek-harness-desktop",
+        "productName": "DeepSeek Harness Robby9988",
+        "publish": null,
+        "standalone": true,
+      }
+    `)
+    expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
+    expect(config.win.signtoolOptions.sign).toBeUndefined()
+    expect(config.directories.output).toMatch(/unsigned-artifacts$/u)
+    expect(() => createElectronBuilderConfig({ ...standaloneWindowsPackageEnvironment({}), DSH_DESKTOP_UNSIGNED: '0' }, 'win32', 'x64'))
+      .toThrow('unsigned Windows x64')
+    expect(() => createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.example.ordinary', DSH_DESKTOP_UNSIGNED: '1' }, 'win32', 'x64'))
+      .toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
+  })
+
   it.each(['win32', 'darwin'] as const)('rejects a missing production policy before signing on %s', async (platform) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     expect(() => createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.example.installer',
