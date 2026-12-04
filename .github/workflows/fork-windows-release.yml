@@ -346,32 +346,58 @@ jobs:
             -f ref="refs/tags/$RELEASE_TAG" -f sha="$SOURCE_SHA" > "$RUNNER_TEMP/fork-release-ref.json"
           jq --exit-status --arg sha "$SOURCE_SHA" '.object.type == "commit" and .object.sha == $sha' \
             "$RUNNER_TEMP/fork-release-ref.json"
-          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --target "$SOURCE_SHA" --verify-tag --draft --prerelease \
-            --title "DeepSeek Harness fork $BUILD_VERSION · Windows x64 standalone" \
-            --notes-file "$RUNNER_TEMP/fork-release-notes.md"
-          # The by-tag REST endpoint only promises published releases; drafts are resolved by ID.
-          release_id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | .id")
-          [[ "$release_id" =~ ^[0-9]+$ ]]
-          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            "$ASSET_DIRECTORY/$ASSET_NAME" "$ASSET_DIRECTORY/SHA256SUMS" "$ASSET_DIRECTORY/build-info.json"
-          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$RUNNER_TEMP/fork-release.json"
-          jq --exit-status --arg sha "$SOURCE_SHA" --arg tag "$RELEASE_TAG" --arg asset "$ASSET_NAME" \
+          jq --null-input --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_SHA" \
+            --arg title "DeepSeek Harness fork $BUILD_VERSION · Windows x64 standalone" \
+            --rawfile notes "$RUNNER_TEMP/fork-release-notes.md" \
+            '{tag_name: $tag, target_commitish: $sha, name: $title, body: $notes,
+              draft: true, prerelease: true, make_latest: "false"}' > "$RUNNER_TEMP/fork-release-request.json"
+          # Use the create response's ID without depending on a separate list lookup.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/releases" \
+            --input "$RUNNER_TEMP/fork-release-request.json" > "$RUNNER_TEMP/fork-release.json"
+          release_id=$(jq --raw-output .id "$RUNNER_TEMP/fork-release.json")
+          [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
+          jq --exit-status --arg sha "$SOURCE_SHA" --arg tag "$RELEASE_TAG" \
             '.draft == true and .prerelease == true and .target_commitish == $sha and .tag_name == $tag
-             and (([.assets[].name] | sort) == ([$asset, "SHA256SUMS", "build-info.json"] | sort))' \
-            "$RUNNER_TEMP/fork-release.json"
+             and (.assets | length) == 0' "$RUNNER_TEMP/fork-release.json"
+          upload_base=$(jq --raw-output '.upload_url | split("{")[0]' "$RUNNER_TEMP/fork-release.json")
+          [[ "$upload_base" == "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$release_id/assets" ]]
+          printf 'Created draft release ID: %s\n' "$release_id"
           verification_directory="$RUNNER_TEMP/fork-release-verification"
           mkdir "$verification_directory"
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$verification_directory"
+          for asset_name in "$ASSET_NAME" SHA256SUMS build-info.json; do
+            asset_path="$ASSET_DIRECTORY/$asset_name"
+            asset_size=$(stat --format=%s -- "$asset_path")
+            response_path="$RUNNER_TEMP/upload-$asset_name.json"
+            gh api --method POST "$upload_base" --raw-field "name=$asset_name" \
+              --header 'Content-Type: application/octet-stream' --input "$asset_path" > "$response_path"
+            jq --exit-status --arg name "$asset_name" --argjson size "$asset_size" \
+              '.name == $name and .size == $size and .state == "uploaded"' "$response_path"
+            asset_id=$(jq --raw-output .id "$response_path")
+            [[ "$asset_id" =~ ^[1-9][0-9]*$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
+              --header 'Accept: application/octet-stream' > "$verification_directory/$asset_name"
+          done
           cmp "$ASSET_DIRECTORY/SHA256SUMS" "$verification_directory/SHA256SUMS"
           (cd "$verification_directory" && sha256sum --check --strict SHA256SUMS)
           tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
           [[ "$tag_sha" == "$SOURCE_SHA" ]]
+          for visibility_attempt in 1 2 3 4 5; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$RUNNER_TEMP/fork-release-ready.json"
+            if jq --exit-status --arg sha "$SOURCE_SHA" --arg tag "$RELEASE_TAG" --arg asset "$ASSET_NAME" \
+              '.draft == true and .prerelease == true and .target_commitish == $sha and .tag_name == $tag
+               and (([.assets[].name] | sort) == ([$asset, "SHA256SUMS", "build-info.json"] | sort))
+               and all(.assets[]; .state == "uploaded")' "$RUNNER_TEMP/fork-release-ready.json"; then
+              break
+            fi
+            if [[ "$visibility_attempt" == 5 ]]; then exit 1; fi
+            sleep 2
+          done
           # An upload or verification failure leaves a draft, never a published empty release.
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
-          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" > "$RUNNER_TEMP/fork-release-published.json"
-          jq --exit-status --arg sha "$SOURCE_SHA" '.draft == false and .prerelease == true and .target_commitish == $sha' \
+          jq --null-input '{draft: false, prerelease: true, make_latest: "false"}' > "$RUNNER_TEMP/fork-release-publish.json"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+            --input "$RUNNER_TEMP/fork-release-publish.json" > "$RUNNER_TEMP/fork-release-published.json"
+          jq --exit-status --arg sha "$SOURCE_SHA" --arg tag "$RELEASE_TAG" --argjson id "$release_id" \
+            '.id == $id and .draft == false and .prerelease == true and .target_commitish == $sha and .tag_name == $tag' \
             "$RUNNER_TEMP/fork-release-published.json"
           release_url=$(jq --raw-output .html_url "$RUNNER_TEMP/fork-release-published.json")
           printf '## Published standalone prerelease\n\n[%s](%s)\n\nSource: `%s`\n' \

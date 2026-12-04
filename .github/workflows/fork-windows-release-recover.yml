@@ -1,0 +1,234 @@
+name: Recover verified Windows prerelease draft
+
+on:
+  workflow_dispatch:
+
+# This one-time recovery reuses an immutable build that passed every packaging gate.
+# It prepares the existing draft for publication without rebuilding or publishing it.
+permissions: {}
+
+concurrency:
+  group: fork-windows-release-recovery-469464321
+  cancel-in-progress: false
+
+env:
+  SOURCE_RUN_ID: '47377037958'
+  SOURCE_RUN_ATTEMPT: '1'
+  SOURCE_WORKFLOW_ID: '441106627'
+  SOURCE_PACKAGE_JOB_ID: '145194792057'
+  SOURCE_REPOSITORY_ID: '1483453304'
+  SOURCE_SHA: d67a2915c95ee12fbb1b716ad9a9af1786e24057
+  SOURCE_ARTIFACT_ID: '15864481809'
+  SOURCE_ARTIFACT_NAME: fork-windows-x64-0.2.3-alpha.3.20261204.2.1
+  SOURCE_ARTIFACT_SIZE: '328101380'
+  SOURCE_ARTIFACT_DIGEST: sha256:bac77d1803a8d480fe026d8640954a689adbc5b82d25c33a541507ea1f82b9fd
+  BUILD_VERSION: 0.2.3-alpha.3.20261204.2.1
+  RELEASE_TAG: v0.2.3-alpha.3.20261204.2.1
+  RELEASE_ID: '469464321'
+  ASSET_NAME: deepseek-harness-robby9988-0.2.3-alpha.3.20261204.2.1-win-x64-unsigned.exe
+
+jobs:
+  prepare:
+    if: github.repository == 'robby9988/deepseek-harness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Verify the original run, successful package job, and immutable artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/attempts/$SOURCE_RUN_ATTEMPT" \
+            > "$RUNNER_TEMP/source-run.json"
+          # The overall run failed in publication; its successful package job is the build evidence.
+          jq --exit-status --arg repo "$GITHUB_REPOSITORY" --arg sha "$SOURCE_SHA" \
+            --argjson run "$SOURCE_RUN_ID" --argjson attempt "$SOURCE_RUN_ATTEMPT" --argjson workflow "$SOURCE_WORKFLOW_ID" \
+            --argjson repository_id "$SOURCE_REPOSITORY_ID" \
+            '.id == $run and .run_attempt == $attempt and .workflow_id == $workflow and .head_sha == $sha
+             and .repository.full_name == $repo and .repository.id == $repository_id
+             and .head_repository.full_name == $repo and .head_repository.id == $repository_id
+             and .event == "workflow_dispatch" and .status == "completed"
+             and .path == ".github/workflows/fork-windows-release.yml"' "$RUNNER_TEMP/source-run.json"
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/attempts/$SOURCE_RUN_ATTEMPT/jobs?per_page=100" \
+            > "$RUNNER_TEMP/source-jobs.json"
+          required_steps='["Verify exact clean source","Install locked dependencies","Resolve supported build version","Preflight unsigned standalone packaging","Run focused native Windows regressions","Run full lint after Host contracts","Build full installer and run packaged runtime smoke","Run complete documentation synchronization checks","Verify packaged identity and disabled update services","Collect installer, checksums, and source record","Upload verified release assets"]'
+          jq --exit-status --argjson id "$SOURCE_PACKAGE_JOB_ID" --argjson run "$SOURCE_RUN_ID" \
+            --arg sha "$SOURCE_SHA" --argjson required "$required_steps" \
+            '[.[].jobs[] | select(.id == $id)] as $matches
+             | ($matches | length) == 1 and ($matches[0] as $job
+               | $job.run_id == $run and $job.head_sha == $sha and $job.name == "package"
+                 and $job.status == "completed" and $job.conclusion == "success"
+                 and all($required[]; . as $name
+                   | [$job.steps[] | select(.name == $name)]
+                   | length == 1 and .[0].status == "completed" and .[0].conclusion == "success"))' \
+            "$RUNNER_TEMP/source-jobs.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT_ID" > "$RUNNER_TEMP/source-artifact.json"
+          jq --exit-status --argjson id "$SOURCE_ARTIFACT_ID" --arg name "$SOURCE_ARTIFACT_NAME" \
+            --argjson size "$SOURCE_ARTIFACT_SIZE" --arg digest "$SOURCE_ARTIFACT_DIGEST" \
+            --argjson run "$SOURCE_RUN_ID" --argjson repository_id "$SOURCE_REPOSITORY_ID" --arg sha "$SOURCE_SHA" \
+            '.id == $id and .name == $name and .size_in_bytes == $size and .digest == $digest and .expired == false
+             and .workflow_run.id == $run and .workflow_run.head_sha == $sha
+             and .workflow_run.repository_id == $repository_id and .workflow_run.head_repository_id == $repository_id' \
+            "$RUNNER_TEMP/source-artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > "$RUNNER_TEMP/source-tag.json"
+          jq --exit-status --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_SHA" \
+            '.ref == ("refs/tags/" + $tag) and .object.type == "commit" and .object.sha == $sha' "$RUNNER_TEMP/source-tag.json"
+
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          repository: robby9988/deepseek-harness
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          artifact-ids: ${{ env.SOURCE_ARTIFACT_ID }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/fork-recovery-assets
+
+      - name: Verify original file bytes and packaged source record
+        env:
+          ASSET_DIRECTORY: ${{ runner.temp }}/fork-recovery-assets
+        run: |
+          set -euo pipefail
+          cd "$ASSET_DIRECTORY"
+          [[ "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 3 ]]
+          [[ "$(find . -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 3 ]]
+          test -f "$ASSET_NAME"
+          test -f SHA256SUMS
+          test -f build-info.json
+          awk -v installer="$ASSET_NAME" '
+            { sub(/\r$/, "") }
+            NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ || ($2 != installer && $2 != "build-info.json") { exit 1 }
+            { seen[$2]++ }
+            END { if (NR != 2 || seen[installer] != 1 || seen["build-info.json"] != 1) exit 1 }
+          ' SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          jq --exit-status --arg repo "$GITHUB_REPOSITORY" --arg sha "$SOURCE_SHA" \
+            --arg version "$BUILD_VERSION" --arg asset "$ASSET_NAME" --arg run "$SOURCE_RUN_ID" --arg attempt "$SOURCE_RUN_ATTEMPT" \
+            '.repository == $repo and .source_sha == $sha and .workflow_sha == $sha
+             and .run_id == $run and .run_attempt == $attempt and .version == $version and .asset == $asset
+             and .target == "win-x64" and .distribution == "standalone" and .unsigned == true
+             and .packaged_metadata.version == $version and .packaged_metadata.dshBuildCommit == $sha
+             and .packaged_metadata.dshBuildDirty == false and .packaged_metadata.dshStandalone == true
+             and .packaged_metadata.dshDesktopAppId == "io.github.robby9988.deepseek-harness.standalone"
+             and .packaged_metadata.name == "@robby9988/deepseek-harness-desktop"' build-info.json
+          printf 'Verified original run %s, package job %s, and artifact %s without changing its files.\n' \
+            "$SOURCE_RUN_ID" "$SOURCE_PACKAGE_JOB_ID" "$SOURCE_ARTIFACT_ID"
+
+  prepare-draft:
+    if: github.repository == 'robby9988/deepseek-harness'
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      # Cross-run artifact download needs read access; repository writes are limited to this job.
+      actions: read
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # No checkout, dependency installation, or execution of source or packaged code occurs here.
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          repository: robby9988/deepseek-harness
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          artifact-ids: ${{ env.SOURCE_ARTIFACT_ID }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/fork-recovery-assets
+
+      - name: Reverify the immutable files before uploading
+        env:
+          ASSET_DIRECTORY: ${{ runner.temp }}/fork-recovery-assets
+        run: |
+          set -euo pipefail
+          cd "$ASSET_DIRECTORY"
+          [[ "$(find . -mindepth 1 -maxdepth 1 | wc -l)" -eq 3 ]]
+          [[ "$(find . -mindepth 1 -maxdepth 1 -type f | wc -l)" -eq 3 ]]
+          test -f "$ASSET_NAME"
+          test -f SHA256SUMS
+          test -f build-info.json
+          awk -v installer="$ASSET_NAME" '
+            { sub(/\r$/, "") }
+            NF != 2 || length($1) != 64 || $1 !~ /^[0-9a-f]+$/ || ($2 != installer && $2 != "build-info.json") { exit 1 }
+            { seen[$2]++ }
+            END { if (NR != 2 || seen[installer] != 1 || seen["build-info.json"] != 1) exit 1 }
+          ' SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          jq --exit-status --arg repo "$GITHUB_REPOSITORY" --arg sha "$SOURCE_SHA" \
+            --arg version "$BUILD_VERSION" --arg asset "$ASSET_NAME" --arg run "$SOURCE_RUN_ID" --arg attempt "$SOURCE_RUN_ATTEMPT" \
+            '.repository == $repo and .source_sha == $sha and .workflow_sha == $sha
+             and .run_id == $run and .run_attempt == $attempt and .version == $version and .asset == $asset
+             and .target == "win-x64" and .distribution == "standalone" and .unsigned == true
+             and .packaged_metadata.version == $version and .packaged_metadata.dshBuildCommit == $sha
+             and .packaged_metadata.dshBuildDirty == false and .packaged_metadata.dshStandalone == true
+             and .packaged_metadata.dshDesktopAppId == "io.github.robby9988.deepseek-harness.standalone"
+             and .packaged_metadata.name == "@robby9988/deepseek-harness-desktop"' build-info.json
+
+      - name: Complete and verify the existing draft without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_DIRECTORY: ${{ runner.temp }}/fork-recovery-assets
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$RUNNER_TEMP/recovery-draft.json"
+          jq --exit-status --argjson id "$RELEASE_ID" --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_SHA" \
+            '.id == $id and .draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $sha' \
+            "$RUNNER_TEMP/recovery-draft.json"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > "$RUNNER_TEMP/recovery-tag.json"
+          jq --exit-status --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_SHA" \
+            '.ref == ("refs/tags/" + $tag) and .object.type == "commit" and .object.sha == $sha' "$RUNNER_TEMP/recovery-tag.json"
+          upload_base=$(jq --raw-output '.upload_url | split("{")[0]' "$RUNNER_TEMP/recovery-draft.json")
+          [[ "$upload_base" == "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" ]]
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?per_page=100" \
+            | jq 'add' > "$RUNNER_TEMP/recovery-existing-assets.json"
+          jq --exit-status --arg asset "$ASSET_NAME" \
+            '([.[].name] | length) == ([.[].name] | unique | length)
+             and all(.[]; (.name == $asset or .name == "SHA256SUMS" or .name == "build-info.json") and .state == "uploaded")' \
+            "$RUNNER_TEMP/recovery-existing-assets.json"
+          verification_directory="$RUNNER_TEMP/fork-recovery-verification"
+          mkdir "$verification_directory"
+          for asset_name in "$ASSET_NAME" SHA256SUMS build-info.json; do
+            asset_path="$ASSET_DIRECTORY/$asset_name"
+            asset_size=$(stat --format=%s -- "$asset_path")
+            response_path="$RUNNER_TEMP/recovery-$asset_name.json"
+            jq --arg name "$asset_name" '.[] | select(.name == $name)' \
+              "$RUNNER_TEMP/recovery-existing-assets.json" > "$response_path"
+            if [[ ! -s "$response_path" ]]; then
+              gh api --method POST "$upload_base" --raw-field "name=$asset_name" \
+                --header 'Content-Type: application/octet-stream' --input "$asset_path" > "$response_path"
+            fi
+            jq --exit-status --arg name "$asset_name" --argjson size "$asset_size" \
+              '.name == $name and .size == $size and .state == "uploaded"' "$response_path"
+            asset_id=$(jq --raw-output .id "$response_path")
+            [[ "$asset_id" =~ ^[1-9][0-9]*$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" \
+              --header 'Accept: application/octet-stream' > "$verification_directory/$asset_name"
+            # Existing names are reused only when their bytes match; nothing is deleted or overwritten.
+            cmp "$asset_path" "$verification_directory/$asset_name"
+          done
+          (cd "$verification_directory" && sha256sum --check --strict SHA256SUMS)
+          for visibility_attempt in 1 2 3 4 5; do
+            gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$RUNNER_TEMP/recovery-ready.json"
+            if jq --exit-status --argjson id "$RELEASE_ID" --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_SHA" --arg asset "$ASSET_NAME" \
+              '.id == $id and .draft == true and .prerelease == true and .tag_name == $tag and .target_commitish == $sha
+               and (([.assets[].name] | sort) == ([$asset, "SHA256SUMS", "build-info.json"] | sort))
+               and all(.assets[]; .state == "uploaded")' "$RUNNER_TEMP/recovery-ready.json"; then
+              break
+            fi
+            if [[ "$visibility_attempt" == 5 ]]; then exit 1; fi
+            sleep 2
+          done
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" > "$RUNNER_TEMP/recovery-tag-final.json"
+          jq --exit-status --arg tag "$RELEASE_TAG" --arg sha "$SOURCE_SHA" \
+            '.ref == ("refs/tags/" + $tag) and .object.type == "commit" and .object.sha == $sha' "$RUNNER_TEMP/recovery-tag-final.json"
+          draft_url=$(jq --raw-output .html_url "$RUNNER_TEMP/recovery-ready.json")
+          printf 'verified draft ready for publication\nRelease ID: %s\n' "$RELEASE_ID"
+          printf '## Verified draft ready for publication\n\n[Draft %s](%s)\n\nTag: `%s`\n\nSource: `%s`\n\nAll three original assets were downloaded by asset ID and verified. This recovery workflow leaves the release as a draft.\n' \
+            "$RELEASE_ID" "$draft_url" "$RELEASE_TAG" "$SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
