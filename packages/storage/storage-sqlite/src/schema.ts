@@ -77,8 +77,8 @@ function configureDatabase(db: DatabaseSync, path: string, journalMode: JournalM
   db.exec('PRAGMA foreign_keys = ON')
   // The validated union is safe to interpolate into a non-bindable PRAGMA.
   db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}`)
-  if (journalMode === 'wal') db.exec('PRAGMA synchronous = NORMAL')
-  db.exec('PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000; PRAGMA mmap_size = 67108864; PRAGMA busy_timeout = 5000')
+  if (journalMode === 'wal') db.exec('PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 16777216')
+  db.exec('PRAGMA busy_timeout = 5000')
   // `PRAGMA user_version` always returns exactly one row { user_version }.
   const { user_version: onDisk } = db.prepare('PRAGMA user_version').get() as { user_version: number }
   if (onDisk !== 0 && onDisk !== STORAGE_SQLITE_SCHEMA_VERSION) {

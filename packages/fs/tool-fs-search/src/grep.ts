@@ -202,18 +202,25 @@ function matchNoun(count: number): string {
  * @param matches - the flat matches to render.
  * @returns the grouped body text.
  */
-export function formatGrepMatches(matches: GrepMatch[]): string {
-  const byFile = new Map<string, GrepMatch[]>()
-  for (const match of matches) {
+function formatGrepMatchesWithPreview(matches: readonly GrepMatch[], maxLineBytes?: number): string {
+  const byFile = new Map<string, string[]>()
+  for (let i = 0; i < matches.length; i++) {
+    const match = matches[i] as GrepMatch
+    const lineText = maxLineBytes === undefined ? match.line : previewLine(match.line, maxLineBytes)
+    const row = `Line ${match.lineNumber}: ${lineText}`
     const group = byFile.get(match.path)
-    if (group !== undefined) group.push(match)
-    else byFile.set(match.path, [match])
+    if (group !== undefined) group.push(row)
+    else byFile.set(match.path, [match.path, row])
   }
   const sections: string[] = []
-  for (const [path, group] of byFile) {
-    sections.push(`${path}\n${group.map(m => `Line ${m.lineNumber}: ${m.line}`).join('\n')}`)
+  for (const group of byFile.values()) {
+    sections.push(group.join('\n'))
   }
   return sections.join('\n\n')
+}
+
+export function formatGrepMatches(matches: GrepMatch[]): string {
+  return formatGrepMatchesWithPreview(matches)
 }
 
 /**
@@ -345,7 +352,7 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
           lastRawPath = raw.path
           lastRelPath = toWorkdirRelative(raw.path, run.workdir)
         }
-        matches[i] = { path: lastRelPath, lineNumber: raw.lineNumber, line: raw.line }
+        if (raw.path !== lastRelPath) raw.path = lastRelPath
       }
       return { matches }
     },
@@ -362,12 +369,11 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
     if (matches.length <= caps.maxMatches) return decision
     // The spill artifact holds the COMPLETE result: preview each line, but keep
     // every match (no inline cap), so the recovery file is the full search.
-    const previewedAll = matches.map(match => ({ ...match, line: previewLine(match.line, caps.maxLineBytes) }))
     const spillRef = await trySaveFormattedResult(
       ctx,
       exec,
       'grep-results.txt',
-      `Found ${matches.length} ${matchNoun(matches.length)}\n\n${formatGrepMatches(previewedAll)}`,
+      `Found ${matches.length} ${matchNoun(matches.length)}\n\n${formatGrepMatchesWithPreview(matches, caps.maxLineBytes)}`,
     )
     return {
       kind: 'accept',

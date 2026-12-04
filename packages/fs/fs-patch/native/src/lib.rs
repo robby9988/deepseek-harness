@@ -245,35 +245,77 @@ pub fn apply_hunks(before: String, hunks: Vec<PatchHunkInput>) -> Result<Either<
 
     replacements.sort_by_key(|r| r.0);
     let non_overlapping = replacements.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0);
-    let mut lines: Vec<&str> = if non_overlapping {
-        let mut out = Vec::with_capacity(cache.lines.len() + 16);
+    let after = if non_overlapping {
+        // Compute exact output byte length and stream directly into `after` without an intermediate Vec<&str>.
+        let mut total_bytes = 0usize;
+        let mut line_count = 0usize;
+        let mut last_line: Option<&str> = None;
         let mut cur = 0usize;
         for &(start, old_len, new_lines) in &replacements {
-            if start > cur { out.extend_from_slice(&cache.lines[cur..start]); }
-            out.extend(new_lines.iter().map(String::as_str));
+            if start > cur {
+                for &s in &cache.lines[cur..start] { total_bytes += s.len(); }
+                line_count += start - cur;
+                last_line = Some(cache.lines[start - 1]);
+            }
+            if !new_lines.is_empty() {
+                for s in new_lines { total_bytes += s.len(); }
+                line_count += new_lines.len();
+                last_line = Some(new_lines.last().unwrap().as_str());
+            }
             cur = start + old_len;
         }
-        if cur < cache.lines.len() { out.extend_from_slice(&cache.lines[cur..]); }
+        if cur < cache.lines.len() {
+            for &s in &cache.lines[cur..] { total_bytes += s.len(); }
+            line_count += cache.lines.len() - cur;
+            last_line = Some(*cache.lines.last().unwrap());
+        }
+        let need_trailing_lf = line_count > 0 && last_line != Some("");
+        let sep_count = line_count.saturating_sub(1) + usize::from(need_trailing_lf);
+        let mut out = String::with_capacity(total_bytes + sep_count);
+        let mut emitted = false;
+        let mut cur = 0usize;
+        for &(start, old_len, new_lines) in &replacements {
+            if start > cur {
+                for &s in &cache.lines[cur..start] {
+                    if emitted { out.push('\n'); }
+                    out.push_str(s);
+                    emitted = true;
+                }
+            }
+            for s in new_lines {
+                if emitted { out.push('\n'); }
+                out.push_str(s);
+                emitted = true;
+            }
+            cur = start + old_len;
+        }
+        if cur < cache.lines.len() {
+            for &s in &cache.lines[cur..] {
+                if emitted { out.push('\n'); }
+                out.push_str(s);
+                emitted = true;
+            }
+        }
+        if need_trailing_lf { out.push('\n'); }
         out
     } else {
-        let mut out = cache.lines;
+        let mut lines = cache.lines;
         for &(start, old_len, new_lines) in replacements.iter().rev() {
-            let (s, e) = (start.min(out.len()), (start + old_len).min(out.len()));
-            let mut next = Vec::with_capacity(out.len() + new_lines.len());
-            next.extend_from_slice(&out[..s]);
+            let (s, e) = (start.min(lines.len()), (start + old_len).min(lines.len()));
+            let mut next = Vec::with_capacity(lines.len() + new_lines.len());
+            next.extend_from_slice(&lines[..s]);
             next.extend(new_lines.iter().map(String::as_str));
-            next.extend_from_slice(&out[e..]);
-            out = next;
+            next.extend_from_slice(&lines[e..]);
+            lines = next;
+        }
+        if lines.last() != Some(&"") { lines.push(""); }
+        let total = lines.iter().map(|s| s.len()).sum::<usize>() + lines.len().saturating_sub(1);
+        let mut out = String::with_capacity(total);
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0 { out.push('\n'); }
+            out.push_str(line);
         }
         out
     };
-
-    if lines.last() != Some(&"") { lines.push(""); }
-    let total = lines.iter().map(|s| s.len()).sum::<usize>() + lines.len().saturating_sub(1);
-    let mut after = String::with_capacity(total);
-    for (i, line) in lines.iter().enumerate() {
-        if i > 0 { after.push('\n'); }
-        after.push_str(line);
-    }
     Ok(Either::A(ApplyHunksOk { ok: true, after }))
 }
