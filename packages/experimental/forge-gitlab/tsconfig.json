@@ -40,6 +40,9 @@
     },
     {
       "path": "../../settings/settings"
+    },
+    {
+      "path": "../../util/lite-deps"
     }
   ]
 }
