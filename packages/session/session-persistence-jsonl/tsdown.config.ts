@@ -3,7 +3,7 @@ import { defineConfig } from 'tsdown'
 /** Build the backend and its path-loaded verifier as separate bundles. */
 export default defineConfig(({ env }) => env?.DSH_BUILD_FACE === 'client' ? [] : [
   {
-    entry: ['lib/types/index.js'],
+    entry: ['lib/types/index.js', 'lib/types/win32.js', 'lib/types/lease.js'],
     outDir: 'lib',
     format: ['esm'],
     platform: 'node',
