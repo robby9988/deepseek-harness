@@ -7,15 +7,18 @@
 import type { ApplyHunksResult, PatchHunk } from './types.ts'
 
 type ApplyHunksFn = (before: string, hunks: readonly PatchHunk[]) => ApplyHunksResult
+type NodeProcess = { env?: Record<string, string | undefined>; getBuiltinModule?: (id: string) => unknown }
+
+function getNodeProcess(): NodeProcess | undefined {
+  return (globalThis as { process?: NodeProcess }).process
+}
 
 function loadNativeApplyHunks(): ApplyHunksFn | undefined {
-  const proc = (globalThis as { process?: { env?: Record<string, string | undefined>; getBuiltinModule?: (id: string) => unknown } }).process
-  if (!proc || proc.env?.FAST_ANYTHING_DISABLE || typeof proc.getBuiltinModule !== 'function') {
-    return undefined
-  }
+  const proc = getNodeProcess()
+  if (!proc || typeof proc.getBuiltinModule !== 'function') return undefined
   try {
     const nodeModule = proc.getBuiltinModule('node:module') as { createRequire?: (url: string) => (id: string) => unknown } | undefined
-    if (!nodeModule || typeof nodeModule.createRequire !== 'function') return undefined
+    if (!nodeModule?.createRequire) return undefined
     const req = nodeModule.createRequire(import.meta.url)
     for (const candidate of [
       '../native/dsh_fs_patch_native.node',
@@ -25,13 +28,24 @@ function loadNativeApplyHunks(): ApplyHunksFn | undefined {
         const mod = req(candidate) as { applyHunks?: ApplyHunksFn }
         if (typeof mod?.applyHunks === 'function') return mod.applyHunks
       } catch {
-        // Try next candidate or fall back to pure TypeScript implementation.
+        // Try next candidate or fall back to pure TypeScript.
       }
     }
   } catch {
-    // Non-Node or unavailable native binary: fall back to pure TypeScript.
+    // Non-Node runtime: fall back to pure TypeScript.
   }
   return undefined
+}
+
+/** Guard against unpaired UTF-16 surrogates, which N-API UTF-8 conversion would replace with U+FFFD. */
+function isWellFormedInput(before: string, hunks: readonly PatchHunk[]): boolean {
+  if (!before.isWellFormed()) return false
+  for (const hunk of hunks) {
+    if (hunk.context !== undefined && !hunk.context.isWellFormed()) return false
+    for (const line of hunk.oldLines) if (!line.isWellFormed()) return false
+    for (const line of hunk.newLines) if (!line.isWellFormed()) return false
+  }
+  return true
 }
 
 const nativeApplyHunks = loadNativeApplyHunks()
@@ -84,9 +98,7 @@ interface Replacement {
   newLines: readonly string[]
 }
 
-/**
- * Pure TypeScript fallback implementation of {@link applyHunks}.
- */
+/** Pure TypeScript fallback implementation of {@link applyHunks}. */
 export function applyHunksJs(before: string, hunks: readonly PatchHunk[]): ApplyHunksResult {
   const original = before.split('\n')
   if (original.at(-1) === '') original.pop()
@@ -142,16 +154,11 @@ export function applyHunksJs(before: string, hunks: readonly PatchHunk[]): Apply
 
 /**
  * Apply parsed hunks to LF-normalized text without I/O or input mutation.
- * Uses the compiled Rust napi-rs accelerator (ported with fast-anything) when available
- * unless `FAST_ANYTHING_DISABLE=1` is set, falling back transparently to {@link applyHunksJs}.
- * All searches use the original text; a failed search returns no partial text.
- * Successful nonempty output ends in LF, including initially unterminated text.
- * @param before - text normalized by the caller; CR characters receive no line-ending handling.
- * @param hunks - ordered hunks from parsePatch; EOF searches follow NormalizeToLf tail semantics.
- * @returns new text or the first unmatched hunk, without throwing for a match failure.
+ * Uses the compiled Rust napi-rs accelerator when available unless `FAST_ANYTHING_DISABLE=1`
+ * is set or input contains unpaired UTF-16 surrogates, falling back to {@link applyHunksJs}.
  */
 export function applyHunks(before: string, hunks: readonly PatchHunk[]): ApplyHunksResult {
-  if (nativeApplyHunks !== undefined) {
+  if (nativeApplyHunks !== undefined && !getNodeProcess()?.env?.FAST_ANYTHING_DISABLE && isWellFormedInput(before, hunks)) {
     return nativeApplyHunks(before, hunks)
   }
   return applyHunksJs(before, hunks)
