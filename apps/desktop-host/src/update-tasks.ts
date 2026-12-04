@@ -53,7 +53,7 @@ export function installDesktopUpdateTaskControl(ctx: Context): (action: 'inspect
       const generation = ++lockGeneration
       // Read requests are not tasks; admitted writes must finish before the final work check.
       await Promise.all(pendingRequests)
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can run while admitted requests drain.
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Disposal can run while admitted requests drain.
       if (stopped) throw new Error('desktop update: Host is stopping')
       if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded')
     }
