@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { createToolResultMessage, createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, createMessage } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, ProviderRequestId, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { AssistantMessage, AssistantMessageEvent, Usage } from '@earendil-works/pi-ai'
 import { transformMessages } from '@earendil-works/pi-ai/api/transform-messages'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
@@ -846,6 +846,32 @@ describe('toStreamChunks', () => {
     })
   })
 
+  it('reads HTTP metadata after the error arrives and keeps it on the terminal failure', async () => {
+    const failure = { status: 429, requestId: brandString<ProviderRequestId>('request-429'), providerRetryAfterMs: 250 }
+    let received = false
+    const readFailure = () => received ? failure : undefined
+    async function* events(): AsyncGenerator<AssistantMessageEvent> {
+      received = true
+      yield { type: 'error', reason: 'error', error: assistant({ stopReason: 'error', errorMessage: 'temporarily busy' }) }
+    }
+    const chunks = await collect(toStreamChunks(events(), undefined, undefined, undefined, undefined, readFailure))
+    expect(chunks.at(-1)).toEqual({
+      type: 'finish',
+      reason: { kind: 'error', failure: { message: 'temporarily busy', code: 'RATE_LIMIT', ...failure } },
+    })
+  })
+
+  it('keeps caller cancellation authoritative after a failed HTTP response', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const error = assistant({ stopReason: 'error', errorMessage: 'upstream 401' })
+    const chunks = await collect(toStreamChunks(feed({ type: 'error', reason: 'error', error }),
+      undefined, controller.signal, undefined, undefined, () => ({ status: 500 })))
+    expect(chunks.at(-1)).toEqual({
+      type: 'finish', reason: { kind: 'aborted', failure: { message: 'upstream 401', code: 'ABORTED' } },
+    })
+  })
+
   it('rejects a stream that ends without done or error', async () => {
     await expect(collect(toStreamChunks(feed({ type: 'start', partial: assistant() }))))
       .rejects.toThrow(/without done\/error/)
@@ -897,6 +923,49 @@ describe('mapStopReason / mapUsage', () => {
   it('defaults the error message when pi-ai omits it', () => {
     expect(mapStopReason(assistant({ stopReason: 'error' })))
       .toEqual({ kind: 'error', failure: { message: 'pi-ai stream error', code: 'PI_AI_ERROR' } })
+  })
+
+  it.each([
+    'HTTP 500: upstream returned 401',
+    '500 rate limit reached',
+    '500 insufficient_quota',
+    '500 invalid request',
+    '500 maximum context length exceeded',
+    '500 prompt is too long: 213462 tokens > 200000 maximum',
+  ])('uses captured HTTP status before interpreting error text: %s', (errorMessage) => {
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage }), undefined, { status: 500 }))
+      .toEqual({ kind: 'error', failure: { message: errorMessage, code: 'SERVER', status: 500 } })
+  })
+
+  it.each([
+    [401, 'maximum context length exceeded', 'AUTH'],
+    [403, 'upstream returned 500', 'AUTH'],
+    [402, 'payment required', 'QUOTA'],
+    [408, 'upstream returned 401', 'TIMEOUT'],
+    [429, 'insufficient_quota', 'QUOTA'],
+    [429, 'maximum context length exceeded', 'RATE_LIMIT'],
+    [400, 'input exceeds the model context window limit', 'CONTEXT_WINDOW_EXCEEDED'],
+    [400, 'prompt is too long: 213462 tokens > 200000 maximum', 'CONTEXT_WINDOW_EXCEEDED'],
+    [400, 'insufficient_quota', 'QUOTA'],
+    [400, 'upstream returned 429', 'INVALID_REQUEST'],
+    [413, 'payload too large', 'INVALID_REQUEST'],
+    [404, 'upstream returned 403 rate limit', 'HTTP_404'],
+    [499, 'upstream returned 500', 'HTTP_499'],
+  ] as const)('maps HTTP %s with %s to %s', (status, errorMessage, code) => {
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage }), undefined, { status }))
+      .toEqual({ kind: 'error', failure: { message: errorMessage, code, status } })
+  })
+
+  it('retains a captured status when the provider omits its error text', () => {
+    expect(mapStopReason(assistant({ stopReason: 'error' }), undefined, { status: 400 }))
+      .toEqual({ kind: 'error', failure: { message: 'pi-ai stream error', code: 'INVALID_REQUEST', status: 400 } })
+  })
+
+  it('does not attach HTTP failure metadata to a successful or cancelled terminal message', () => {
+    expect(mapStopReason(assistant({ content: [{ type: 'text', text: 'ok' }] }), undefined, { status: 500 }))
+      .toEqual({ kind: 'stop' })
+    expect(mapStopReason(assistant({ stopReason: 'aborted' }), undefined, { status: 500 }))
+      .toEqual({ kind: 'aborted', failure: { message: 'pi-ai stream aborted', code: 'ABORTED' } })
   })
 
   it('maps routable HTTP-ish error messages to stable codes', () => {
