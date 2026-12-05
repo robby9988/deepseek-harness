@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-subprocess'
 import { perform } from './account.ts'
 import { LarkCli, PROGRAM } from './cli.ts'
 import { dictionaries, type FeishuTextKey } from './locales.ts'
-import { copy, FEISHU_PACKAGE, operations, presentAccount } from './presentation.ts'
+import { FEISHU_PACKAGE, operations, presentAccount } from './presentation.ts'
 import { FeishuSkillProvider } from './skills.ts'
 import type { FeishuAccountState, FeishuCommand, FeishuOperationKind, FeishuPhase } from './types.ts'
 
@@ -80,7 +80,6 @@ export function apply(ctx: Context, config: Config): void {
     },
     dictionaries,
     operations,
-    copy,
     present: presentAccount,
   })
   // Download a missing lark-cli without waiting for the Plugins page, so a session without a browser gets it.

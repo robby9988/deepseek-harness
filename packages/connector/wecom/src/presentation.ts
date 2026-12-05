@@ -1,18 +1,16 @@
 /** The WeCom authorization section the Plugins page shows for each Host view. */
-import type { CliAccountText } from '@deepseek-ai/dsh-cli-account/types'
-import type {
-  ConnectorAccountButton, ConnectorAccountCopy, ConnectorAccountDisplay, ConnectorAccountFailure, ConnectorAccountOperation,
-} from '@deepseek-ai/dsh-client-ui-connector-account/types'
+import type { CliAccountPresenter, CliAccountText } from '@deepseek-ai/dsh-cli-account/types'
+import type { ConnectorAccountDisplay, ConnectorAccountOperation } from '@deepseek-ai/dsh-client-ui-connector-account/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { WecomTextKey } from './locales.ts'
 import type { WecomOperationKind, WecomState } from './types.ts'
 
 type Text = CliAccountText<WecomTextKey>
+type Presenter = CliAccountPresenter<WecomOperationKind, WecomTextKey>
 
 /** The npm package whose bundle page carries the authorization section. */
 export const WECOM_PACKAGE = '@deepseek-ai/dsh-wecom'
 
-/* jscpd:ignore-start -- CLI app plugins declare page operations, copy, and commands alike, each with its own text. */
 /**
  * List the operations the section's buttons start; binding a bot reports a notice in the browser that started it.
  * @param text - writes a key of the WeCom text in every shipped language.
@@ -26,85 +24,40 @@ export function operations(text: Text): readonly ConnectorAccountOperation<Wecom
 }
 
 /**
- * Write the section's title and hint, and the prompt after the bundle is switched on while unauthorized.
- * @param text - writes a key of the WeCom text in every shipped language.
- * @returns the section's fixed text.
- */
-export function copy(text: Text): ConnectorAccountCopy {
-  return {
-    title: text('section.title'),
-    hint: text('hint'),
-    activation: { title: text('activation.title'), body: text('activation.body'), connect: text('action.connect') },
-  }
-}
-
-const CHECK = { kind: 'start', operation: 'check' } as const
-const CONNECT = { kind: 'start', operation: 'connect' } as const
-/* jscpd:ignore-end */
-
-function cancelButton(text: Text): ConnectorAccountButton {
-  return { label: text('action.cancel'), command: { kind: 'cancel' }, variant: 'ghost' }
-}
-
-/** The bound bot's QR-code page and the operation's cancel, while an authorization runs. */
-function connectingButtons(operation: NonNullable<WecomState['operation']>, text: Text): ConnectorAccountButton[] {
-  const buttons: ConnectorAccountButton[] = []
-  if (operation.authorizationUrl !== undefined) buttons.push({ label: text('action.open'), command: { kind: 'open' }, variant: 'primary' })
-  if (operation.cancellable) buttons.push(cancelButton(text))
-  return buttons
-}
-
-/**
  * The authorization section for one Host view.
  * @param view - the authorization, the operation in progress, and the last result.
  * @param text - writes a key of the WeCom text in every shipped language.
+ * @param ui - shared Plugins page display builders.
  * @returns the phase, status, tag, buttons, detail, bound-bot row, and failure guidance.
  */
-export function presentAccount(view: WecomState, text: Text): ConnectorAccountDisplay {
+export function presentAccount(view: WecomState, text: Text, ui: Presenter): ConnectorAccountDisplay {
   const { operation } = view
-  /* jscpd:ignore-start -- CLI app plugins whose check waits for a download show a running check alike, each with its own text. */
-  if (operation?.kind === 'check') {
-    return {
-      phase: 'checking', status: text(operation.phase === 'downloading' ? 'step.downloading' : 'status.checking'),
-      buttons: operation.cancellable ? [cancelButton(text)] : [], notes: [],
-    }
-  }
-  /* jscpd:ignore-end */
+  if (operation?.kind === 'check') return ui.checking(operation)
   if (operation !== undefined) {
-    return {
-      phase: 'connecting', status: text(operation.phase === 'authorizing' ? 'step.authorizing' : 'step.connecting'),
-      badge: text('badge.connecting'), buttons: connectingButtons(operation, text), notes: [],
-      ...operation.authorizationUrl === undefined ? {} : { detail: text('detail.authorizing') },
-    }
+    const hasLink = operation.authorizationUrl !== undefined
+    return ui.connecting({
+      status: text(operation.phase === 'authorizing' ? 'step.authorizing' : 'step.connecting'),
+      cancellable: operation.cancellable,
+      openLink: hasLink,
+      detail: hasLink ? text('detail.authorizing') : undefined,
+    })
   }
-  const failed = view.result?.outcome === 'failed'
   // The Service adds the failed command and its exit code.
-  const failure: { failure?: ConnectorAccountFailure } = failed ? { failure: { text: text('failed') } } : {}
-  const unavailable = (missing: boolean): ConnectorAccountDisplay => ({
-    phase: 'unavailable', status: text('status.unavailable'), badge: text('badge.unavailable'),
-    buttons: [{ label: text('action.retry'), command: CHECK }], detail: text(missing ? 'detail.missing' : 'detail.unavailable'), notes: [], ...failure,
-  })
+  const failure = view.result?.outcome === 'failed' ? { text: text('failed') } : undefined
   switch (view.account.state) {
-    case 'unchecked': return failed ? unavailable(false) : { phase: 'checking', status: text('status.checking'), buttons: [], notes: [] }
-    case 'not-installed': return unavailable(true)
+    case 'unchecked':
+    case 'not-installed':
+      return ui.pendingOrUnavailable(view.account.state, { failure })
     case 'unauthorized':
-      return {
-        phase: 'disconnected', status: text('status.disconnected'), badge: text('badge.disconnected'),
-        buttons: [{ label: text('action.connect'), command: CONNECT, variant: 'primary' }], connect: CONNECT,
-        detail: text('detail.disconnected'), notes: [], ...failure,
-      }
+      return ui.disconnected({ action: 'action.connect', command: ui.start('connect'), detail: text('detail.disconnected'), failure })
     case 'authorized':
-      return {
-        phase: 'connected', status: text('status.connected'), badge: text('badge.connected'),
+      return ui.connected({
         // Binding again replaces the bot in the CLI's configuration, which the terminal shares, so it asks first.
-        buttons: [{
-          label: text('action.rebind'), command: CONNECT,
-          confirm: { title: text('rebind.title'), body: text('rebind.body'), label: text('action.rebind') },
-        }],
+        buttons: [ui.confirmButton({ label: 'action.rebind', command: ui.start('connect'), title: 'rebind.title', body: 'rebind.body' })],
         detail: text('detail.connected'),
         notes: view.account.botId === undefined ? [] : [{ text: text('bot.bound', { id: view.account.botId }) }],
-        ...failure,
-      }
+        failure,
+      })
     /* v8 ignore next -- closed account state union */
     default: return assertNever(view.account.state)
   }

@@ -14,6 +14,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { registerCliPathContext } from './context.ts'
 import { CliCommandExecutor } from './executor.ts'
+import { createAccountPresenter, standardCopy } from './presentation.ts'
 import { CliAccountRuntime, failureDetails } from './runtime.ts'
 import { accountText } from './text.ts'
 import type { CliAccountHandle, CliAccountRegistration, CliAccountView } from './types.ts'
@@ -67,6 +68,7 @@ export default class CliAccounts extends Service {
     const caller = this.ctx
     const { name, packageName, cli, prepare } = registration
     const text = accountText(registration.dictionaries)
+    const ui = createAccountPresenter<Kind, Key>(text, registration.check)
     const runtime = new CliAccountRuntime<Account, Kind, Phase, Command>({
       name,
       account: registration.account,
@@ -96,9 +98,9 @@ export default class CliAccounts extends Service {
       logger: caller.logger,
     })
     const operations = registration.operations(text)
-    const copy = registration.copy(text)
+    const copy = registration.copy === undefined ? standardCopy(text) : registration.copy(text)
     const present = (view: CliAccountView<Account, Kind, Phase, Command>): ConnectorAccountDisplay => {
-      const display = registration.present(view, text)
+      const display = registration.present(view, text, ui)
       const failure = view.result?.failure
       if (display.failure === undefined || failure === undefined) return display
       return { ...display, failure: { ...display.failure, details: failureDetails(failure) } }
