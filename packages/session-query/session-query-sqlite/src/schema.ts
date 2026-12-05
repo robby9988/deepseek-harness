@@ -68,6 +68,8 @@ export async function openSearchDatabase(path: string, journalMode: JournalMode)
     // Apply mutating pragmas only after refusing foreign or canonical files.
     // journalMode is a validated closed union, not caller-controlled SQL.
     db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}`)
+    // The disposable index can be reconciled from canonical Session data after power loss.
+    if (journalMode === 'wal') db.exec('PRAGMA synchronous = NORMAL')
     ensurePersistentSchema(db)
     ensureTemporarySchema(db)
     return db

@@ -17,7 +17,7 @@ export function installPlatformSessionPublisher(ctx: Context, publish: (session:
           for await (const _state of account.watch(lifetime.signal, true)) {
             if (lifetime.signal.aborted) break
             const session = await account.getPlatformSession()
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Disposal can abort during the credential read.
+            // oxlint-disable-next-line typescript/no-unnecessary-condition -- Disposal can abort during the credential read.
             if (!lifetime.signal.aborted) publish(session)
           }
         } catch {

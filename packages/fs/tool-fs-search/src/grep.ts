@@ -153,7 +153,13 @@ function parseRecord(line: string): GrepMatch | undefined {
   if (typeof data.lines !== 'object' || data.lines === null) throw malformedRecord('a match record has no line content')
   const lines = data.lines as { text?: unknown; bytes?: unknown }
   if (typeof lines.text === 'string') {
-    return { path: pathText, lineNumber: data.line_number, line: lines.text.replace(/\r?\n$/, '') }
+    const rawText = lines.text
+    let end = rawText.length
+    if (end > 0 && rawText.charCodeAt(end - 1) === 10) {
+      end--
+      if (end > 0 && rawText.charCodeAt(end - 1) === 13) end--
+    }
+    return { path: pathText, lineNumber: data.line_number, line: end === rawText.length ? rawText : rawText.slice(0, end) }
   }
   if (typeof lines.bytes === 'string') {
     return { path: pathText, lineNumber: data.line_number, line: '(line is not valid UTF-8)' }
@@ -170,10 +176,16 @@ function parseRecord(line: string): GrepMatch | undefined {
  */
 export function parseGrepMatches(stdout: string): GrepMatch[] {
   const matches: GrepMatch[] = []
-  for (const line of stdout.split('\n')) {
-    if (line.length === 0) continue
-    const match = parseRecord(line)
-    if (match !== undefined) matches.push(match)
+  let start = 0
+  const len = stdout.length
+  while (start < len) {
+    let end = stdout.indexOf('\n', start)
+    if (end === -1) end = len
+    if (end > start) {
+      const match = parseRecord(stdout.slice(start, end))
+      if (match !== undefined) matches.push(match)
+    }
+    start = end + 1
   }
   return matches
 }
@@ -183,25 +195,32 @@ function matchNoun(count: number): string {
   return count === 1 ? 'match' : 'matches'
 }
 
+/** Group matches once, optionally applying the spill preview limit to each line. */
+function formatGrepMatchesWithPreview(matches: readonly GrepMatch[], maxLineBytes?: number): string {
+  const byFile = new Map<string, string[]>()
+  for (let i = 0; i < matches.length; i++) {
+    const match = matches[i] as GrepMatch
+    const lineText = maxLineBytes === undefined ? match.line : previewLine(match.line, maxLineBytes)
+    const row = `Line ${match.lineNumber}: ${lineText}`
+    const group = byFile.get(match.path)
+    if (group !== undefined) group.push(row)
+    else byFile.set(match.path, [match.path, row])
+  }
+  const sections: string[] = []
+  for (const group of byFile.values()) {
+    sections.push(group.join('\n'))
+  }
+  return sections.join('\n\n')
+}
+
 /**
  * Group flat matches by file (first-seen order) into the model-facing body:
  * each file's display path, then one `Line N: <text>` row per match.
- *
  * @param matches - the flat matches to render.
  * @returns the grouped body text.
  */
 export function formatGrepMatches(matches: GrepMatch[]): string {
-  const byFile = new Map<string, GrepMatch[]>()
-  for (const match of matches) {
-    const group = byFile.get(match.path)
-    if (group !== undefined) group.push(match)
-    else byFile.set(match.path, [match])
-  }
-  const sections: string[] = []
-  for (const [path, group] of byFile) {
-    sections.push(`${path}\n${group.map(m => `Line ${m.lineNumber}: ${m.line}`).join('\n')}`)
-  }
-  return sections.join('\n\n')
+  return formatGrepMatchesWithPreview(matches)
 }
 
 /**
@@ -323,16 +342,19 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
       const run = await runRipgrep(ctx, exec, 'grep', buildGrepCommand(input), caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
       if (run.noMatches) return { matches: [] }
 
-      const all: GrepMatch[] = []
-      for (const raw of parseGrepMatches(run.stdout)) {
-        const match: GrepMatch = {
-          path: toWorkdirRelative(raw.path, run.workdir),
-          lineNumber: raw.lineNumber,
-          line: raw.line,
+      const matches = parseGrepMatches(run.stdout)
+      // Ripgrep emits one file's matches contiguously; cache the last relativized path.
+      let lastRawPath: string | undefined
+      let lastRelPath = ''
+      for (let i = 0; i < matches.length; i++) {
+        const raw = matches[i] as GrepMatch
+        if (raw.path !== lastRawPath) {
+          lastRawPath = raw.path
+          lastRelPath = toWorkdirRelative(raw.path, run.workdir)
         }
-        all.push(match)
+        if (raw.path !== lastRelPath) raw.path = lastRelPath
       }
-      return { matches: all }
+      return { matches }
     },
     presentCall: presentGrepCall,
     presentResult: presentGrepResult,
@@ -347,12 +369,11 @@ export function applyGrepTool(ctx: Context, caps: GrepToolCaps): void {
     if (matches.length <= caps.maxMatches) return decision
     // The spill artifact holds the COMPLETE result: preview each line, but keep
     // every match (no inline cap), so the recovery file is the full search.
-    const previewedAll = matches.map(match => ({ ...match, line: previewLine(match.line, caps.maxLineBytes) }))
     const spillRef = await trySaveFormattedResult(
       ctx,
       exec,
       'grep-results.txt',
-      `Found ${matches.length} ${matchNoun(matches.length)}\n\n${formatGrepMatches(previewedAll)}`,
+      `Found ${matches.length} ${matchNoun(matches.length)}\n\n${formatGrepMatchesWithPreview(matches, caps.maxLineBytes)}`,
     )
     return {
       kind: 'accept',
