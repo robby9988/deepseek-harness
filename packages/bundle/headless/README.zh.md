@@ -171,11 +171,11 @@ patch 叠加在 `dsh-base` 之上：继承投影缓存与共享 PTC 运行时，
 
 #### 模型看到什么
 
-headless patch 添加与标准模式预设及 SDK profile 相同、按模型插值的编码身份和五条[工作原则](../web-app/README.zh.md#standard-persona)。base 系统提示词提供 `You are an AI agent powered by DeepSeek Harness.` 与策略指引。runner 把任务作为普通用户消息提交。
+headless patch 添加与标准模式预设及 SDK profile 相同、按模型插值的编码身份和六条[工作原则](../web-app/README.zh.md#standard-persona)。base 系统提示词提供 `You are an AI agent powered by DeepSeek Harness.` 与策略指引。runner 把任务作为普通用户消息提交。
 
 #### Token 影响
 
-编码身份与五条固定原则会为每次请求增加系统提示词文本。
+编码身份与六条固定原则会为每次请求增加系统提示词文本。
 
 #### KV Cache 影响
 

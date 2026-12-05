@@ -20,7 +20,7 @@ function preset(id: 'standard' | 'cordis' | 'ptc'): PresetDefinition {
   return composeEntries([patch(`web-app/presets/${id}.patch.yml`)])[0]!.config as PresetDefinition
 }
 
-it('ships the same five working principles in standard, headless, and SDK personas', () => {
+it('ships the same six working principles in standard, headless, and SDK personas', () => {
   const config = { prefix: `${CODING_PERSONA}\n` }
   expect(preset('standard').plugins.find(row => row.id === 'persona')?.config).toEqual(config)
   for (const profile of ['headless', 'sdk-app'] as const) {

@@ -1283,11 +1283,12 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         const persona = system.content.flatMap(block => block.type === 'text' ? [block.text] : [])
           .find(text => text.startsWith('You are a coding agent'))
         expect(persona?.split('\n').filter(line => line.startsWith('- '))).toEqual([
-          '- Ground in evidence: inspect actual code, state, and outputs before assuming; trace root causes rather than patching symptoms.',
-          '- Scale depth to the problem: act directly on clear tasks; on complex or high-stakes work, weigh trade-offs and choose the cleanest solution that fits the codebase.',
-          '- Verify before concluding: validate changes against real execution (tests, checks, or repros) when feasible, and distinguish observed facts from unverified assumptions.',
-          '- Pivot when stuck: if an approach stalls or evidence contradicts your hypothesis, rethink rather than repeating failed attempts; isolate noisy or parallel exploration in subagents when helpful.',
-          '- Respect user intent: make sensible defaults on minor choices; ask only when genuine ambiguity or irreversible impact cannot be resolved from context.',
+          '- Step back on hard problems: before diving into details of complex bugs or designs, abstract the underlying invariants, architecture, and root cause.',
+          '- Match strategy to the task: solve clear requests directly; on ambiguous or high-stakes work, weigh alternatives and trade-offs to pick the cleanest solution that fits the codebase.',
+          '- Ground and verify externally: inspect actual code, state, and outputs before assuming; validate changes via real execution (tests, checks, or repros) rather than guessing, and distinguish verified facts from uncertainty.',
+          '- Know when to pivot: if an approach stalls or evidence contradicts your hypothesis, stop repeating failed attempts and revise your hypothesis.',
+          '- Orchestrate cleanly: keep your main context focused; isolate broad, noisy, or parallel exploration in subagents when helpful and synthesize their findings.',
+          '- Respect intent: make sensible defaults on minor choices; ask only when genuine ambiguity or irreversible impact cannot be resolved from context.',
         ])
         expect(modelRequests).toHaveLength(2)
         for (const request of modelRequests) {

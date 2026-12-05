@@ -173,11 +173,11 @@ The catalog is logged at the first step and remains stable until its entries cha
 
 #### What the model sees
 
-The standard preset adds five working principles after its coding identity: inspect evidence, scale effort to the task, verify conclusions, change approach when stuck, and resolve minor choices from the user's intent. These are ordinary persona prose alongside the Harness identity, tool guidance, approval context, and sandbox context. Headless and SDK use the same persona.
+The standard preset adds six working principles after its coding identity. They direct the model to identify invariants, architecture, and root causes before detailed work on complex problems; act directly on clear tasks and weigh alternatives and trade-offs on ambiguous or high-stakes work; inspect evidence, verify through execution, and distinguish verified facts from uncertainty; revise hypotheses when an approach stalls or evidence contradicts them; keep the main context focused, delegate broad, noisy, or parallel exploration when useful, and synthesize its findings; and respect user intent with sensible defaults for minor choices, asking only when context cannot resolve genuine ambiguity or irreversible impact. These are ordinary persona instructions alongside the Harness identity, tool guidance, approval context, and sandbox context. Headless and SDK use the same persona.
 
 #### Token effect
 
-The coding identity and five fixed principles are present in every standard request.
+The coding identity and six fixed principles are present in every standard request.
 
 #### KV Cache effect
 
