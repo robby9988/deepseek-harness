@@ -5,7 +5,8 @@
  * packager runs on the target operating system as `node <build> --arch <arch>`, on Windows inside the MSVC developer
  * environment `vcvarsall.bat` sets up for the target, with `DSH_NODE_API_HEADERS` naming the root of Desktop's
  * `node-api-headers` package (`include/` headers, `def/` Windows symbol lists); `addons` lists the produced files relative to the package root,
- * with `{platform}` and `{arch}` expanded to the target. The build writes a record beside each addon, the addon path
+ * with `{platform}` and `{arch}` expanded to the target. Optional `targets` restricts the declaration to named Desktop
+ * targets, such as `win32-x64`; an omitted list retains the cross-platform declaration. The build writes a record beside each addon, the addon path
  * with `.node` replaced by `.json`, holding at least `{ platform, sha256 }`. Packaging owns presence, record, hash, and
  * architecture checks; each package owns any further compatibility check its loader performs.
  */
@@ -43,23 +44,27 @@ export function matchingArchitecture(bytes, target) {
  * Validate one package's `dsh.native` declaration.
  * @param {string} name - Package name for diagnostics.
  * @param {unknown} value - Raw `dsh.native` value.
- * @returns {{ build: string, addons: string[] }} The declaration.
+ * @returns {{ build: string, addons: string[], targets?: string[] }} The declaration.
  */
 function nativeDeclaration(name, value) {
-  const declaration = /** @type {{ build?: unknown, addons?: unknown }} */ (value)
+  const declaration = /** @type {{ build?: unknown, addons?: unknown, targets?: unknown }} */ (value)
   const relativePath = path => typeof path === 'string' && path !== '' && !path.startsWith('/') && !path.split('/').includes('..')
   if (typeof value !== 'object' || value === null || !relativePath(declaration.build)
     || !Array.isArray(declaration.addons) || declaration.addons.length === 0
-    || !declaration.addons.every(addon => relativePath(addon) && addon.endsWith('.node'))) {
+    || !declaration.addons.every(addon => relativePath(addon) && addon.endsWith('.node'))
+    || (declaration.targets !== undefined && (!Array.isArray(declaration.targets) || declaration.targets.length === 0
+      || !declaration.targets.every(target => typeof target === 'string' && /^(?:darwin|win32)-(?:arm64|x64)$/u.test(target))
+      || new Set(declaration.targets).size !== declaration.targets.length))) {
     throw new Error(`desktop runtime: ${name} declares an invalid dsh.native; expected { build, addons: ["<relative>.node", ...] }`)
   }
-  return { build: /** @type {string} */ (declaration.build), addons: /** @type {string[]} */ (declaration.addons) }
+  return { build: /** @type {string} */ (declaration.build), addons: /** @type {string[]} */ (declaration.addons),
+    ...(declaration.targets === undefined ? {} : { targets: /** @type {string[]} */ (declaration.targets) }) }
 }
 
 /**
  * Read the `dsh.native` declaration of one package directory.
  * @param {string} root - Package directory containing `package.json`.
- * @returns {{ name: string, root: string, build: string, addons: string[] } | undefined} The declaration, or undefined when
+ * @returns {{ name: string, root: string, build: string, addons: string[], targets?: string[] } | undefined} The declaration, or undefined when
  *   the package declares none or is not a DeepSeek Harness package.
  */
 export function nativePackageBuildAt(root) {
@@ -73,9 +78,10 @@ export function nativePackageBuildAt(root) {
 /**
  * Installed packages under a runtime root that declare `dsh.native`, including nested `node_modules`.
  * @param {string} runtimeRoot - Desktop runtime root containing `node_modules`.
- * @returns {{ name: string, root: string, build: string, addons: string[] }[]} Declarations in directory order.
+ * @param {{ platform: string, arch: string } | undefined} target - If supplied, retain only declarations supporting this target.
+ * @returns {{ name: string, root: string, build: string, addons: string[], targets?: string[] }[]} Declarations in directory order.
  */
-export function nativePackageBuilds(runtimeRoot) {
+export function nativePackageBuilds(runtimeRoot, target = undefined) {
   const found = []
   /** @param {string} modules */
   const visit = (modules) => {
@@ -88,7 +94,8 @@ export function nativePackageBuilds(runtimeRoot) {
         : [join(modules, entry.name)]
       for (const root of directories) {
         const declaration = nativePackageBuildAt(root)
-        if (declaration !== undefined) found.push(declaration)
+        if (declaration !== undefined && (target === undefined || declaration.targets === undefined
+          || declaration.targets.includes(`${target.platform}-${target.arch}`))) found.push(declaration)
         visit(join(root, 'node_modules'))
       }
     }
@@ -193,7 +200,7 @@ function targetPath(addon, target) {
  * @returns {string[]} Names of the packages whose builds ran.
  */
 export function buildNativePackages(runtimeRoot, arch) {
-  const declarations = nativePackageBuilds(runtimeRoot)
+  const declarations = nativePackageBuilds(runtimeRoot, { platform: process.platform, arch })
   if (declarations.length === 0) return []
   const environment = nativeBuildEnvironment(arch)
   for (const declaration of declarations) buildNativePackage(declaration, arch, environment)
@@ -208,7 +215,7 @@ export function buildNativePackages(runtimeRoot, arch) {
  */
 export function verifyNativePackages(runtimeRoot, target) {
   const name = `${target.platform}-${target.arch}`
-  for (const declaration of nativePackageBuilds(runtimeRoot)) {
+  for (const declaration of nativePackageBuilds(runtimeRoot, target)) {
     for (const declared of declaration.addons) {
       const addon = join(declaration.root, targetPath(declared, target))
       if (!existsSync(addon)) throw new Error(`desktop runtime: ${addon} is missing; prepare:dsh builds ${declaration.name} for the target`)

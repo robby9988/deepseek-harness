@@ -1,0 +1,2 @@
+# Prebuilds declared in package.json must be packed even though Git ignores them.
+/target/

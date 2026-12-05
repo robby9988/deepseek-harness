@@ -117,9 +117,28 @@ describe('discovery', () => {
     ['an escaping build', { build: '../build.mjs', addons: ['a.node'] }],
     ['no addons', { build: 'native/build.mjs', addons: [] }],
     ['an addon that is not .node', { build: 'native/build.mjs', addons: ['native/a.dll'] }],
+    ['empty targets', { build: 'native/build.mjs', addons: ['a.node'], targets: [] }],
+    ['invalid targets', { build: 'native/build.mjs', addons: ['a.node'], targets: ['windows-x64'] }],
+    ['duplicate targets', { build: 'native/build.mjs', addons: ['a.node'], targets: ['win32-x64', 'win32-x64'] }],
   ])('rejects a declaration with %s', async (_name, native) => {
     const f = await runtime({ native })
     expect(() => nativePackageBuilds(f.runtimeRoot)).toThrow('@deepseek-ai/dsh-addon-package declares an invalid dsh.native')
+  })
+
+  it('builds and verifies target-specific packages only for their declared targets', async () => {
+    // Select a target different from the test host so this proves no compiler or build script is launched.
+    const platform = process.platform === 'win32' ? 'darwin' : 'win32'
+    const f = await runtime({ failBuild: true, native: {
+      build: 'native/build.mjs', addons: ['native/out/{platform}-{arch}/addon.node'], targets: [`${platform}-x64`],
+    } })
+    expect(nativePackageBuilds(f.runtimeRoot)).toHaveLength(1)
+    expect(nativePackageBuilds(f.runtimeRoot, { platform, arch: 'x64' })).toHaveLength(1)
+    expect(nativePackageBuilds(f.runtimeRoot, { platform, arch: 'arm64' })).toEqual([])
+    expect(buildNativePackages(f.runtimeRoot, 'x64')).toEqual([])
+    expect(() => { verifyNativePackages(f.runtimeRoot, { platform, arch: 'arm64' }) }).not.toThrow()
+    expect(() => { verifyNativePackages(f.runtimeRoot, { platform, arch: 'x64' }) }).toThrow('is missing')
+    await writeAddon(f.packageRoot, `${platform}-x64`)
+    expect(() => { verifyNativePackages(f.runtimeRoot, { platform, arch: 'x64' }) }).not.toThrow()
   })
 })
 
