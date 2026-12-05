@@ -1,6 +1,6 @@
-# Agent preset standard: one `@deepseek-ai/dsh-agent-preset` declaration inserted
-# after the web patch. Edits saved from the Web editor override this row's
-# `config.plugins` by id from the profile patch.
+# Agent preset standard: stripped to a minimal coding baseline ("delete first,
+# add back as needed"). Flip `disabled: true` or `complete: true` /
+# `includeRuntimeContext: false` below to re-enable any capability incrementally.
 - insert:
     - id: preset-standard
       name: '@deepseek-ai/dsh-agent-preset'
@@ -12,12 +12,17 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: You are a coding agent powered by the {{model}} model.
+              # Suppress all plugin-contributed constraint/rule sections; remove to restore.
+              complete: true
+              # Suppress optional runtime-context snapshots (keeps required cwd only).
+              includeRuntimeContext: false
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
-              maxBytes: 65536
+              maxBytes: 16384
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
+            disabled: true
           - id: tool-bash
             name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'
@@ -34,20 +39,26 @@
             name: '@deepseek-ai/dsh-tool-jobs'
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
+            disabled: true
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
+            disabled: true
             config:
               customSkillDirs:
                 - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
+            disabled: true
           - id: command-goal
             name: '@deepseek-ai/dsh-command-goal'
+            disabled: true
           - id: tool-goal
             name: '@deepseek-ai/dsh-tool-goal'
+            disabled: true
           - id: planning
             name: cordis:group
             group: true
+            disabled: true
             isolate:
               planMode: true
             config:
@@ -55,17 +66,7 @@
                 name: '@deepseek-ai/dsh-plan-mode'
                 config:
                   section: |
-                    You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.
-
-                    Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.
-
-                    The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.
-
-                    Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.
-
-                    Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.
-
-                    When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask "should I proceed?" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.
+                    You are in plan mode. Explore read-only and submit the complete plan via exit_plan_mode.
           - id: compaction
             name: cordis:group
             group: true
@@ -80,12 +81,13 @@
               - id: tool-result-pruner
                 name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
                 config:
-                  thresholdChars: 8192
-                  headChars: 4096
-                  tailChars: 1024
+                  thresholdChars: 4096
+                  headChars: 2048
+                  tailChars: 512
           - id: delegation
             name: cordis:group
             group: true
+            disabled: true
             isolate:
               workflowEngine: true
             config:
@@ -113,8 +115,10 @@
                 name: '@deepseek-ai/dsh-tool-workflow'
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
+            disabled: true
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
+            disabled: true
             config:
               allowParallelInProgress: true
           - id: tool-web
@@ -124,13 +128,16 @@
               searchTimeoutMs: 60000
           - id: tool-cordis
             name: '@deepseek-ai/dsh-tool-cordis'
+            disabled: true
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
+            disabled: true
           - id: tool-document
             name: '@deepseek-ai/dsh-tool-document'
+            disabled: true
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
-            disabled: !!js "!ctx.get('profileContext')"
+            disabled: true
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
