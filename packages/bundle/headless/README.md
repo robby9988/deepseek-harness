@@ -167,11 +167,19 @@ Read these pages when you want to go deeper into the shared core, the sibling GU
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as the runner submits the task as an ordinary user message and the composed base and headless rows own the prompts and tools.
+### Coding persona
+
+#### What the model sees
+
+The headless patch adds the same model-interpolated coding identity and five [working principles](../web-app/README.md#standard-persona) as the standard preset and SDK profile. The base system prompt supplies `You are an AI agent powered by DeepSeek Harness.` and policy guidance. The runner submits the task as an ordinary user message.
+
+#### Token effect
+
+The coding identity and five fixed principles add system-prompt text to each request.
 
 #### KV Cache effect
 
-The runner adds nothing to the request prefix; it only drives one user message through the composed tree.
+The persona prefix stays stable for a fixed model and profile configuration. Changing it invalidates that part of the request prefix; the runner itself only drives one user message through the composed tree.
 
 ## Known Limitations and Deferred Work
 

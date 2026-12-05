@@ -40,6 +40,7 @@ import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-token-meter'
 import type {} from '@deepseek-ai/dsh-plan-mode'
+import { CODING_IDENTITY, CODING_PERSONA } from './fixtures/coding-persona.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url))
 const { boot } = createRequire(import.meta.url)(join(REPO_ROOT, 'packages/boot/app-boot/lib/index.js')) as typeof import('@deepseek-ai/dsh-app-boot')
@@ -361,6 +362,16 @@ describe('the shipped Web composition', () => {
         'workflow', 'write',
       ])
       expect(ctx.commands.find(handle.agent, 'goal')).toBeDefined()
+      const assembly = await ctx.systemPrompt.assemble({ scope: handle.agent, agent: handle.agent })
+      expect(assembly.sections.find(section => section.name === 'deployment:persona-prefix')?.text.trimEnd()).toBe(CODING_PERSONA)
+      expect(assembly.sections.find(section => section.name === 'harness:identity')?.text)
+        .toBe('You are an AI agent powered by DeepSeek Harness.')
+      expect(assembly.contexts.find(section => section.name === 'sandbox:policy')?.text)
+        .toContain('Current DSH file policy:')
+      expect(assembly.contexts.find(section => section.name === 'approval:policy')?.text)
+        .toContain('operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.')
+      expect(assembly.sections.find(section => section.name === 'ui:deliverable-file-references')?.text)
+        .toContain('Use present to publish complete deliverables')
       for (const query of [undefined, { platform: 'host', provider: 'Config', method: 'listConfigs', input: { name: '@deepseek-ai/dsh-agent-loop' } }] as const) {
         const inspected = await executeToolFixture(ctx, {
           agent: handle.agent, callId: brandString<ToolCallId>(`standard-inspect-${query === undefined ? 'list' : 'query'}`), name: 'cordis_inspect',
@@ -666,7 +677,7 @@ describe('the shipped Web composition', () => {
         expect(codePointLength(text) - codePointLength(path) + 256, file).toBeLessThan(8192)
       }
 
-      // Creator adds its DSH customization intent to the shared coding persona.
+      // Creator shares the coding identity and adds its own DSH customization intent.
       const standard = await ctx.agents.create({
         sessionId: brandString<SessionId>('preset-cordis-standard-persona'),
         setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'standard').then(() => undefined),
@@ -678,9 +689,9 @@ describe('the shipped Web composition', () => {
         expect(cordisPersona.map(section => section.name)).toEqual(['deployment:persona-prefix', 'deployment:persona-suffix'])
         const standardPersona = await persona(standard.agent)
         const standardPrefix = standardPersona.find(section => section.name === 'deployment:persona-prefix')
-        expect(standardPrefix?.text).toMatch(/^You are a coding agent powered by the .+ model\.$/u)
+        expect(standardPrefix?.text.trimEnd()).toBe(CODING_PERSONA)
         expect(cordisPersona).toEqual(standardPersona.map(section => section.name === 'deployment:persona-prefix'
-          ? { ...section, text: `${section.text} You help the user customize DeepSeek Harness itself.` }
+          ? { ...section, text: `${CODING_IDENTITY} You help the user customize DeepSeek Harness itself.` }
           : section))
         expect(await toolNames(ctx, handle.agent)).toContain('apply_patch')
         const definition = composeEntries([webPatches('Creator persona')])

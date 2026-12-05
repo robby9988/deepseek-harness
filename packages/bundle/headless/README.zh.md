@@ -167,11 +167,19 @@ patch 叠加在 `dsh-base` 之上：继承投影缓存与共享 PTC 运行时，
 <a id="model-experience"></a>
 ## 模型体验
 
-无，因为 runner 把任务作为普通用户消息提交，提示词与工具由组合出的 base 与 headless 行提供。
+### 编码角色设定
+
+#### 模型看到什么
+
+headless patch 添加与标准模式预设及 SDK profile 相同、按模型插值的编码身份和五条[工作原则](../web-app/README.zh.md#standard-persona)。base 系统提示词提供 `You are an AI agent powered by DeepSeek Harness.` 与策略指引。runner 把任务作为普通用户消息提交。
+
+#### Token 影响
+
+编码身份与五条固定原则会为每次请求增加系统提示词文本。
 
 #### KV Cache 影响
 
-runner 不向请求前缀添加任何内容；它只是驱动组合出的配置树处理一条用户消息。
+在模型与 profile 配置固定时，角色设定前缀保持稳定。修改该前缀会使请求前缀的对应部分失效；runner 本身只驱动组合出的配置树处理一条用户消息。
 
 ## 已知限制与延期工作
 

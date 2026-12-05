@@ -169,6 +169,20 @@ The preset contributes one catalog entry. A session with no other skills also re
 
 The catalog is logged at the first step and remains stable until its entries change. Loading the skill appends tool output without changing the tool schemas.
 
+### Standard persona
+
+#### What the model sees
+
+The standard preset adds five working principles after its coding identity: inspect evidence, scale effort to the task, verify conclusions, change approach when stuck, and resolve minor choices from the user's intent. These are ordinary persona prose alongside the Harness identity, tool guidance, approval context, and sandbox context. Headless and SDK use the same persona.
+
+#### Token effect
+
+The coding identity and five fixed principles are present in every standard request.
+
+#### KV Cache effect
+
+The persona text stays stable for a fixed model and preset. Changing the prefix invalidates the corresponding request prefix.
+
 ### Creator persona
 
 #### What the model sees
@@ -177,7 +191,7 @@ The Creator preset adds â€œYou help the user customize DeepSeek Harness itself.â
 
 #### Token effect
 
-One fixed sentence is added to Creator requests. Standard requests are unchanged.
+Creator requests include one fixed customization sentence after the coding identity.
 
 #### KV Cache effect
 

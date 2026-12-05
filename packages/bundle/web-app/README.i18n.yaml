@@ -64,7 +64,19 @@
   zh: 7b627d16829f1c75
 /deepseek-ai-dsh-web-app/model-experience/dsh-documentation-skill/kv-cache-effect:
   en: f4c47481baa2ab03
-  zh: 31360e2558fca7f5
+  zh: 86d8d4ee71b66349
+/deepseek-ai-dsh-web-app/model-experience/standard-persona:
+  en: 32f201fad73fa704
+  zh: 56691ceb8bb7006a
+/deepseek-ai-dsh-web-app/model-experience/standard-persona/what-the-model-sees:
+  en: 8abd43a0107f2f63
+  zh: a8fffc10bb364d7e
+/deepseek-ai-dsh-web-app/model-experience/standard-persona/token-effect:
+  en: 0146d02536724318
+  zh: db47c086dced6fb6
+/deepseek-ai-dsh-web-app/model-experience/standard-persona/kv-cache-effect:
+  en: 8cff5465b0d6aad0
+  zh: eceba14a5f679c80
 /deepseek-ai-dsh-web-app/model-experience/creator-persona:
   en: da4ec024b0def1bd
   zh: 79dc1eae53f87aa5
@@ -72,8 +84,8 @@
   en: e0605965a933e81f
   zh: 75473753ced8658b
 /deepseek-ai-dsh-web-app/model-experience/creator-persona/token-effect:
-  en: ba18342fd9e04f77
-  zh: 8d7a8af6f07becb0
+  en: 0fe82ea14cc0a79c
+  zh: fe1a7903c023eef8
 /deepseek-ai-dsh-web-app/model-experience/creator-persona/kv-cache-effect:
   en: d0825b48e8703dcd
   zh: 4afb139ba7da5bbe
