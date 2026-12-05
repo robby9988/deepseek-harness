@@ -1,12 +1,19 @@
 # The dsh-headless bundle patch: one-shot task mode directly over dsh-base.
 # Keeps operational runtime context enabled (slimmed and delta-deduplicated)
-# while dropping redundant harness identity boilerplate.
+# and adds lightweight meta-capability principles.
 
 - id: system-prompt
   config:
     includeHarnessIdentity: false
-    personaPrefix: >-
+    personaPrefix: |
       You are a coding agent powered by the {{model}} model.
+
+      Working principles:
+      - Ground in evidence: inspect actual code, state, and outputs before assuming; trace root causes rather than patching symptoms.
+      - Scale depth to the problem: act directly on clear tasks; on complex or high-stakes work, weigh trade-offs and choose the cleanest solution that fits the codebase.
+      - Verify before concluding: validate changes against real execution (tests, checks, or repros) when feasible, and distinguish observed facts from unverified assumptions.
+      - Pivot when stuck: if an approach stalls or evidence contradicts your hypothesis, rethink rather than repeating failed attempts; isolate noisy or parallel exploration in subagents when helpful.
+      - Respect user intent: make sensible defaults on minor choices; ask only when genuine ambiguity or irreversible impact cannot be resolved from context.
 
 # Session adoption reads the registry's projection. An earlier bundle may supply its default.
 - id: agent-preset-registry
