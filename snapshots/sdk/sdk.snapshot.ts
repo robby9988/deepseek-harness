@@ -169,6 +169,11 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
       excludes: ['Current DeepSeek Harness implementation checkout:', 'Current DeepSeek Harness Web GUI URL:'],
     },
   },
+  'coding-persona-current': {
+    expectedFinalResponse: 'SDK_CURRENT_PERSONA_OK',
+    patches: [fileURLToPath(new URL('./coding-persona-current/capture.cordis.yml', import.meta.url))],
+    modelRequestsFile: 'persona-requests.jsonl',
+  },
   'desktop-ptc-context': { expectedFinalResponse: 'SDK snapshot OK' },
   'desktop-ptc-context-scoped': {
     expectedFinalResponse: 'SDK snapshot OK',
@@ -1268,6 +1273,32 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
       )
       reconcileCatalogCreationTimes(ordered.map(log => log.content), 'validate')
       const actualContext = contextOf(ordered, cwd)
+      if (scenario.name === 'coding-persona-current') {
+        const parent = ordered[0]
+        if (parent === undefined) throw new Error('current coding persona has no persisted Session')
+        const events = parseSessionLog(parent.content)
+        const systems = events.filter(event => event.type === 'system/message')
+        expect(systems).toHaveLength(1)
+        const system = systems[0]!.data.message
+        const persona = system.content.flatMap(block => block.type === 'text' ? [block.text] : [])
+          .find(text => text.startsWith('You are a coding agent'))
+        expect(persona?.split('\n').filter(line => line.startsWith('- '))).toEqual([
+          '- Ground in evidence: inspect actual code, state, and outputs before assuming; trace root causes rather than patching symptoms.',
+          '- Scale depth to the problem: act directly on clear tasks; on complex or high-stakes work, weigh trade-offs and choose the cleanest solution that fits the codebase.',
+          '- Verify before concluding: validate changes against real execution (tests, checks, or repros) when feasible, and distinguish observed facts from unverified assumptions.',
+          '- Pivot when stuck: if an approach stalls or evidence contradicts your hypothesis, rethink rather than repeating failed attempts; isolate noisy or parallel exploration in subagents when helpful.',
+          '- Respect user intent: make sensible defaults on minor choices; ask only when genuine ambiguity or irreversible impact cannot be resolved from context.',
+        ])
+        expect(modelRequests).toHaveLength(2)
+        for (const request of modelRequests) {
+          const messages = request.messages as JsonObject[]
+          expect(messages.filter(message => message.role === 'system')).toEqual([system])
+        }
+        expect(events.filter(event => event.type === 'tool/call').map(event => event.data.name))
+          .toEqual(['apply_patch'])
+        expect(events.filter(event => event.type === 'tool/result').map(event => event.data.message.isError))
+          .toEqual([false])
+      }
       if (scenario.name === 'team-default-enabled') {
         const parent = ordered[0]!
         const events = parseSessionLog(parent.content)
@@ -1510,7 +1541,7 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         expect(continuationMessages[0]?.id).not.toBe(initialMessages[0]?.id)
         expect(summaryMessages.slice(0, -1)).toEqual(initialMessages)
         expect(summaryMessages.at(-1)).toMatchObject({ role: 'user', content: [{
-          type: 'text', text: expect.stringContaining('You are now acting as a compaction engine'),
+          type: 'text', text: expect.stringContaining('Condense the conversation ABOVE into a structured checkpoint'),
         }] })
         const continuationBlocks = continuationMessages.flatMap(message => message.content as JsonObject[])
         expect(continuationBlocks).toEqual(expect.arrayContaining(summary.data.summary))

@@ -1,0 +1,5 @@
+- insert:
+    - id: persona-request-capture
+      name: '../manual-compact/capture-requests.mjs'
+      config:
+        path: !!js dshHomePath('persona-requests.jsonl')
