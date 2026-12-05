@@ -1,7 +1,7 @@
 /**
  * Browser UI renderer. It installs the slot renderer after its Cordis
  * dependencies activate and exposes the mount operation used by the web boot
- * kernel after the complete client roster settles.
+ * kernel once the required client entries are active.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { FC } from 'react'

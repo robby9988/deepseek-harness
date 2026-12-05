@@ -1,13 +1,13 @@
 /**
  * Production client composition without the page: mount the Loader over a
- * module system, create every manifest row, wait for quiescence, and audit
- * activation. `AppWebEntry` and the whole-client test carrier both call it.
+ * module system, separate required-entry readiness from full activation,
+ * and audit the settled tree. Page and test carriers share this composition.
  * @module @deepseek-ai/dsh-client-web/src/boot-client
  */
 import type { Context, Fiber } from '@deepseek-ai/cordis'
-import Loader from '@deepseek-ai/cordis-plugin-loader'
+import Loader, { type Entry } from '@deepseek-ai/cordis-plugin-loader'
 import type { BootManifest, ClientModuleLoader } from '@deepseek-ai/dsh-client-modules/client'
-import { STATE_LABELS } from './loader-status.ts'
+import { FIBER_STATE, STATE_LABELS } from './loader-status.ts'
 
 /** Entry state label as the boot page renders it. */
 export type EntryStateLabel = (typeof STATE_LABELS)[keyof typeof STATE_LABELS] | 'loading' | 'failed'
@@ -44,39 +44,136 @@ export interface ClientBootOptions {
   readonly manifest: BootManifest
   /** Per-entry state reporting (the boot page); omitted when no one renders progress. */
   readonly onEntryState?: (name: string, state: EntryStateLabel) => void
+  /** Carrier shutdown cancels readiness; when absent, disposing the owning Context still cancels it. */
+  readonly signal?: AbortSignal
 }
 
 /**
- * Compose the client: `ctx.plugin(Loader)`, `loader.internal = modules`, one
- * `loader.create({ name })` per manifest row, `loader.await()`, then
- * {@link assertEntriesActive}. A row whose module cannot be imported is marked
- * failed; the Loader logs its import error, the module system records it, and
- * the audit reports that error text per entry.
+ * Initial readiness and completion owned by the same Loader tree.
+ * Both promises must be observed; Context teardown awaits the entry owner's in-flight work.
+ */
+export interface ClientBoot {
+  /** Resolves when all present required entries are active, or after settlement for a roster with no required entries. */
+  readonly ready: Promise<void>
+  /** Resolves after every initial entry settles and the complete activation audit succeeds. */
+  readonly settled: Promise<void>
+}
+
+/**
+ * Compose and audit every initial entry. This complete-roster form is used by
+ * callers that need all optional registrations before inspecting the tree.
  * @param options - context, module system, manifest, optional progress sink.
  * @returns resolves after the audit accepts the tree, including after optional-entry warnings;
  * rejects with the audit report when a required entry is inactive.
  */
 export async function bootClient(options: ClientBootOptions): Promise<void> {
+  const boot = await startClient(options)
+  await boot.settled
+  await boot.ready
+}
+
+/**
+ * Start all configured entries with required packages and their declared dependency closure first.
+ * Required service activation determines readiness; unrelated imports and activations continue under
+ * Client Entries, so a provider omitted from package metadata can still satisfy a required consumer.
+ * Optional failures remain in entry diagnostics and never reject readiness on their own.
+ * @param options - Owned Context, module table, complete manifest and optional progress/cancellation hooks.
+ * @returns Required-entry readiness and full-roster settlement, without waiting for either.
+ */
+export async function startClient(options: ClientBootOptions): Promise<ClientBoot> {
   const { ctx, manifest, onEntryState } = options
+  options.signal?.throwIfAborted()
   await ctx.plugin(Loader)
+  options.signal?.throwIfAborted()
   const loader = ctx.loader
   loader.internal = options.modules as never
+  const required = new Set(manifest.plugins.map(row => row.id).filter(id => requiredClientEntryNames.has(id)))
+  const created = new Map<string, Entry>()
+  const ready = Promise.withResolvers<void>()
+  let stopped = false
+  let readySettled = false
 
-  ctx.on('internal/status', (fiber) => {
+  const rejectReady = (error: unknown): void => {
+    if (readySettled) return
+    readySettled = true
+    ready.reject(error)
+  }
+  const resolveReady = (): void => {
+    if (readySettled || stopped) return
+    readySettled = true
+    ready.resolve()
+  }
+  const observe = (entry: Entry): void => {
+    const name = entry.options.name
+    if (stopped || readySettled || !required.has(name)) return
+    created.set(name, entry)
+    const fail = (reason: string): void => {
+      if (!stopped) rejectReady(new Error(`web boot: 1 required entry did not activate\n${name} (required): ${reason}`))
+    }
+    if (entry.fiber === undefined) {
+      const error = options.modules.importError(name)
+      fail(error === undefined ? 'import failed (see console for the import error)' : `import failed: ${error.message}`)
+    } else if (entry.fiber.state === FIBER_STATE.FAILED) {
+      void activationFailure(entry.fiber).then(fail)
+    } else if (created.size === required.size && [...created.values()].every(row => row.fiber?.state === FIBER_STATE.ACTIVE)) {
+      resolveReady()
+    }
+  }
+  const stop = (): void => {
+    stopped = true
+    rejectReady(new DOMException('Client startup was stopped', 'AbortError'))
+  }
+  ctx.effect(() => stop, 'web boot: readiness')
+  options.signal?.addEventListener('abort', stop, { once: true })
+  const stopStatus = ctx.on('internal/status', (fiber) => {
     const entry = fiber.entry
     if (entry === undefined || entry.fiber === undefined) return
     onEntryState?.(entry.options.name, STATE_LABELS[entry.fiber.state])
+    observe(entry)
   })
+  // Readiness may reject before the carrier receives the handle. Releasing its observation owns that rejection.
+  void ready.promise.then(stopStatus, stopStatus)
 
   const rows = manifest.plugins.map(row => row.id)
   for (const name of rows) onEntryState?.(name, 'loading')
-  await options.modules.entries.start(loader, manifest)
-  for (const entry of loader.entries()) {
-    if (entry.fiber === undefined) onEntryState?.(entry.options.name, 'failed')
-  }
+  const settled = options.modules.entries.start(loader, prioritizeEntries(manifest, required), {
+    created: (entry) => {
+      if (entry.fiber === undefined) onEntryState?.(entry.options.name, 'failed')
+      observe(entry)
+    },
+    settled: async () => {
+      if (stopped) return
+      await assertEntriesActive(ctx, options.modules)
+      resolveReady()
+    },
+  }).catch((error: unknown) => {
+    rejectReady(error)
+    throw error
+  }).finally(() => {
+    options.signal?.removeEventListener('abort', stop)
+    stopStatus()
+  })
 
-  await loader.await()
-  await assertEntriesActive(ctx, options.modules)
+  return { ready: ready.promise, settled }
+}
+
+/** Prioritize present package dependencies without turning optional metadata edges into activation requirements. */
+function prioritizeEntries(manifest: BootManifest, required: ReadonlySet<string>): BootManifest {
+  const modules = new Map(manifest.modules.map(row => [row.id, row]))
+  const priority = new Set<string>()
+  const pending = [...required, ...manifest.plugins.filter(row => row.immediately).map(row => row.id)]
+  for (const id of pending) {
+    const row = modules.get(id)
+    if (row === undefined || priority.has(id)) continue
+    priority.add(id)
+    for (const dependency of [...row.inject, ...row.external]) {
+      pending.push(dependency.endsWith('/client') ? dependency.slice(0, -'/client'.length) : dependency)
+    }
+  }
+  return { ...manifest, plugins: [
+    ...manifest.plugins.filter(row => priority.has(row.id)),
+    ...manifest.plugins.filter(row => !priority.has(row.id)),
+  ] }
 }
 
 /**

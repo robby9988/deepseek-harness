@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-client-ui-renderer` 挂载组装完成的 dsh Web 客户端 GUI：完整客户端插件名册稳定后，启动内核调用 `ctx.uiRenderer.mount(container)`，它会 hydrate 不依赖框架的启动页，并在下一次绘制前切换到完整的 React 应用。业务插件仍是接收类型化 props 的普通 React 组件，通过 props 获取会话与 Workspace 数据，永远不需要自行接线订阅——渲染器在 slot outlet 处把运行时的裸 observable source 绑定为 selector 钩子。Web 外壳与启动内核是它仅有的直接消费方，因此只要组合需要 React 渲染的 GUI，就需要它。
+`dsh-client-ui-renderer` 在必需客户端 entry 激活后挂载组装好的 dsh Web 客户端 GUI。启动内核调用 `ctx.uiRenderer.mount(container)`，它会 hydrate 不依赖框架的启动页，并在下一次绘制前切换到 React 应用。其他插件可在激活完成后继续添加 UI。业务插件通过类型化 props 获取会话与 Workspace 数据；渲染器在 slot outlet 处把 observable source 绑定为 selector 钩子。Web 外壳与启动内核是其直接消费方，因此需要 React 渲染 GUI 的组合会使用本包。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-本包属于基础设施：Web 外壳与启动内核是它仅有的直接消费方。只要组合需要 React 渲染的 GUI，就需要它——`dsh-client-web` 加载名册，等待名册稳定且启动审计通过，然后调用 `ctx.uiRenderer.mount(container)`。
+本包属于基础设施：Web 外壳与启动内核是它仅有的直接消费方。只要组合需要 React 渲染的 GUI，就需要它。`dsh-client-web` 启动名册，在必需 entry 激活后调用 `ctx.uiRenderer.mount(container)`，可选 entry 则继续由同一个 Loader 管理。
 
 ### 挂载做什么
 
@@ -104,9 +104,9 @@ React、React DOM 与 Cordis 通过 Web 外壳的静态模块表保持同一浏�
 
 这些限制说明应用首帧何时出现、按区域就绪能走多远；它们是当前包约束。
 
-- **应用首帧会等待整个客户端名册**：启动内核只在 loader 名册稳定且启动审计通过后交出挂载点；按区域就绪仍属暂缓事项。
+- **可选区域可能在应用首帧后出现**：启动内核在必需 entry 就绪时交出挂载点，不为每个可选区域提供独立加载状态。
 - **样式安装在主文档中。** 原生 `@scope` 限制选择器匹配，但不阻断属性继承。React 的 `createPortal` 和在 props 中任意移动的 JSX 不会自动携带来源包的样式作用域；`useDocumentPortal()` 会保留来源标记。没有单独的展示文档或 Shadow DOM；样式遵循模块而不是组件的生命周期。
-- **slot 渲染没有 Suspense 集成或逐 entry 惰性加载**：完整插件名册稳定后，渲染器才挂载根节点。
+- **slot 渲染没有 Suspense 集成或逐 entry 惰性加载**：每个已配置插件都会在启动期间开始执行，即使其激活在渲染器挂载根节点后才结束。
 
 <a id="dev-note"></a>
 ### 开发备注

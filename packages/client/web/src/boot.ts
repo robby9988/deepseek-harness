@@ -1,15 +1,15 @@
 /**
  * Web boot kernel. It owns only the module system, Cordis loader, and a
  * framework-free boot page; plugin composition and the renderer handoff are
- * `bootClient` and `mountClient`. The dynamic UI renderer receives the mount
- * point after the activation audit accepts the client tree.
+ * `startClient` and `mountClient`. The dynamic UI renderer receives the mount
+ * point once required entries activate while the remaining entries settle.
  * @module @deepseek-ai/dsh-client-web/src/boot
  */
-import { Context } from '@deepseek-ai/cordis'
+import { Context, type Fiber } from '@deepseek-ai/cordis'
 import type {
   BootManifest, ClientModuleCreateOptions, ClientModuleSystem, DshWindow,
 } from '@deepseek-ai/dsh-client-modules/client'
-import { bootClient } from './boot-client.ts'
+import { startClient } from './boot-client.ts'
 import { BootPage } from './boot-page.ts'
 import { mountClient } from './mount.ts'
 import { getStaticModules } from './seed.ts'
@@ -26,8 +26,13 @@ export class AppWebEntry {
   private readonly page: BootPage
   private ctx: Context | undefined
   private stopDragRecall: (() => void) | undefined
+  private mountScope: Fiber | undefined
   private modules: ClientModuleSystem | undefined
   private manifest!: BootManifest
+  private readonly shutdown = new AbortController()
+  private readonly closed = Promise.withResolvers<void>()
+  private running: Promise<void> | undefined
+  private disposal: Promise<void> | undefined
 
   /**
    * Draw the boot page; {@link run} starts the loader.
@@ -41,14 +46,19 @@ export class AppWebEntry {
   }
 
   /**
-   * Load and activate every client entry, audit activation, then hand the
-   * mount point to the UI renderer. A required-entry failure remains visible
-   * on the boot page; optional-entry failures are reported to the console and
-   * the application mounts without them.
+   * Mount once required entries activate, while optional entries continue loading.
+   * Repeated calls share this startup. A disposed entry never starts again.
+   * Required-entry failures retain the boot page; optional failures stay in the entry diagnostics.
    * @param onFailure - Optional carrier-owned fatal presentation; keeps the boot page visible.
-   * @returns Resolves after application mount or failure reporting.
+   * @returns Resolves after full-roster settlement or failure reporting, which may follow application mount.
    */
-  async run(onFailure?: (reason: unknown) => void): Promise<void> {
+  run(onFailure?: (reason: unknown) => void): Promise<void> {
+    if (this.isStopped()) return Promise.resolve()
+    return this.running ??= this.start(onFailure)
+  }
+
+  private async start(onFailure?: (reason: unknown) => void): Promise<void> {
+    const started = performance.now()
     try {
       // Boot-readiness gate: whichever bootstrap applies the injection table
       // settles this deferred once every row has taken effect — the served
@@ -56,7 +66,9 @@ export class AppWebEntry {
       // next microtask; an asynchronous bootstrap resolves it after its last
       // row, or rejects it into the failure rendering below. An absent global
       // means no bootstrap owns the document and there is nothing to wait for.
-      await (globalThis as { __DSH_BOOT_READY__?: { promise: Promise<void> } }).__DSH_BOOT_READY__?.promise
+      const injections = (globalThis as { __DSH_BOOT_READY__?: { promise: Promise<void> } }).__DSH_BOOT_READY__?.promise
+      await Promise.race([injections, this.closed.promise])
+      if (this.isStopped()) return
       const win = globalThis as DshWindow
       const moduleLoader = win.__ModuleLoader__
       if (moduleLoader === undefined) {
@@ -85,11 +97,13 @@ export class AppWebEntry {
       this.ctx = ctx
       this.page.setTotal(this.manifest.plugins.length)
       await prefetching
-      await bootClient({
+      if (this.isStopped()) return
+      const boot = await startClient({
         ctx,
         modules,
         manifest: this.manifest,
-        // A failed entry may be optional; only the audit decides whether the boot page reports a failure.
+        signal: this.shutdown.signal,
+        // Entry readiness and the final audit share the required-entry policy; optional failures stay out of the boot page.
         onEntryState: (name, state) => {
           if (state !== 'failed') this.page.setState(name, state)
         },
@@ -98,28 +112,55 @@ export class AppWebEntry {
       // step with the rows that own them (electron#32341), so no chrome row has to
       // know that trap. It installs before the first mount, so the surface the
       // renderer draws is the one the first frame measures.
-      this.stopDragRecall = installWindowDragRecall({ document: this.container.ownerDocument })
-      await mountClient(ctx, this.container)
+      const mounted = boot.ready.then(async () => {
+        if (this.isStopped()) return
+        performance.measure('dsh:client-required-ready', { start: started })
+        this.stopDragRecall = installWindowDragRecall({ document: this.container.ownerDocument })
+        this.mountScope = ctx.plugin({ apply: (scope: Context) => mountClient(scope, this.container) })
+        await this.mountScope.await()
+      })
+      await Promise.all([mounted, boot.settled])
+      if (!this.isStopped()) performance.measure('dsh:client-settled', { start: started })
     } catch (reason) {
+      if (this.isStopped()) return
       console.error(reason)
+      this.stopDragRecall?.()
+      this.stopDragRecall = undefined
+      try { await this.mountScope?.dispose() } catch (cleanupError) { console.error(cleanupError) }
+      this.mountScope = undefined
+      if (this.isStopped()) return
+      this.page.restore()
       if (onFailure !== undefined) onFailure(reason)
       else this.page.fail(reason instanceof Error ? reason.message : String(reason))
     }
   }
 
   /** Dispose the client plugin tree and whichever page owns the mount point. */
-  async dispose(): Promise<void> {
+  dispose(): Promise<void> {
+    if (this.disposal !== undefined) return this.disposal
+    this.shutdown.abort()
+    this.closed.resolve()
+    return this.disposal = this.stop()
+  }
+
+  /** Whether the carrier has requested teardown. */
+  private isStopped(): boolean {
+    return this.shutdown.signal.aborted
+  }
+
+  private async stop(): Promise<void> {
     this.stopDragRecall?.()
     this.stopDragRecall = undefined
     const ctx = this.ctx
     this.ctx = undefined
+    this.mountScope = undefined
     try {
       if (ctx !== undefined) await ctx.fiber.dispose()
     } finally {
       try {
         await this.modules?.dispose()
       } finally {
-        this.page.dispose()
+        try { await this.running } finally { this.page.dispose() }
       }
     }
   }
