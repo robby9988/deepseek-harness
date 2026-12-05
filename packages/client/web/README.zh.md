@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-client-web` 启动 web GUI：它先从 Host 提供的启动图加载客户端模块系统，再在应用挂载前激活客户端插件。所有必需插件及其所等待的插件就绪后 UI 即挂载；其余失败的插件在控制台报告并被略过。无框架启动页让必需插件的失败保持可见，而不是白屏。它还定义共享模块表（`PLATFORM_MODULES`），每个动态 bundle 都依据它解析 external。模型永远看不到本包。
+`dsh-client-web` 根据 Host 提供的启动图启动 web GUI。图中存在的必需插件及其服务依赖全部激活后 UI 即挂载，其他插件继续在后台激活。可选插件失败会显示在控制台和插件诊断中。无框架启动页让必需插件的失败保持可见，而不是白屏。本包还定义共享模块表（`PLATFORM_MODULES`），每个动态 bundle 都依据它解析 external。模型永远看不到本包。
 
 ## 目录
 
@@ -35,11 +35,11 @@ kind: "package-library"
 
 ### 启动过程是怎样的
 
-启动分两个阶段：模块阶段接纳 parser 已加载的 bootstrap 批次，从 Host 提供的启动图构建模块系统，并通过只执行一次的共享 application 批次 URL 预取 `immediately` 层级。插件阶段随后激活每个图 entry 并等待全部就绪，之后才把带标记的启动 DOM 交给 UI 渲染器，由它 hydrate 并切换到完整 UI。
+启动分两个阶段：模块阶段接纳 parser 已加载的 bootstrap 批次，从 Host 提供的启动图构建模块系统，并通过只执行一次的共享 application 批次 URL 预取 `immediately` 层级。插件阶段启动图中的每个 entry，优先处理必需包及其声明的依赖闭包。必需 entry 激活后，内核将带标记的启动 DOM 交给 UI 渲染器；无关 entry 继续激活，之后仍可添加 UI。`run()` 在完整初始名册稳定后才兑现，因此需要所有初始注册均已完成的调用方仍可等待其返回。
 
 ### 启动页
 
-启动页只使用原生 DOM 与本地 CSS，因此 bundle 与插件激活失败保持可见：它显示一个 spinner 节点，其 CSS 圆弧随 entry 激活而增长。spinner 及其动画相位会一直保留，直到完整 UI 替换启动页。必需插件导入或激活失败时，页面按名称列出每个未激活插件及原因（缺失服务、导入失败或激活错误），并标出必需项，而不是白屏。可选插件的失败只出现在一条控制台警告中，不会阻止应用启动。控制台包含原始导入错误。
+启动页只使用原生 DOM 与本地 CSS，因此 bundle 与插件激活失败保持可见：它显示一个 spinner 节点，其 CSS 圆弧随 entry 激活而增长。spinner 及其动画相位会一直保留，直到应用替换启动页。达到必需项就绪之前，已确定的必需插件导入或激活失败会立即报告；完整初始名册审计还会诊断缺失服务。可选失败会输出一条控制台警告，并在初始名册稳定后显示在插件页面中，不会阻止应用启动。如果该初始审计发现必需 entry 未激活，内核会释放应用挂载并恢复启动页以报告失败。控制台保留原始导入错误。
 
 <a id="the-shared-module-table"></a>
 ### 共享模块表
@@ -70,17 +70,23 @@ kind: "package-library"
 
 ### 设计理念
 
-内核恰好拥有三样东西：模块系统、Cordis Loader 与启动页。Graph、批次 preload 与 loader facade 归 Host 所有，因此 `AppWebEntry` 永不感知 bootstrap 包 id，也不解析协议格式（wire format）。动态 UI 渲染器只在激活审计接受客户端插件树后收到挂载点。
+内核拥有模块系统、Cordis Loader 与启动页。Graph、批次 preload 与 loader facade 归 Host 所有，因此 `AppWebEntry` 永不感知 bootstrap 包 id，也不解析协议格式（wire format）。必需 entry 的就绪状态决定何时交接渲染器；完整名册审计仍归同一个初始条目操作所有。
 
 ### 两阶段启动
 
-`run()` 调用 Host 安装的 `window.__ModuleLoader__.create({ boot, staticModules, ...seams })`；facade 接纳 parser 已加载的 bootstrap 批次后返回构造好的模块系统与已解析 manifest（元数据清单）。模块阶段通过一个共享的 application 批次 URL 预取 `immediately` 层级。插件阶段挂载 Loader、把 `loader.internal` 赋为 `modules`、统一创建全部图 entry、等待完全停稳，然后按与 [Host 启动严格性](../../../.agents/notes/implemented/architecture/2026-09-09-consumer-owned-startup-strictness.zh.md)相同的策略审计激活：导入失败、因缺失服务而 pending，或落入其他非 active 状态的 entry 视为未激活。未激活 entry 在 [`src/boot-client.ts`](src/boot-client.ts) 的全局必需名单（模块系统、Session 控制、渲染器、应用框架、Session 视图与侧栏）中时，审计抛出一个聚合错误，点名每个未激活 entry 并标出必需项；否则写一条控制台警告，应用照常挂载。图中不存在的必需名称不产生影响。必需 entry 所等待的 entry 失败时，必需 entry 保持 pending，因此同样会拒绝启动。Loader 未能创建的 entry（模块导入失败或未导出插件）没有 fiber，按导入失败报告，与 Host 审计报告 `failed to import` 相同；原始错误在控制台日志中。
+`run()` 调用 Host 安装的 `window.__ModuleLoader__.create({ boot, staticModules, ...seams })`；facade 接纳 parser 已加载的 bootstrap 批次后返回构造好的模块系统与已解析 manifest（元数据清单）。模块阶段预取 `immediately` 层级。插件阶段挂载 Loader、把 `loader.internal` 赋为 `modules`，并启动图中的每个 entry。必需包和 immediate 包，以及它们的包级 `inject` 与 `external` 元数据的传递闭包，会优先调度。元数据决定导入优先级；Cordis 服务注入仍是激活依据，包括元数据边未列出的服务提供方。
+
+`startClient()` 暴露两个 Promise。`ready` 在 [`src/boot-client.ts`](src/boot-client.ts) 的必需名单中所有实际存在的 entry 均激活后兑现。缺席的名称不产生影响；不含任何名单内名称的自定义名册仍等待完整名册。`settled` 等待每个初始导入及激活完成，再应用 [Host 启动严格性](../../../.agents/notes/implemented/architecture/2026-09-09-consumer-owned-startup-strictness.zh.md)：必需 entry 未激活时以聚合报告拒绝，可选 entry 未激活时输出一条警告。必需 entry 等待的服务不可用时仍属于致命失败，即使提供方本身是可选插件。没有 fiber 的 entry 按导入失败报告。面向完整名册的 `bootClient()` 包装保留测试载体原有的先审计、后返回行为。
+
+初始审计在 Client Modules 的串行条目操作内运行，先于可能改变插件树的排队图更新和热替换。具有独立作用域的渲染器挂载保留 HMR（热模块替换）期间由服务驱动的重新挂载。重复调用 `run()` 共用一次启动；释放会取消就绪等待、防止延迟挂载，并等待其拥有的条目及传输工作结束。若在 Host 注入完成前关闭，则不等待该外部注入 Promise。
+
+浏览器 User Timing 条目 `dsh:client-required-ready` 和 `dsh:client-settled` 分别记录从 `run()` 到两个时点的耗时。它们衡量插件就绪与稳定时间，不代表绘制或交互延迟。
 
 ### 启动页机制
 
-启动页是原生 DOM 加本地 CSS，其回退字体与颜色匹配加载期间到达的主题 token。`internal/status` 事件驱动一个 spinner 节点；失败的 entry 在审计前不绘制，因为它可能是可选的。hydrate 会保留该节点与动画相位直到应用提交，`fail()` 渲染抛出的原因。React 挂载、slot 渲染与应用组装位于 `ui-renderer`；`ui-layout` 拥有组装后的浏览器标题投影。
+启动页是原生 DOM 加本地 CSS，其回退字体与颜色匹配加载期间到达的主题 token。`internal/status` 事件在必需项就绪前驱动一个 spinner 节点。条目失败只有通过必需项策略才会进入启动页。hydrate 会保留该节点与动画相位直到应用提交，`fail()` 渲染抛出的原因。React 挂载、slot 渲染与应用组装位于 `ui-renderer`；`ui-layout` 拥有组装后的浏览器标题投影。
 
-启动内核把清单条目创建交给 Client Modules，使启动后的动态图同步继续持有相同的条目身份。初始激活审计只拒绝必需 entry；后续页面本地失败显示在插件页面顶部的同步提示中。
+启动内核把清单条目创建交给 Client Modules，使启动后的动态图同步继续持有相同的条目身份。初始及后续页面本地失败均显示在插件页面顶部的同步提示中；只有初始必需项失败才会拒绝启动。
 
 启动 DOM 在应用内容替换它之前保留 `data-dsh-boot` 标记；启动失败以该 DOM 内的 alert 报告。Web 入口遮罩观察这些状态，在插件加载期间保留慢启动场景，并在失败时立即让出错误报告。遮罩仅作装饰，对辅助技术隐藏；启动页保留其可访问内容。遮罩的唯一文字是耗时，使用浏览器默认数字 locale 格式化，并附 SI 符号 `s`。
 
@@ -89,8 +95,8 @@ kind: "package-library"
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 库入口：`AppWebEntry`、`getStaticModules`、平台表 |
-| [`src/boot.ts`](src/boot.ts) | `AppWebEntry`：模块阶段、启动页、immediately 层级预取、安装窗口拖拽矩形 watcher，随后调用 `bootClient` + `mountClient` |
-| [`src/boot-client.ts`](src/boot-client.ts) | `bootClient` / `assertEntriesActive`：挂载 Loader、每个 manifest 行一个 entry、激活审计 |
+| [`src/boot.ts`](src/boot.ts) | `AppWebEntry`：模块阶段、启动页、immediately 层级预取、具有作用域的渲染器交接、计时与释放 |
+| [`src/boot-client.ts`](src/boot-client.ts) | `startClient` / `bootClient` / `assertEntriesActive`：Loader 所有权、必需项就绪、完整激活审计 |
 | [`src/mount.ts`](src/mount.ts) | `mountClient`：经 `uiRenderer` 依赖 fiber 完成渲染器交接 |
 | [`src/boot-page.ts`](src/boot-page.ts) | 无框架启动页：spinner、逐 entry 状态、失败渲染 |
 | [`src/platform.ts`](src/platform.ts) | `PLATFORM_MODULES` / `PRELOADED_CLIENT_EXTERNALS`：隐式 external 基座 |
@@ -132,7 +138,7 @@ kind: "package-library"
 
 这些限制说明启动内核不支持什么。它们是当前包约束，不是任务积压。
 
-- **可选插件的启动失败起初只在控制台可见**——初始启动时失败的可选插件（包括 Loader 拒绝创建的插件）出现在控制台警告中；只有后续图同步调和之后，插件页面的同步提示才会列出它。
+- **后台激活仍会请求完整名册**——每个初始插件都会被导入，共享 application 批次也可能同时包含必需包和可选包。必需项提前就绪并不提供逐 entry 按需加载，也不减少下载字节；可选区域可能在应用首次挂载后才出现。
 
 <a id="dev-note"></a>
 ### 开发备注

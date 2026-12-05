@@ -2,10 +2,10 @@
 import { statSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { Worker } from 'node:worker_threads'
-import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { APPLICATION_ID, SCHEMA_VERSION } from './schema.ts'
+import { sqliteWorkerEntry } from './worker-entry.ts'
 import type { SqlFiles } from './sql.ts'
 
 /**
@@ -94,16 +94,8 @@ export function runCompaction(rawRequest: unknown): CompactionResponse {
 export async function vacuumStorage(path: string, sql: SqlFiles): Promise<SessionStorageCompaction> {
   const request: CompactionRequest = { path, appId: APPLICATION_ID, version: SCHEMA_VERSION,
     vacuum: sql.text('store/vacuum'), checkpoint: sql.text('store/checkpoint') }
-  let entry: string | URL
-  /* v8 ignore start -- built-worker e2e covers the bundled .cjs entry without resolving tsx. */
-  if (!import.meta.url.endsWith('.ts')) entry = fileURLToPath(new URL('./worker.cjs', import.meta.url))
-  /* v8 ignore stop */
-  else {
-    const tsEntry = new URL('./worker.ts', import.meta.url).href
-    const loader = `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))}; register(); await import(${JSON.stringify(tsEntry)})`
-    entry = new URL(`data:text/javascript,${encodeURIComponent(loader)}`)
-  }
-  const worker = new Worker(entry, { workerData: request, execArgv: [] })
+  const entry = sqliteWorkerEntry(import.meta.url)
+  const worker = new Worker(entry, { workerData: { kind: 'compaction', request }, execArgv: [] })
   let reply: unknown, failure: Error | undefined
   worker.once('message', (message: unknown) => { reply = message })
   worker.once('error', (error: Error) => { failure = error })

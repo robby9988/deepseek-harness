@@ -25,6 +25,9 @@ env:
   PRIMARY_NODE_VERSION: '^24.22.3'
 
 jobs:
+  native-windows:
+    uses: ./.github/workflows/windows-process-native.yml
+
   dependencies:
     name: Dependency layout
     # Persistent runners accept only trusted, credential-free rehearsals.
@@ -97,6 +100,7 @@ jobs:
 
   pack:
     name: Pack npm tarballs
+    needs: native-windows
     # Persistent runners accept only trusted, credential-free rehearsals.
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -156,6 +160,16 @@ jobs:
 
       - name: Build
         run: ${{ github.event_name == 'pull_request' && 'pnpm run build:artifacts --profile official' || 'pnpm run build:official' }}
+
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: windows-process-native-x64
+          path: packages/subprocess/win32-process/native/prebuilds/win32-x64
+
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: windows-process-native-arm64
+          path: packages/subprocess/win32-process/native/prebuilds/win32-arm64
 
       # Concurrency here is rehearsal-only: the credentialed publish workflows
       # invoke release:pack without the flag and keep the strictly serial path.

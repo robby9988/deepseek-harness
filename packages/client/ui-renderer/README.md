@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-client-ui-renderer` mounts the assembled dsh web client GUI: after the complete client plugin roster settles, the boot kernel calls `ctx.uiRenderer.mount(container)`, which hydrates the framework-free boot page and switches to the full React application before the next paint. Business plugins stay plain React components that receive session and workspace data through typed props and never wire subscriptions themselves — the renderer binds the runtime's bare observable sources into selector hooks at the slot outlets. The web shell and the boot kernel are its only direct consumers, so a composition needs it exactly when it wants a React-rendered GUI.
+`dsh-client-ui-renderer` mounts the assembled dsh web client GUI once required client entries are active. The boot kernel calls `ctx.uiRenderer.mount(container)`, which hydrates the framework-free boot page and switches to the React application before the next paint. Other plugins can contribute UI as they finish activating. Business plugins receive session and workspace data through typed props; the renderer binds observable sources into selector hooks at slot outlets. The web shell and boot kernel are its direct consumers, so a composition needs it when it wants a React-rendered GUI.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-This package is infrastructure: the web shell and the boot kernel are its only direct consumers. A composition needs it whenever it wants a React-rendered GUI — `dsh-client-web` loads the roster, waits for it to settle and for the boot audit to accept it, then calls `ctx.uiRenderer.mount(container)`.
+This package is infrastructure: the web shell and the boot kernel are its only direct consumers. A composition needs it whenever it wants a React-rendered GUI. `dsh-client-web` starts the roster and calls `ctx.uiRenderer.mount(container)` after required entries activate, while optional entries continue under the same Loader.
 
 ### What mounting does
 
@@ -104,9 +104,9 @@ None; this package neither assembles nor sends a provider request.
 
 These limits define when the application frame appears and how far per-region readiness goes; they are current package constraints.
 
-- **The first application frame waits for the whole client roster** — the boot kernel hands over the mount point only after the loader roster settles and the boot audit accepts it; per-region readiness remains deferred.
+- **Optional areas can arrive after the first application frame** — the boot kernel hands over the mount point at required-entry readiness; it does not provide a loading state for each optional area.
 - **Styles target the main document.** Native `@scope` limits selector matches, not inherited values. React's `createPortal` and arbitrary JSX moved through props do not automatically carry the source package's scope; `useDocumentPortal()` retains the source marker. There is no separate presentation document or Shadow DOM; styles follow module, not component, lifetimes.
-- **Slot rendering has no Suspense integration or per-entry lazy loading** — the complete plugin roster settles before the renderer mounts the root.
+- **Slot rendering has no Suspense integration or per-entry lazy loading** — every configured plugin starts during boot, even when its activation finishes after the renderer mounts the root.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -101,6 +101,7 @@ The loop deep-freezes each derived message identity on its first request and reu
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `AgentLoop` service, config schema, declarative agent startup, factory registration |
+| [`src/factory-lifecycle.ts`](src/factory-lifecycle.ts) | Factory lifetime: stop accepting work, cancel pending acquisition, join startup and agent teardown |
 | [`src/agent.ts`](src/agent.ts) | The concrete `ReactLoopAgent` driver: inbox, turn/step machine, cancellation |
 | [`src/inbox.ts`](src/inbox.ts) | `ReactLoopInbox` and the shared projection for queues and claim settlement |
 | [`src/runtime-context.ts`](src/runtime-context.ts) | Per-step runtime-context snapshot handling |

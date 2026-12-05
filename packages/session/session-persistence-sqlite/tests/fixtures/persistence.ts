@@ -5,15 +5,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { onTestFinished } from 'vitest'
 import * as SqlitePersistence from '../../src/index.ts'
+import * as InlinePersistence from './inline-plugin.ts'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import type { JsonlCompression } from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionStore from '@deepseek-ai/dsh-session'
 
 /**
  * Allocate private storage and close every mounted provider before removing it.
+ * @param execution - use the shipped worker by default; source-local fault tests select inline execution.
  * @returns storage root and factories for independently owned providers.
  */
-export async function persistenceFixture() {
+export async function persistenceFixture(execution: 'worker' | 'inline' = 'worker') {
   const root = await mkdtemp(join(tmpdir(), 'dsh-sqlite-persistence-'))
   const contexts: Context[] = []
   onTestFinished(async () => {
@@ -32,7 +34,8 @@ export async function persistenceFixture() {
     contexts.push(context)
     await context.plugin(SessionStore)
     const provider = storage === 'sqlite'
-      ? await context.plugin(SqlitePersistence, { root, compression, ...recovery === undefined ? {} : { recovery } })
+      ? await context.plugin(execution === 'worker' ? SqlitePersistence : InlinePersistence,
+        { root, compression, ...recovery === undefined ? {} : { recovery } })
       : await context.plugin(JsonlPersistence, { root, compression })
     return { context, persistence: context.sessionPersistence, provider }
   }

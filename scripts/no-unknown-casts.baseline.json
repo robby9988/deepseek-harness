@@ -1580,9 +1580,6 @@
     "6061de0a1e01547eb1abf9d4e1b5fa79fda112fa35dda980775491123413dcce": 1,
     "a1e9d7f53f5f4fe7a62cf59753a297117e3332961bbbcef5adc8516ed4b8b5ce": 1
   },
-  "packages/subprocess/win32-process/src/ffi.ts": {
-    "fc73c05ee6f9acfa4a33e3db6263c1f2af3fb298205dab5e8df2d2033f9882ea": 1
-  },
   "packages/subprocess/win32-process/tests/ffi.spec.ts": {
     "f667e6322907a6bb5f3faa1ca70e6fc107b1e0fb688dc91dc0353cad16310f0b": 1
   },

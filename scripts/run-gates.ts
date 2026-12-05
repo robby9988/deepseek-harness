@@ -945,8 +945,9 @@ function coverageGates(platform: NodeJS.Platform = process.platform): Gate[] {
     : partitionedCoverageGate(partitions)
   return [
     pnpmScript('native-system', 'build:native-system'),
+    pnpmScript('native-windows', 'build:native-windows'),
     ...electron,
-    { ...instrumented, needs: ['native-system', ...electron.map(gate => gate.id)] },
+    { ...instrumented, needs: ['native-system', 'native-windows', ...electron.map(gate => gate.id)] },
     coverageExemptHeavyGate(workers.exempt),
   ]
 }
@@ -968,7 +969,7 @@ function coverageExemptHeavyGate(workerArgs: readonly string[]): Gate {
     ...workerArgs,
   ], {
     label: 'test:coverage-exempt-heavy',
-    needs: ['native-system'],
+    needs: ['native-system', 'native-windows'],
   })
 }
 
@@ -989,7 +990,8 @@ function coverageShardGates(): Gate[] {
   }
   return [
     pnpmScript('native-system', 'build:native-system'),
-    { ...partitionedCoverageGate(partitions), needs: ['native-system'] },
+    pnpmScript('native-windows', 'build:native-windows'),
+    { ...partitionedCoverageGate(partitions), needs: ['native-system', 'native-windows'] },
     ...shard.index === 1 ? [coverageExemptHeavyGate(coverageWorkerArgs().exempt)] : [],
   ]
 }
@@ -1003,9 +1005,10 @@ function coverageShardGates(): Gate[] {
 function ciUnitGates(): Gate[] {
   return [
     pnpmScript('native-system', 'build:native-system'),
+    pnpmScript('native-windows', 'build:native-windows'),
     pnpmExec('unit', ['vitest', 'run'], {
       label: 'test',
-      needs: ['native-system'],
+      needs: ['native-system', 'native-windows'],
       streamOutput: true,
     }),
   ]

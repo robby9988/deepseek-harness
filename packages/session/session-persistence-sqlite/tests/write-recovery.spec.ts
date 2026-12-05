@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
-import * as plugin from '../src/index.ts'
+import * as plugin from './fixtures/inline-plugin.ts'
 import { SessionWriteLease } from '../src/lease.ts'
 import { sessionDir } from '../../session-persistence-jsonl/src/format.ts'
 

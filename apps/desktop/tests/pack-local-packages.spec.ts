@@ -29,7 +29,7 @@ function fixture(profile: 'local' | 'official' = 'local'): string {
   const root = mkdtempSync(join(tmpdir(), 'dsh-local-desktop-pack-'))
   roots.push(root)
   write(root, 'package.json', JSON.stringify({ name: 'desktop-pack-fixture', version: '1.2.3', private: true }))
-  write(root, 'pnpm-workspace.yaml', 'packages:\n  - packages/*/*\n')
+  write(root, 'pnpm-workspace.yaml', 'verifyDepsBeforeRun: false\npackages:\n  - packages/*/*\n')
   write(root, 'packages/client/probe/package.json', JSON.stringify({
     name: '@deepseek-ai/dsh-probe', version: '1.2.3', files: ['lib', 'src'],
   }))
@@ -82,6 +82,28 @@ it('packs local client artifacts without a release publication record', async ()
   expect(existsSync(join(root, 'packed', PUBLISH_ORDER_FILE))).toBe(false)
 }, testTimeout)
 
+it.each(['local', 'official'] as const)('stages %s Desktop packages before native target assembly without creating npm publication records', async (profile) => {
+  const root = fixture(profile)
+  write(root, 'packages/subprocess/win32-process/package.json', JSON.stringify({
+    name: '@deepseek-ai/dsh-win32-process', version: '1.2.3', files: ['native'],
+  }))
+  write(root, 'packages/subprocess/win32-process/native/Cargo.toml', '[package]\nname = "native-fixture"\nversion = "1.2.3"\n')
+  const result = await pack(root, false, ['--profile', profile])
+  expect(result.code, result.output).toBe(0)
+  expect(readdirSync(join(root, 'packed')).sort()).toEqual([
+    'deepseek-ai-dsh-probe-1.2.3.tgz', 'deepseek-ai-dsh-win32-process-1.2.3.tgz',
+  ])
+  expect(existsSync(join(root, 'packed', PUBLISH_ORDER_FILE))).toBe(false)
+}, testTimeout)
+
+it('requires official client artifacts for signed Desktop staging', async () => {
+  const root = fixture()
+  const result = await pack(root, false, ['--profile', 'official'])
+  expect(result.code).not.toBe(0)
+  expect(result.output).toMatch(/DSH_CLIENT_BUILD_PROFILE/u)
+  expect(existsSync(join(root, 'packed'))).toBe(false)
+}, testTimeout)
+
 it.each(['official', 'stale', 'missing'] as const)('rejects %s client artifacts before replacing local packages', async (kind) => {
   const root = fixture(kind === 'official' ? 'official' : 'local')
   if (kind === 'stale') write(root, 'packages/client/probe/lib/client.js', 'export const changed = true\n')
@@ -103,7 +125,7 @@ it('rejects local client artifacts in the release packing command', async () => 
 
 it('validates local tarball contents before reporting success', async () => {
   const root = fixture()
-  write(root, 'pnpm-workspace.yaml', 'packages:\n  - packages/*/*\n  - apps/*\n')
+  write(root, 'pnpm-workspace.yaml', 'verifyDepsBeforeRun: false\npackages:\n  - packages/*/*\n  - apps/*\n')
   write(root, 'apps/cli/package.json', JSON.stringify({ name: '@deepseek-ai/dsh', version: '1.2.3', files: ['lib', 'src'] }))
   write(root, 'apps/cli/lib/index.js', 'export const cli = true\n')
   write(root, 'apps/cli/src/bin.ts', 'export const bin = true\n')

@@ -42,6 +42,8 @@ Electron 为每个自行启动的 Host 进程生成新的随机凭据。收到�
 
 Desktop 绑定 `127.0.0.1`，即 Electron 为就绪 URL 与 WebSocket 凭据过滤器拨号的地址。WebSocket 流按 Host 监听器使用 `ws:` 或 `wss:`；附加凭据要求 authority 与 scheme 均匹配。
 
+已认证的 HTTP 和 WebSocket 转发要求 Host 已就绪。停止 Host 会立即撤销其传输凭据；旧启动尝试延迟到达的清理不会撤销替代连接。在后端启动或停止期间，打包内的壳文档和 Web 资源仍然可用。
+
 应用菜单第一项“**关于 DeepSeek Harness**”打开 Electron 原生关于面板，展示应用图标、产品名称和当前安装的发布版本。菜单文案跟随桌面壳的语言。macOS 的隐藏、隐藏其他、显示全部和退出条目使用本地化文案，隐藏和退出条目包含 DeepSeek Harness 产品名称。这些条目保留原生动作和快捷键。macOS 从应用包读取图标，因此未打包的开发启动会显示 Electron 图标；Windows 使用随包分发的 PNG。
 
 Desktop 的本地原生目录流程打开绑定应用窗口的 Electron 文件夹对话框，并先恢复、显示和聚焦该窗口。并发请求共用一个对话框；取消不返回路径，失败后可以重试。普通 Web 使用 Host 选择器。浏览模式列出 Host 目录。Linux 缺少 zenity 或 kdialog 时，自动选择使用浏览模式，不使用 Electron 对话框。
@@ -189,6 +191,8 @@ macOS 和 Linux 从图形界面启动的程序只继承会话管理器提供的�
 <a id="develop"></a>
 
 ## 开发
+
+主进程协调产品启动与关闭。[后端控制器](src/backend-controller.ts)负责 Host 启动尝试，[传输层](src/transport.ts)负责认证和请求路由，[窗口工厂](src/main-window.ts)负责原生窗口外观和文档导航，[菜单管理器](src/application-menus.ts)负责原生菜单及其弹出菜单入口。关闭窗口仍保留原有的后台运行行为；应用最终退出时会移除菜单入口。
 
 开发环境应用菜单提供“刷新页面”（macOS 为 Cmd+R，其他平台为 Ctrl+R）和“重启应用与 Host”。重启会等待 Host 关闭，再重新启动 Electron 和新的 Host；这两项操作都不会重新构建源码。
 

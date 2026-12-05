@@ -12,6 +12,8 @@ Status: implemented
 
 可配置的后台归档（`coldAfterDays`，默认 `30` 天；设为 `0` 禁用）将符合条件的 Session 在 `<database>.cold/` 下保存为单个 Zstandard 12 级压缩的逻辑 JSONL 帧。SQLite 保留事件标识、信封（`codec` 254）和派生行，在同一事务中记录已同步落盘的归档并清除内联内容。任何 `open()`（读或写）以及从已归档父会话 fork 非空前缀的操作都会在返回前恢复内容，合并同进程并发打开请求，并在写打开时直接复用已解码事件。归档不会改动已有的 JSONL 代次。共享的 fork 历史继续内联存储，使共享 Segment 既不必重复存储，也不会连带恢复无关 Session。作为明确的阶段性设计决策，基于独立线程的在线空间整理（`compactStorage()`，在线程中执行 `VACUUM` 与 `PRAGMA wal_checkpoint(TRUNCATE)`，期间本地数据库写入异步排队等待）保留在 `dsh-session-persistence-sqlite` 内部，不纳入 `SessionPersistence` 公共服务契约，因为其他持久化后端不需要 `VACUUM` 式空间回收且尚无统一的外部触发契约。
 
+[工作线程隔离决策](2026-12-05-sqlite-worker-isolation.zh.md)定义整个持久化提供者的执行所有权。空间整理保留独立的一次性连接和内部 API；归档格式与持久化规则仍由本记录定义。
+
 ## 考虑过的替代方案
 
 - **改变热数据行的压缩方式。** 较大的帧节省空间，但索引点读需要解码相邻事件。

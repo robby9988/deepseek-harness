@@ -82,20 +82,17 @@ describe('Windows Job capability', () => {
     vi.resetModules()
     const child = new FakeChild()
     const spawn = vi.fn(() => child)
-    const load = vi.fn(() => ({ bindings: true }) as never)
     const probe = vi.fn()
     vi.doMock('node:child_process', async importOriginal => ({
       ...await importOriginal<typeof import('node:child_process')>(),
       spawn,
     }))
     vi.doMock('@deepseek-ai/dsh-win32-process', () => ({
-      loadWin32ProcessBindings: load,
-      probeCurrentTokenJobSupport: probe,
+      probeNativeWindowsJobSupport: probe,
     }))
     try {
       const isolated = await import('../src/windows-job.ts')
       expect(isolated.probeWindowsJob()).toBe(true)
-      expect(load).toHaveBeenCalledOnce()
       expect(probe).toHaveBeenCalledOnce()
 
       const result = isolated.launchWindowsJob(spec, { TARGET: 'yes' })
@@ -115,18 +112,15 @@ describe('Windows Job capability', () => {
 
   it('rechecks runner and empty Job support on every eligible spawn', () => {
     const runnerAvailable = vi.fn(() => true)
-    const load = vi.fn(() => ({ bindings: true }) as never)
     const probe = vi.fn()
     const inputs = {
       runnerInvocation: ['C:\\node.exe', 'C:\\runner.js'] as [string, ...string[]],
       runnerAvailable,
-      loadWin32ProcessBindings: load,
-      probeCurrentTokenJobSupport: probe,
+      probeNativeWindowsJobSupport: probe,
     }
     expect(probeWindowsJob(inputs)).toBe(true)
     expect(probeWindowsJob(inputs)).toBe(true)
     expect(runnerAvailable).toHaveBeenCalledTimes(2)
-    expect(load).toHaveBeenCalledTimes(2)
     expect(probe).toHaveBeenCalledTimes(2)
   })
 
@@ -138,7 +132,7 @@ describe('Windows Job capability', () => {
     expect(probeWindowsJob({
       runnerInvocation: ['C:\\node.exe'],
       runnerAvailable: () => true,
-      loadWin32ProcessBindings: () => { throw new Error('bindings missing') },
+      probeNativeWindowsJobSupport: () => { throw new Error('native binary missing') },
     })).toBe(false)
   })
 })

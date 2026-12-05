@@ -22,8 +22,13 @@ env:
   PRIMARY_NODE_VERSION: '^24.22.3'
 
 jobs:
+  native-windows:
+    if: startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check
+    uses: ./.github/workflows/windows-process-native.yml
+
   pack:
     name: Pack npm tarballs
+    needs: native-windows
     if: startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check
     runs-on: ubuntu-24.04
     permissions:
@@ -69,6 +74,16 @@ jobs:
 
       - name: Build
         run: pnpm run build:official --serial
+
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: windows-process-native-x64
+          path: packages/subprocess/win32-process/native/prebuilds/win32-x64
+
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: windows-process-native-arm64
+          path: packages/subprocess/win32-process/native/prebuilds/win32-arm64
 
       - name: Pack release tarballs
         run: pnpm run release:pack --family dsh --out dist/npm

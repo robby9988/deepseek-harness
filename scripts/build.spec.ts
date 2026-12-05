@@ -7,8 +7,9 @@ const root = resolve(import.meta.dirname, '..')
 
 const artifactGraph = {
   'native': [],
+  'native-windows': [],
   'host-typert': [],
-  'host-src': ['native', 'host-typert'],
+  'host-src': ['native', 'native-windows', 'host-typert'],
   'host-bundle': ['host-src'],
   'desktop-bundle': ['host-bundle'],
   'client-src': ['desktop-bundle'],

@@ -14,20 +14,13 @@ export {
   throwWin32,
 } from './ffi.ts'
 export type {
-  CurrentTokenProcessBindings,
   NativePtr,
   Win32ProcessBindings,
 } from './ffi.ts'
 export {
-  closeHandleChecked,
   drainPipe,
-  isJobEmpty,
-  pollProcessExit,
-  probeCurrentTokenJobSupport,
   spawnInheritedJobProcess,
-  spawnCurrentTokenJobProcess,
   spawnPipedProcess,
-  terminateJob,
   waitForProcessExit,
 } from './process.ts'
 export type {
@@ -36,3 +29,6 @@ export type {
   SpawnedJobProcess,
   SpawnedPipedProcess,
 } from './process.ts'
+
+export { nativeWindowsJobPath, probeNativeWindowsJobSupport, spawnNativeWindowsJob } from './native-job.ts'
+export type { NativeWindowsJob } from './native-job.ts'

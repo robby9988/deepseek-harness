@@ -12,9 +12,9 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pnpmInvocation } from '../pnpm-invocation.ts'
-import { releaseFamily, tarballName, type ReleaseFamily, type ReleaseMember } from './families.ts'
+import { releaseFamily, tarballName, type PackPurpose, type ReleaseFamily, type ReleaseMember } from './families.ts'
 import { isEntry, runConcurrent } from './process.ts'
-import { PUBLISH_ORDER_FILE, packedManifest, tarballFiles } from './tarball.ts'
+import { PUBLISH_ORDER_FILE } from './tarball.ts'
 
 /** Where pack output lands when `--out` is omitted. */
 const DEFAULT_OUTPUT = 'dist/npm'
@@ -24,14 +24,14 @@ const DEFAULT_OUTPUT = 'dist/npm'
  * @param family - the release family being packed.
  * @param member - the member to pack.
  * @param destination - absolute output directory.
+ * @param purpose - Whether native binaries must already be complete for npm publication.
  * @returns The tarball filename.
  */
-function validatePackedMember(family: ReleaseFamily, member: ReleaseMember, destination: string): string {
+function validatePackedMember(family: ReleaseFamily, member: ReleaseMember, destination: string, purpose: PackPurpose): string {
   const filename = tarballName(member)
   const tarball = join(destination, filename)
   if (!existsSync(tarball)) throw new Error(`${member.name} produced no tarball at ${tarball}`)
-  family.validatePayload(member, tarballFiles(tarball))
-  family.validatePackedManifest(member, packedManifest(tarball))
+  family.validateTarball(member, tarball, purpose)
   return filename
 }
 
@@ -41,17 +41,19 @@ function validatePackedMember(family: ReleaseFamily, member: ReleaseMember, dest
  * @param members - Exact public members in the recorded publish order.
  * @param destination - Absolute output directory.
  * @param concurrency - Maximum active package packs; one preserves serial publication order.
+ * @param purpose - Whether native binaries must already be complete for npm publication.
  * @returns Validated tarball filenames in publish order.
  */
 async function packMembers(
   family: ReleaseFamily, members: readonly ReleaseMember[], destination: string, concurrency: number,
+  purpose: PackPurpose,
 ): Promise<string[]> {
   if (concurrency === 1) {
     const order: string[] = []
     for (const member of members) {
       const invocation = pnpmInvocation(['--dir', member.directory, 'pack', '--pack-destination', destination])
       await runConcurrent(invocation.command, invocation.args)
-      order.push(validatePackedMember(family, member, destination))
+      order.push(validatePackedMember(family, member, destination, purpose))
     }
     return order
   }
@@ -64,7 +66,7 @@ async function packMembers(
     '--pack-destination', destination,
   ])
   await runConcurrent(invocation.command, invocation.args)
-  return members.map(member => validatePackedMember(family, member, destination))
+  return members.map(member => validatePackedMember(family, member, destination, purpose))
 }
 
 /**
@@ -89,16 +91,18 @@ export function parsePackConcurrency(raw: string | undefined): number {
  * @param family - Package selection, version, and payload policy.
  * @param destination - Absolute staging directory owned by this packing invocation.
  * @param concurrency - Validated maximum number of concurrent package packs.
+ * @param purpose - Publication checks every native target; runtime staging requires Desktop to build and verify its final target.
  * @returns Tarball filenames in publish order, after every package passes validation.
  */
 export async function packFamilyMembers(
   root: string, family: ReleaseFamily, destination: string, concurrency: number,
+  purpose: PackPurpose,
 ): Promise<string[]> {
   const members = family.publishOrder(family.members(root)).order
   family.verifyVersions(members)
   rmSync(destination, { recursive: true, force: true })
   mkdirSync(destination, { recursive: true })
-  return packMembers(family, members, destination, concurrency)
+  return packMembers(family, members, destination, concurrency, purpose)
 }
 
 /** Pack the family named by `--family` into `--out`. */
@@ -114,7 +118,7 @@ async function main(): Promise<void> {
   const root = process.cwd()
   const destination = resolve(root, values.out ?? DEFAULT_OUTPUT)
   family.verifyBuildArtifacts(root)
-  const order = await packFamilyMembers(root, family, destination, concurrency)
+  const order = await packFamilyMembers(root, family, destination, concurrency, 'publication')
   writeFileSync(join(destination, PUBLISH_ORDER_FILE), `${order.join('\n')}\n`)
 
   console.log(`release pack: family ${family.id}, ${String(order.length)} tarball(s) in ${values.out ?? DEFAULT_OUTPUT}`)

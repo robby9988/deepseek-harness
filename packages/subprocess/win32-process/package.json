@@ -23,6 +23,16 @@
   },
   "files": [
     "lib/index.js",
+    "native/prebuilds/win32-x64/dsh_windows_job.node",
+    "native/prebuilds/win32-x64/dsh_windows_job.json",
+    "native/prebuilds/win32-arm64/dsh_windows_job.node",
+    "native/prebuilds/win32-arm64/dsh_windows_job.json",
+    "native/Cargo.toml",
+    "native/Cargo.lock",
+    "native/rust-toolchain.toml",
+    "native/build.rs",
+    "native/src",
+    "scripts/build-native.mjs",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -40,5 +50,21 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-error": "workspace:*"
+  },
+  "scripts": {
+    "build:native": "node scripts/build-native.mjs",
+    "verify:native": "node scripts/build-native.mjs --check"
+  },
+  "dsh": {
+    "native": {
+      "build": "scripts/build-native.mjs",
+      "addons": [
+        "native/prebuilds/{platform}-{arch}/dsh_windows_job.node"
+      ],
+      "targets": [
+        "win32-x64",
+        "win32-arm64"
+      ]
+    }
   }
 }

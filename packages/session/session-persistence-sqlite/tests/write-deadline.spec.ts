@@ -7,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { SESSION_FORMAT_VERSION, SessionId, SessionSeq, SessionStore } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { sqliteLogs } from './fixtures/store.ts'
-import * as persistence from '../src/index.ts'
+import * as persistence from './fixtures/inline-plugin.ts'
 import { SqliteStore, SqliteSessionHandle } from '../src/sqlite.ts'
 
 const event = (seq: number): SessionEvent => seq % 2 === 0

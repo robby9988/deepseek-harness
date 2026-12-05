@@ -8,8 +8,7 @@ import type { Readable, Writable } from 'node:stream'
 import { SubprocessError } from '@deepseek-ai/dsh-subprocess'
 import type { SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import {
-  loadWin32ProcessBindings,
-  probeCurrentTokenJobSupport,
+  probeNativeWindowsJobSupport,
 } from '@deepseek-ai/dsh-win32-process'
 import type { BoundProcessOwner, ManagedProcessLaunch } from './managed-owner.ts'
 import {
@@ -43,8 +42,7 @@ export interface WindowsJobInternals {
   runnerInvocation?: RunnerInvocation
   resolveRunnerInvocation?: () => RunnerInvocation
   runnerAvailable?: (invocation: RunnerInvocation) => boolean
-  loadWin32ProcessBindings?: typeof loadWin32ProcessBindings
-  probeCurrentTokenJobSupport?: typeof probeCurrentTokenJobSupport
+  probeNativeWindowsJobSupport?: typeof probeNativeWindowsJobSupport
 }
 
 type RunnerProcess = Omit<ReturnType<typeof spawn>, 'send' | 'stdio'> & {
@@ -70,8 +68,7 @@ export function probeWindowsJob(internals: WindowsJobInternals = {}): boolean {
     const invocation = internals.runnerInvocation
       ?? (internals.resolveRunnerInvocation ?? spawnRunnerInvocation)()
     if (!(internals.runnerAvailable ?? runnerInvocationAvailable)(invocation)) return false
-    const api = (internals.loadWin32ProcessBindings ?? loadWin32ProcessBindings)()
-    ;(internals.probeCurrentTokenJobSupport ?? probeCurrentTokenJobSupport)(api)
+    ;(internals.probeNativeWindowsJobSupport ?? probeNativeWindowsJobSupport)()
     return true
   } catch {
     return false

@@ -207,7 +207,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-experimental-inspector': ['lib/client.*.js', 'lib/worker.js', 'lib/devtools/**'],
   // Creator's composition guidance travels with the declaration package.
   '@deepseek-ai/dsh-agent-preset': ['skills'],
-  // The SQLite Session provider path-loads its compactor and reads packaged SQL at run time.
+  // The SQLite Session provider path-loads its runtime and compactor workers and reads packaged SQL at run time.
   '@deepseek-ai/dsh-session-persistence-sqlite': ['lib/worker.cjs', 'resources/sql/**/*.sql'],
   // The Web Host mounts the default-off settings owner independently of the
   // delegation-tool instances.
@@ -243,6 +243,19 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
     'lib/runner-*.js',
     'lib/output.js',
     'scripts/ensure-spawn-helper.mjs',
+  ],
+  // The ordinary Windows runner owns processes through a target-specific Rust Node-API addon.
+  '@deepseek-ai/dsh-win32-process': [
+    'native/prebuilds/win32-x64/dsh_windows_job.node',
+    'native/prebuilds/win32-x64/dsh_windows_job.json',
+    'native/prebuilds/win32-arm64/dsh_windows_job.node',
+    'native/prebuilds/win32-arm64/dsh_windows_job.json',
+    'native/Cargo.toml',
+    'native/Cargo.lock',
+    'native/rust-toolchain.toml',
+    'native/build.rs',
+    'native/src',
+    'scripts/build-native.mjs',
   ],
   // tsdown shares the repository/pack code between the lib entry and the bin
   // through a hashed chunk. The committed bin.js is the link target pnpm can

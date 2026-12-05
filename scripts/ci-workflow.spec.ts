@@ -1640,7 +1640,7 @@ describe('npm release workflows', () => {
     for (const file of ['release.yml', 'release-vendor.yml']) {
       const workflow = loadWorkflow(`.github/workflows/${file}`)
       if (!isRecord(workflow.jobs)) throw new TypeError(`${file} must define jobs`)
-      expect(Object.keys(workflow.jobs).sort()).toEqual(file === 'release.yml' ? ['dependencies', 'pack'] : ['pack'])
+      expect(Object.keys(workflow.jobs).sort()).toEqual(file === 'release.yml' ? ['dependencies', 'native-windows', 'pack'] : ['pack'])
     }
 
     // publication is workflow_dispatch-only (never a PR check) and keeps the
@@ -1654,6 +1654,67 @@ describe('npm release workflows', () => {
       expect(publish.environment).toBe('npm-publish')
       expect(publish.concurrency).toMatchObject({ group: 'Release-publish' })
     }
+  })
+
+  it('requires both Windows native artifacts before either DSH pack can run', () => {
+    for (const file of ['release.yml', 'release-publish.yml']) {
+      const workflow = loadWorkflow(`.github/workflows/${file}`)
+      const native = workflowJob(workflow, 'native-windows')
+      const pack = workflowJob(workflow, 'pack')
+      expect(native.uses).toBe('./.github/workflows/windows-process-native.yml')
+      expect(pack.needs).toBe('native-windows')
+      if (file === 'release-publish.yml') expect(native.if).toBe(pack.if)
+      if (!Array.isArray(pack.steps)) throw new TypeError(`${file} must define pack steps`)
+      const steps = pack.steps.filter(isRecord)
+      const buildIndex = steps.findIndex(step => step.name === 'Build')
+      const packIndex = steps.findIndex(step => step.name === 'Pack release tarballs')
+      for (const arch of ['x64', 'arm64']) {
+        const index = steps.findIndex(step => isRecord(step.with) && step.with.name === `windows-process-native-${arch}`)
+        expect(index).toBeGreaterThan(buildIndex)
+        expect(index).toBeLessThan(packIndex)
+        expect(steps[index]).toEqual({
+          uses: 'actions/download-artifact@v8.0.1',
+          with: {
+            name: `windows-process-native-${arch}`,
+            path: `packages/subprocess/win32-process/native/prebuilds/win32-${arch}`,
+          },
+        })
+      }
+    }
+  })
+
+  it('builds and loads each Windows native artifact on a matching host before uploading', () => {
+    const workflow = loadWorkflow('.github/workflows/windows-process-native.yml')
+    expect(workflow.on).toEqual({ workflow_call: null })
+    expect(workflow.permissions).toEqual({ contents: 'read' })
+    const build = workflowJob(workflow, 'build')
+    expect(build['runs-on']).toBe('${{ matrix.runner }}')
+    expect(build.strategy).toEqual({
+      'fail-fast': false,
+      matrix: { include: [
+        { runner: 'windows-2025', arch: 'x64', target: 'x86_64-pc-windows-msvc' },
+        { runner: 'windows-11-arm', arch: 'arm64', target: 'aarch64-pc-windows-msvc' },
+      ] },
+    })
+    if (!Array.isArray(build.steps)) throw new TypeError('native build must define steps')
+    const steps = build.steps.filter(isRecord)
+    const buildIndex = steps.findIndex(step => step.name === 'Build Windows Job owner')
+    const verifyIndex = steps.findIndex(step => step.name === 'Verify Windows Job owner bytes')
+    const loadIndex = steps.findIndex(step => step.name === 'Load Windows Job owner and probe Job support')
+    const uploadIndex = steps.findIndex(step => step.uses === 'actions/upload-artifact@v7.0.1')
+    expect(buildIndex).toBeGreaterThan(-1)
+    expect(verifyIndex).toBeGreaterThan(buildIndex)
+    expect(loadIndex).toBeGreaterThan(verifyIndex)
+    expect(uploadIndex).toBeGreaterThan(loadIndex)
+    expect(steps[verifyIndex]?.run).toContain('--check --arch ${{ matrix.arch }} --target ${{ matrix.target }}')
+    expect(steps[loadIndex]?.run).toContain('.probeJobSupport()')
+    expect(steps[loadIndex]?.run).toContain("process.arch !== '${{ matrix.arch }}'")
+    expect(steps[uploadIndex]?.with).toMatchObject({
+      name: 'windows-process-native-${{ matrix.arch }}',
+      path: 'packages/subprocess/win32-process/native/prebuilds/win32-${{ matrix.arch }}/*',
+      'if-no-files-found': 'error',
+    })
+    for (const step of steps) expect(step).not.toHaveProperty('continue-on-error', true)
   })
 
   it('runs dependency policy and npm layout checks in the DSH release workflow', () => {

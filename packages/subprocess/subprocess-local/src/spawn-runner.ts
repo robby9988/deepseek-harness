@@ -2,19 +2,8 @@
 
 import { SUBPROCESS_CONTROL_FD } from '@deepseek-ai/dsh-subprocess/control'
 import { closeSync } from 'node:fs'
-import {
-  closeHandleChecked,
-  isJobEmpty,
-  loadWin32ProcessBindings,
-  pollProcessExit,
-  spawnCurrentTokenJobProcess,
-  terminateJob,
-  Win32Error,
-} from '@deepseek-ai/dsh-win32-process'
-import type {
-  CurrentTokenProcessBindings,
-  NativePtr,
-} from '@deepseek-ai/dsh-win32-process'
+import { spawnNativeWindowsJob, Win32Error } from '@deepseek-ai/dsh-win32-process'
+import type { NativeWindowsJob } from '@deepseek-ai/dsh-win32-process'
 import { loadLinuxExecve } from './linux-execve.ts'
 import {
   consumeLinuxLaunchRequest,
@@ -44,27 +33,17 @@ type RunnerHost = Pick<NodeJS.Process, 'env' | 'exitCode' | 'connected' | 'cwd' 
 /** Injectable operations used by the protocol-owner tests. */
 export interface SpawnRunnerInternals {
   execve: ReturnType<typeof loadLinuxExecve>
-  loadWin32ProcessBindings(): CurrentTokenProcessBindings
-  spawnCurrentTokenJobProcess: typeof spawnCurrentTokenJobProcess
+  spawnNativeWindowsJob: typeof spawnNativeWindowsJob
   closeFileDescriptor(fileDescriptor: number): void
   resolveWindowsExecutable: typeof resolveWindowsExecutable
-  pollProcessExit: typeof pollProcessExit
-  isJobEmpty: typeof isJobEmpty
-  terminateJob: typeof terminateJob
-  closeHandleChecked: typeof closeHandleChecked
 }
 
 const defaultInternals: SpawnRunnerInternals = {
   /* v8 ignore next -- source/built/packaged subprocess smoke executes this only in a replaceable child process. */
   execve: (...args) => loadLinuxExecve()(...args),
-  loadWin32ProcessBindings,
-  spawnCurrentTokenJobProcess,
+  spawnNativeWindowsJob,
   closeFileDescriptor: closeSync,
   resolveWindowsExecutable,
-  pollProcessExit,
-  isJobEmpty,
-  terminateJob,
-  closeHandleChecked,
 }
 
 const NODE_SPAWN_DETAIL_CODES = new Set(['EACCES', 'ENOENT'])
@@ -220,9 +199,8 @@ function sendMessage(host: RunnerHost, result: WindowsRunnerResult): Promise<voi
 }
 
 class WindowsJobRunner {
-  private api: CurrentTokenProcessBindings | undefined
-  private processHandle: NativePtr | undefined
-  private jobHandle: NativePtr | undefined
+  private native: NativeWindowsJob | undefined
+  private jobReleased = false
   private pollTimer: ReturnType<typeof setInterval> | undefined
   private startSeen = false
   private terminateRequested = false
@@ -303,8 +281,7 @@ class WindowsJobRunner {
         }, 0)
         return
       }
-      this.api = this.internals.loadWin32ProcessBindings()
-      const spawned = this.internals.spawnCurrentTokenJobProcess(this.api, {
+      this.native = this.internals.spawnNativeWindowsJob({
         command: command as string,
         applicationName,
         args,
@@ -312,14 +289,12 @@ class WindowsJobRunner {
         env: request.env,
         stdio: { stdin: 4, stdout: 5, stderr: 6, ...request.control === 'pipe' ? { control: SUBPROCESS_CONTROL_FD } : {} },
       })
-      this.processHandle = spawned.process
-      this.jobHandle = spawned.job
       for (const fileDescriptor of request.control === 'pipe' ? [4, 5, 6, SUBPROCESS_CONTROL_FD] : [4, 5, 6]) {
         this.internals.closeFileDescriptor(fileDescriptor)
       }
       this.pollTimer = setInterval(() => { this.poll() }, 10)
     } catch (error) {
-      if (this.jobHandle === undefined && error instanceof Win32Error && error.api === 'CreateProcessW') {
+      if (this.native === undefined && error instanceof Win32Error && error.api === 'CreateProcessW') {
         await this.publishTerminalResult({
           type: 'error',
           error: asSpawnError(error, this.argv[0] as string),
@@ -341,30 +316,24 @@ class WindowsJobRunner {
   }
 
   private terminateOwnedJob(): void {
-    const job = this.jobHandle
-    if (job === undefined) return
-    /* v8 ignore next -- a Job handle is assigned only after the bindings are loaded;
-     * the guard above is the only reachable empty-owner state. */
-    if (this.api === undefined) return
-    this.internals.terminateJob(this.api, job, 1)
+    this.native?.terminate(1)
   }
 
   private poll(): void {
     if (this.finished) return
-    /* v8 ignore next -- poll is installed only after start() stores the bindings; retained as a defensive invariant guard. */
-    if (this.api === undefined) return
+    const native = this.native
+    if (native === undefined) return
     try {
-      if (this.processHandle !== undefined) {
-        const exitCode = this.internals.pollProcessExit(this.api, this.processHandle)
+      if (!this.resultStarted) {
+        const exitCode = native.pollProcessExit()
         if (exitCode !== undefined) {
-          this.internals.closeHandleChecked(this.api, this.processHandle, 'ordinary direct process')
-          this.processHandle = undefined
+          native.closeProcess()
           void this.publishTerminalResult({ type: 'target-exit', exitCode })
         }
       }
-      if (this.jobHandle !== undefined && this.internals.isJobEmpty(this.api, this.jobHandle)) {
-        this.internals.closeHandleChecked(this.api, this.jobHandle, 'ordinary process Job')
-        this.jobHandle = undefined
+      if (!this.jobReleased && native.isJobEmpty()) {
+        native.closeJob()
+        this.jobReleased = true
         if (this.resultDelivered) this.finish(0)
       }
     } catch (error) {
@@ -388,7 +357,7 @@ class WindowsJobRunner {
       this.finish(exitCode)
       return
     }
-    if (this.jobHandle === undefined) this.finish(0)
+    if (this.jobReleased) this.finish(0)
   }
 
   private async runnerFailure(error: unknown): Promise<void> {
@@ -415,29 +384,19 @@ class WindowsJobRunner {
   private releaseOwnedJob(): void {
     if (this.pollTimer !== undefined) clearInterval(this.pollTimer)
     this.pollTimer = undefined
-    const api = this.api
-    if (api === undefined) return
-    if (this.jobHandle !== undefined) {
-      try {
-        this.internals.terminateJob(api, this.jobHandle, 1)
-      } catch (_jobTerminateFailed) {
-        // Closing the Job handle below still kills its processes on close.
-      }
-      try {
-        this.internals.closeHandleChecked(api, this.jobHandle, 'ordinary process Job cleanup')
-      } catch (_handleCloseFailed) {
-        // Every caller finishes the runner next, and runner exit releases the handle.
-      }
-      this.jobHandle = undefined
+    const native = this.native
+    if (native === undefined) return
+    try { native.terminate(1) } catch (_jobTerminateFailed) {
+      // Closing the owned Job still terminates its members.
     }
-    if (this.processHandle !== undefined) {
-      try {
-        this.internals.closeHandleChecked(api, this.processHandle, 'ordinary direct process cleanup')
-      } catch (_handleCloseFailed) {
-        // Every caller finishes the runner next, and runner exit releases the handle.
-      }
-      this.processHandle = undefined
+    try { native.closeJob() } catch (_handleCloseFailed) {
+      // The isolated runner exits next and the OS releases its handles.
     }
+    try { native.closeProcess() } catch (_handleCloseFailed) {
+      // Runner exit releases the direct process handle.
+    }
+    this.native = undefined
+    this.jobReleased = true
   }
 
   private finish(exitCode: number, disconnect = true): void {

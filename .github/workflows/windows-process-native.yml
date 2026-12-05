@@ -1,0 +1,58 @@
+# Both npm release paths consume the same verified Windows Job owner artifacts.
+name: Windows process native artifacts
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows Job owner (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: x64
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          architecture: ${{ matrix.arch }}
+          package-manager-cache: false
+
+      - name: Install pinned Rust toolchain
+        shell: pwsh
+        run: |
+          $pin = Select-String -Path packages/subprocess/win32-process/native/rust-toolchain.toml -Pattern '^channel\s*=\s*"([^"]+)"'
+          if ($null -eq $pin) { throw 'Windows native toolchain pin is missing' }
+          $toolchain = $pin.Matches[0].Groups[1].Value
+          rustup toolchain install $toolchain --profile minimal --target ${{ matrix.target }}
+
+      - name: Build Windows Job owner
+        run: node packages/subprocess/win32-process/scripts/build-native.mjs --arch ${{ matrix.arch }} --target ${{ matrix.target }}
+
+      - name: Verify Windows Job owner bytes
+        run: node packages/subprocess/win32-process/scripts/build-native.mjs --check --arch ${{ matrix.arch }} --target ${{ matrix.target }}
+
+      - name: Load Windows Job owner and probe Job support
+        run: >-
+          node -e "if (process.platform !== 'win32' || process.arch !== '${{ matrix.arch }}') throw new Error('native probe requires the matching Windows host'); require('./packages/subprocess/win32-process/native/prebuilds/win32-${{ matrix.arch }}/dsh_windows_job.node').probeJobSupport()"
+
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: windows-process-native-${{ matrix.arch }}
+          path: packages/subprocess/win32-process/native/prebuilds/win32-${{ matrix.arch }}/*
+          if-no-files-found: error
+          retention-days: 7

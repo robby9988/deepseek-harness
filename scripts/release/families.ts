@@ -16,6 +16,8 @@ import {
   readClientBuildRecord,
 } from '../client-build-environment.ts'
 import { ON_DEMAND_BUNDLES } from '../../packages/util/official-bundles/src/bundles.ts'
+import { packedManifest, tarballFiles } from './tarball.ts'
+import { verifyWindowsProcessTarball, WINDOWS_PROCESS_NATIVE_FILES } from './windows-native.ts'
 
 /**
  * Dependency sections a consumer must publish after, because npm resolves them
@@ -63,6 +65,9 @@ export interface ReleaseMember {
   readonly version: string
   readonly manifest: Readonly<Record<string, unknown>>
 }
+
+/** npm publication ships every native target; Desktop staging builds and verifies its target in the final runtime. */
+export type PackPurpose = 'publication' | 'runtime-staging'
 
 /**
  * Read and parse a JSON file.
@@ -326,6 +331,17 @@ export abstract class ReleaseFamily {
   abstract validatePayload(member: ReleaseMember, files: readonly string[]): void
 
   /**
+   * Validate the packed files, manifest, and any family-specific binary contents.
+   * @param member - Source member selected for this release.
+   * @param tarball - Absolute path to the npm tarball being released.
+   * @param _purpose - Publication requires complete native payloads; runtime staging leaves target assembly to Desktop.
+   */
+  validateTarball(member: ReleaseMember, tarball: string, _purpose: PackPurpose): void {
+    this.validatePayload(member, tarballFiles(tarball))
+    this.validatePackedManifest(member, packedManifest(tarball))
+  }
+
+  /**
    * Check the identity in the packed manifest before publishing its bytes.
    * @param member - Source member selected for this release.
    * @param manifest - Manifest read from its packed tarball.
@@ -404,6 +420,16 @@ class DshFamily extends ReleaseFamily {
     if (!files.some(file => file.startsWith('package/src/') && file.endsWith('.ts'))) {
       throw new Error(`${member.name} packed no source`)
     }
+  }
+
+  override validateTarball(member: ReleaseMember, tarball: string, purpose: PackPurpose): void {
+    super.validateTarball(member, tarball, purpose)
+    if (purpose !== 'publication' || member.name !== '@deepseek-ai/dsh-win32-process') return
+    const files = tarballFiles(tarball)
+    for (const file of WINDOWS_PROCESS_NATIVE_FILES) {
+      if (!files.includes(file)) throw new Error(`${member.name} packed no required Windows native artifact: ${file}`)
+    }
+    verifyWindowsProcessTarball(tarball)
   }
 
   /** Publish every advertised on-demand package before the installation that offers it. */
