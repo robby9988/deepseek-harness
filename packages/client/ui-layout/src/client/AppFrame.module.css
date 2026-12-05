@@ -62,7 +62,7 @@
   min-width: 0;
   overflow: hidden;
   background: var(--dsw-specific-sidebar-fill);
-  border-right: 0.5px solid var(--dsw-alias-border-l3);
+  border-right: 1px solid var(--dsw-alias-border-l1);
 }
 
 .centerCol {
@@ -255,6 +255,34 @@
   cursor: col-resize;
   z-index: 11;
   touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.handle::after {
+  content: '';
+  width: 3px;
+  height: 28px;
+  border-radius: 2px;
+  background: var(--dsw-alias-state-business-primary);
+  opacity: 0;
+  transform: scaleY(0.6);
+  transition:
+    opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+@media (hover: hover) {
+  .handle:hover::after {
+    opacity: 0.72;
+    transform: scaleY(1);
+  }
+}
+
+.handle[data-dragging]::after {
+  opacity: 0.9;
+  transform: scaleY(1);
 }
 
 /* Rides the same curve as the tracks so the pill stays on the moving border

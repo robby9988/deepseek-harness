@@ -82,6 +82,8 @@ The boot page is plain DOM with local CSS whose fallback fonts and colors match 
 
 The boot kernel delegates manifest entry creation to Client Modules so live graph synchronization owns the same entry identities after startup. The initial activation audit rejects only required entries; later page-local failures appear in the synchronization notice at the top of the Plugins page.
 
+The boot DOM retains `data-dsh-boot` until application content replaces it; a startup failure is an alert inside that DOM. The Web entry curtain observes these states, keeping its slow-start scene visible during plugin loading and revealing a failure report immediately. The curtain is decorative and hidden from assistive technology; the boot page retains its accessible content. Its only text is elapsed time, formatted with the browser's default number locale and the SI symbol `s`.
+
 ### Source map
 
 | File | Role |

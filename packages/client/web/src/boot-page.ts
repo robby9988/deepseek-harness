@@ -89,6 +89,7 @@ export class BootPage {
       return
     }
     const report = div(css.failed)
+    report.setAttribute('role', 'alert')
     report.append(div(css.failedTitle, 'Failed to load plugins'))
     for (const id of failed) report.append(div(css.failedItem, id))
     if (this.failure !== undefined) report.append(div(css.failedItem, this.failure))
