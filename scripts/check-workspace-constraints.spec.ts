@@ -681,6 +681,23 @@ it('requires both physical Client entries only for opted-in packages', () => {
   }
 })
 
+it.each([
+  { dir: 'packages/extensions/cordis-host-runner', chunk: 'lib/api-catalog-*.js' },
+  { dir: 'packages/extensions/cordis-client-runner', chunk: 'lib/client.*.js' },
+])('requires lazy inspect chunks in $dir and rejects unrelated runtime payloads', ({ dir, chunk }) => {
+  const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
+  expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
+  const files = manifest.files!
+  for (const invalidFiles of [
+    files.filter(file => file !== chunk),
+    files.map(file => file === chunk ? 'lib/*.js' : file),
+    [...files, 'lib/unrelated.js'],
+  ]) {
+    expect(checkWorkspaceManifest({ dir, manifest: { ...manifest, files: invalidFiles } }))
+      .toEqual([expect.stringContaining('package.json files must be')])
+  }
+})
+
 it('requires the standalone shortcut protocol and rejects unrelated runtime files', () => {
   const dir = 'packages/client/shortcuts'
   const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']

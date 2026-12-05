@@ -194,6 +194,9 @@ export function readWorkspaceManifests(repositoryRoot: string): WorkspaceManifes
 const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // Tools entry points share error classes and invocation stages through runtime chunks.
   '@deepseek-ai/dsh-tools': ['lib/pipeline.js', 'lib/shared-*.js'],
+  // Inspect catalogs load lazily from Host runtime and Client module-loader chunks.
+  '@deepseek-ai/dsh-cordis-host-runner': ['lib/api-catalog-*.js'],
+  '@deepseek-ai/dsh-cordis-client-runner': ['lib/client.*.js'],
   // The embedded OAR implementation retains its upstream license.
   '@deepseek-ai/dsh-experimental-subagent-oar': ['LICENSE-OAR'],
   '@deepseek-ai/dsh-webhook-github': ['examples/github-review/cordis.yml', 'examples/github-review/github-ready-review-rule.mjs'],

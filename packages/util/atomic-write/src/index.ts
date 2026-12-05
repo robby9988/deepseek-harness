@@ -157,7 +157,11 @@ async function takeOverExitedLock(lockPath: string): Promise<boolean> {
   } catch (error) {
     // Another contender owns the claim for this record, or Windows still deletes the claim it released.
     const code = (error as NodeJS.ErrnoException).code
-    if (code === 'EEXIST' || code === 'EPERM') return false
+    if (code === 'EEXIST' || code === 'EPERM') {
+      // A dead claimant needs the same serialized, revalidated takeover as a dead writer.
+      await takeOverExitedLock(claim)
+      return false
+    }
     throw error
   }
   try {

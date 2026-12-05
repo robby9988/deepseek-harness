@@ -117,6 +117,8 @@ interface CompiledResolution {
   readonly localPackageNames: ReadonlySet<string>
   readonly esmRoutes: ResolutionRoutes
   readonly cjsRoutes: ResolutionRoutes
+  readonly canonicalPaths: Map<string, string>
+  readonly selfReferenceByDir: Map<string, string | false | null>
 }
 
 /** A successor resolution the running process cannot adopt, such as a retained mapping in another directory; it waits for a restart. */
@@ -183,36 +185,44 @@ function realSpellings(path: string): string[] {
   }
 }
 
-function canonicalPath(path: string): string {
+function canonicalPath(path: string, cache?: Map<string, string>): string {
+  const cached = cache?.get(path)
+  if (cached !== undefined) return cached
+  let resolved: string
   try {
-    return realpathSync(path)
+    resolved = realpathSync(path)
   } catch {
     // A runtime resolution may name a profile scope before that directory is materialized.
-    return resolve(path)
+    resolved = resolve(path)
   }
+  cache?.set(path, resolved)
+  return resolved
 }
 
-function prefixes(path: string): readonly string[] {
+function prefixes(path: string, cache?: Map<string, string>): readonly string[] {
   const configured = resolve(path) + sep
-  const canonical = canonicalPath(path) + sep
+  const canonical = canonicalPath(path, cache) + sep
   return canonical === configured ? [configured] : [configured, canonical]
 }
 
 function compileResolution(resolution: RuntimeResolution): CompiledResolution {
+  const canonicalPaths = new Map<string, string>()
   return {
-    entries: new Map(resolution.entries.map(entry => [entry.name, { ...entry, realDir: canonicalPath(entry.packageDir) }])),
+    entries: new Map(resolution.entries.map(entry => [entry.name, { ...entry, realDir: canonicalPath(entry.packageDir, canonicalPaths) }])),
     bundlePlugins: new Map((resolution.bundlePlugins ?? []).map(plugin => [plugin.name, plugin.bundleDir])),
     profilesDir: resolution.profilesDir,
     profileDir: resolution.profileDir,
-    profilePaths: prefixes(resolution.profilesDir),
-    profile: resolution.profileDir === undefined ? [] : prefixes(resolution.profileDir),
+    profilePaths: prefixes(resolution.profilesDir, canonicalPaths),
+    profile: resolution.profileDir === undefined ? [] : prefixes(resolution.profileDir, canonicalPaths),
     installationPaths: [...new Set(resolution.entries
       .filter(entry => entry.scope === 'installation')
-      .flatMap(entry => prefixes(entry.packageDir)))],
-    linkedPaths: resolution.linkedRoots.flatMap(root => prefixes(root.realPath)),
+      .flatMap(entry => prefixes(entry.packageDir, canonicalPaths)))],
+    linkedPaths: resolution.linkedRoots.flatMap(root => prefixes(root.realPath, canonicalPaths)),
     localPackageNames: new Set(resolution.localPackageNames),
     esmRoutes: new Map(),
     cjsRoutes: new Map(),
+    canonicalPaths,
+    selfReferenceByDir: new Map(),
   }
 }
 
@@ -577,7 +587,17 @@ class ResolutionRouter {
     if (name === undefined) return undefined
 
     if (parentRoutes.selfReferenceName === undefined || !memo) {
-      parentRoutes.selfReferenceName = selfReferenceName(parent)
+      if (memo) {
+        const parentDir = dirname(parent)
+        let selfRef = resolution.selfReferenceByDir.get(parentDir)
+        if (selfRef === undefined) {
+          selfRef = selfReferenceName(parent)
+          resolution.selfReferenceByDir.set(parentDir, selfRef)
+        }
+        parentRoutes.selfReferenceName = selfRef
+      } else {
+        parentRoutes.selfReferenceName = selfReferenceName(parent)
+      }
     }
     if (parentRoutes.selfReferenceName === name || parentRoutes.selfReferenceName === null) {
       const state = { route: { kind: 'native' as const } }
@@ -702,7 +722,7 @@ class ResolutionRouter {
     if (bundleDir === undefined) return undefined
     // The row resolves again as an import of the bundle it is bound to. The importer is the bundle's real manifest:
     // the source launcher maps a workspace package to its sources only for an importer outside node_modules.
-    const bundle = join(canonicalPath(bundleDir), 'package.json')
+    const bundle = join(canonicalPath(bundleDir, resolution.canonicalPaths), 'package.json')
     const imported = this.routeUrl(request, pathToFileURL(bundle).href)
     // Where the bundle's own import continues natively, Node continues from the bundle, not from the profile directory.
     const state: ResolutionRouteState = imported === undefined || imported.route.kind === 'native'

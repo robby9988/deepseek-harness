@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
 import { projectToolSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { EVENT_API, queryEventApi, queryServiceApi } from './api-catalog.ts'
+import type { EventApiEntry } from './api-catalog.ts'
 import { queryLiveConfig } from './inspect-config.ts'
 import { InspectError, type HostCordisInspectProviderRegistration } from './inspect-registry.ts'
 
@@ -34,7 +34,17 @@ const CONFIG_OUTPUT = {
 const RUNTIME_OUTPUT = {
   description: 'Object whose version field is the exact running DSH version.',
 } as const
-const HOST_EVENTS = EVENT_API.filter(event => !event.name.startsWith('cordis/'))
+type ApiCatalogModule = typeof import('./api-catalog.ts')
+
+let apiCatalogPromise: Promise<{ readonly module: ApiCatalogModule; readonly hostEvents: readonly EventApiEntry[] }> | undefined
+
+function loadApiCatalog(): Promise<{ readonly module: ApiCatalogModule; readonly hostEvents: readonly EventApiEntry[] }> {
+  apiCatalogPromise ??= import('./api-catalog.ts').then(module => ({
+    module,
+    hostEvents: module.EVENT_API.filter(event => !event.name.startsWith('cordis/')),
+  }))
+  return apiCatalogPromise
+}
 
 /**
  * Construct Host providers over generated Catalogs, evaluator declarations, and live Tool scope.
@@ -47,7 +57,7 @@ export function hostInspectProviders(ctx: Context): HostCordisInspectProviderReg
       'Service',
       'Progressive Host Service discovery: compact capability/signature directory, then one exact coding contract.',
       'listService',
-      input => queryServiceApi(readExact(input, 'service')) as unknown as JsonValue,
+      async input => (await loadApiCatalog()).module.queryServiceApi(readExact(input, 'service')) as JsonValue,
       SERVICE_INPUT,
       SERVICE_OUTPUT,
     ),
@@ -55,7 +65,10 @@ export function hostInspectProviders(ctx: Context): HostCordisInspectProviderReg
       'Event',
       'Progressive Host Event discovery: compact listener directory, then one exact event contract.',
       'listEvents',
-      input => queryEventApi(readExact(input, 'event'), HOST_EVENTS) as unknown as JsonValue,
+      async (input) => {
+        const { module, hostEvents } = await loadApiCatalog()
+        return module.queryEventApi(readExact(input, 'event'), hostEvents) as JsonValue
+      },
       EVENT_INPUT,
       EVENT_OUTPUT,
     ),

@@ -43,4 +43,11 @@ describe('SSE parser', () => {
     expect(await parse(['data: complete\n\ndata: incomplete\n'])).toEqual([{ data: 'complete' }])
     expect(await parse(['data: incomplete'])).toEqual([])
   })
+
+  it('rejects lines and events exceeding configured safety bounds', async () => {
+    await expect(parse(['data: ' + 'x'.repeat(80) + '\n\n'], { maxLineChars: 32 }))
+      .rejects.toThrow(RangeError)
+    await expect(parse(['data: 1234567890\ndata: 1234567890\n\n'], { maxEventChars: 15 }))
+      .rejects.toThrow(RangeError)
+  })
 })
