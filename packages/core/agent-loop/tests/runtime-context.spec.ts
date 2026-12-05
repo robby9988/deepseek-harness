@@ -168,4 +168,27 @@ describe('RuntimeContextProjection', () => {
     session.append('user/message', message, { surfaceOp: 'append' })
     expect(projection.project(contributions)).toBeUndefined()
   })
+
+  it('emits only changed and removed sections when updating a retained multi-section snapshot', async () => {
+    const { ctx, session } = await harness()
+    const projection = new RuntimeContextProjection(ctx, session)
+    const initial = [
+      { name: 'working-directory:current', text: 'Current working directory: "/repo".' },
+      { name: 'sandbox:policy', text: 'Current DSH file policy: read-only.' },
+      { name: 'approval:policy', text: 'Approval prompts are enabled.' },
+    ]
+    const first = projection.project(initial)!
+    session.append('user/message', first, { surfaceOp: 'append' })
+
+    const updated = [
+      { name: 'working-directory:current', text: 'Current working directory: "/repo/sub".' },
+      { name: 'sandbox:policy', text: 'Current DSH file policy: read-only.' },
+    ]
+    const delta = projection.project(updated)!
+    const text = delta.content[0]?.type === 'text' ? delta.content[0].text : ''
+    expect(text).toContain('Current working directory: "/repo/sub".')
+    expect(text).toContain('Removed runtime context: approval:policy.')
+    expect(text).not.toContain('Current DSH file policy: read-only.')
+    expect(delta.source).toEqual({ kind: SOURCE, form: 'snapshot', sections: updated })
+  })
 })
