@@ -7080,8 +7080,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CliAccountPreparation<Account, Phase extends string> {\n    readonly phase: Phase;\n    readonly unprepared: Account;\n    ready(): boolean;\n    run(signal: AbortSignal): Promise<void>;\n}',
   },
   {
+    name: 'CliAccountPresenter',
+    declaration: 'export interface CliAccountPresenter<Kind extends string, Key extends string> {\n    start(operation: Kind): CliStartCommand<Kind>;\n    cancelButton(): ConnectorAccountButton;\n    confirmButton(options: {\n        readonly label: Key;\n        readonly command: ConnectorAccountCommand;\n        readonly title: Key;\n        readonly body: Key;\n        readonly variant?: ConnectorAccountButton[\'variant\'] | undefined;\n    }): ConnectorAccountButton;\n    checking(operation?: {\n        readonly phase: string;\n        readonly cancellable: boolean;\n    }): ConnectorAccountDisplay;\n    connecting(options: {\n        readonly status: LocalizedText;\n        readonly cancellable: boolean;\n        readonly openLink?: boolean | undefined;\n        readonly detail?: LocalizedText | undefined;\n    }): ConnectorAccountDisplay;\n    authOperation(operation: {\n        readonly kind: Kind;\n        readonly phase: string;\n        readonly cancellable: boolean;\n        readonly authorizationUrl?: string | undefined;\n    }): ConnectorAccountDisplay;\n    pendingOrUnavailable(state: \'unchecked\' | \'not-installed\' | \'unverified\', options?: {\n        readonly notes?: readonly ConnectorAccountNote[] | undefined;\n        readonly failure?: ConnectorAccountFailure | undefined;\n    }): ConnectorAccountDisplay;\n    unavailable(options: {\n        readonly missing: boolean;\n        readonly notes?: readonly ConnectorAccountNote[] | undefined;\n        readonly failure?: ConnectorAccountFailure | undefined;\n    }): C /* …truncated — full shape in source */',
+  },
+  {
     name: 'CliAccountRegistration',
-    declaration: 'export interface CliAccountRegistration<Account, Kind extends string, Phase extends string, Command extends string, Key extends string> {\n    readonly name: string;\n    readonly packageName: string;\n    readonly cli: CliPathContext;\n    readonly prepare?: CliAccountPreparation<Account, Phase>;\n    readonly account: Account;\n    readonly check: Kind;\n    readonly cancellable: readonly Phase[];\n    readonly authorizationHosts: readonly string[];\n    perform(kind: Kind, control: CliOperationControl<Account, Phase, Command>, signal: AbortSignal): Promise<void>;\n    readonly dictionaries: CliAccountDictionaries<Key>;\n    operations(text: CliAccountText<Key>): readonly ConnectorAccountOperation<Kind>[];\n    copy(text: CliAccountText<Key>): ConnectorAccountCopy;\n    present(view: CliAccountView<Account, Kind, Phase, Command>, text: CliAccountText<Key>): ConnectorAccountDisplay;\n}',
+    declaration: 'export interface CliAccountRegistration<Account, Kind extends string, Phase extends string, Command extends string, Key extends string> {\n    readonly name: string;\n    readonly packageName: string;\n    readonly cli: CliPathContext;\n    readonly prepare?: CliAccountPreparation<Account, Phase>;\n    readonly account: Account;\n    readonly check: Kind;\n    readonly cancellable: readonly Phase[];\n    readonly authorizationHosts: readonly string[];\n    perform(kind: Kind, control: CliOperationControl<Account, Phase, Command>, signal: AbortSignal): Promise<void>;\n    readonly dictionaries: CliAccountDictionaries<Key>;\n    operations(text: CliAccountText<Key>): readonly ConnectorAccountOperation<Kind>[];\n    copy?(text: CliAccountText<Key>): ConnectorAccountCopy;\n    present(view: CliAccountView<Account, Kind, Phase, Command>, text: CliAccountText<Key>, ui: CliAccountPresenter<Kind, Key>): ConnectorAccountDisplay;\n}',
   },
   {
     name: 'CliAccountText',
@@ -7118,6 +7122,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CliRunOptions',
     declaration: 'export interface CliRunOptions {\n    readonly awaitsUser?: boolean;\n    readonly onLine?: (stream: \'stdout\' | \'stderr\', line: string) => void;\n}',
+  },
+  {
+    name: 'CliStartCommand',
+    declaration: 'export interface CliStartCommand<Kind extends string = string> {\n    readonly kind: \'start\';\n    readonly operation: Kind;\n}',
   },
   {
     name: 'CollectedOutput',
