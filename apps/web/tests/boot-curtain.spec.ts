@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { BootPage } from '../../../packages/client/web/src/boot-page.ts'
+import { BootPage } from '@deepseek-ai/dsh-client-web/src/boot-page.ts'
 
 const html = readFileSync(join(import.meta.dirname, '..', 'index.html'), 'utf8')
 const source = /<script>([\s\S]*?)<\/script>/u.exec(html)![1]!
