@@ -92,6 +92,40 @@ describe('development check command', () => {
     expect(report.execution.gates[0]?.output.map(chunk => chunk.text).join('')).toContain('fixture stderr')
   })
 
+  it('does not start selected unit tests when Windows addon preparation fails', () => {
+    const root = workspace()
+    writeFileSync(join(root, 'package.json'), JSON.stringify({
+      name: 'fixture-root', private: true, type: 'module',
+      scripts: {
+        typecheck: 'node check.cjs',
+        'build:native-system': 'node check.cjs',
+        'build:native-windows': 'node failed-native.cjs',
+      },
+    }))
+    writeFileSync(join(root, 'pnpm-workspace.yaml'), 'verifyDepsBeforeRun: false\npackages:\n  - packages/*\n  - packages/*/*\n')
+    writeFileSync(join(root, 'failed-native.cjs'), "console.error('Windows addon fixture failed'); process.exitCode = 9\n")
+    const member = join(root, 'packages/subprocess/subprocess-local')
+    mkdirSync(join(member, 'src'), { recursive: true })
+    mkdirSync(join(member, 'tests'))
+    writeFileSync(join(member, 'package.json'), JSON.stringify({ name: 'fixture-subprocess', private: true }))
+    writeFileSync(join(member, 'src/index.ts'), 'export const value = 1\n')
+    writeFileSync(join(member, 'tests/native-windows.spec.ts'), "throw new Error('unit tests must not start')\n")
+    git(root, ['add', '.'])
+    git(root, ['commit', '-qm', 'native preparation fixture'])
+    writeFileSync(join(member, 'src/index.ts'), 'export const value = 2\n')
+
+    const result = run(root, ['--base', 'HEAD', '--json'])
+
+    expect(result.error).toBeUndefined()
+    expect(result.signal).toBeNull()
+    expect(result.status).toBe(1)
+    const report = JSON.parse(result.stdout) as DevCheckReport
+    expect(report.automaticStatus).toBe('failed')
+    expect(report.execution.gates.find(gate => gate.id === 'native')).toMatchObject({ status: 'passed' })
+    expect(report.execution.gates.find(gate => gate.id === 'native-windows')).toMatchObject({ status: 'failed', exitCode: 9 })
+    expect(report.execution.gates.find(gate => gate.id === 'unit')).toMatchObject({ status: 'skipped' })
+  })
+
   it('rejects a head from another commit before running checks in the current checkout', () => {
     const root = workspace()
     const base = git(root, ['rev-parse', 'HEAD'])

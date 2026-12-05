@@ -50,7 +50,7 @@ function fixture(): string {
   git(root, ['config', 'core.hooksPath', hooks])
   json(root, 'package.json', {
     name: '@fixture/root', private: true,
-    scripts: Object.fromEntries(['doc-sync', 'typecheck', 'constraints', 'verify-package-dependencies', 'verify-cordis-config', 'build:native-system']
+    scripts: Object.fromEntries(['doc-sync', 'typecheck', 'constraints', 'verify-package-dependencies', 'verify-cordis-config', 'build:native-system', 'build:native-windows']
       .map(name => [name, 'node SHOULD_NOT_EXECUTE.js'])),
     devDependencies: { '@fixture/feature': 'workspace:*' },
     // Deliberately different: pnpm-workspace.yaml owns membership, including benchmarks.
@@ -118,8 +118,12 @@ describe('read-only development plan', () => {
     expect(packages.has('@fixture/independent')).toBe(false)
     expect(packages.get('@fixture/app')?.faces).toEqual(['host', 'client'])
     expect(plan.checks.find(check => check.id === 'unit')).toMatchObject({
-      command: { kind: 'vitest', args: ['run', './vendor/base/tests/basic.spec.ts'] }, needs: ['native'],
+      command: { kind: 'vitest', args: ['run', './vendor/base/tests/basic.spec.ts'] }, needs: ['native', 'native-windows'],
     })
+    expect(plan.checks.filter(check => check.id === 'native' || check.id === 'native-windows')).toMatchObject([
+      { id: 'native', command: { kind: 'pnpm-script', script: 'build:native-system' } },
+      { id: 'native-windows', command: { kind: 'pnpm-script', script: 'build:native-windows' } },
+    ])
     expect(plan.manual.some(item => item.code === 'consumer-test-selection')).toBe(true)
     expect(plan.manual.some(item => item.code === 'built-artifacts')).toBe(true)
     for (let index = 1; index < plan.checks.length; index += 1) {
@@ -250,17 +254,17 @@ describe('read-only development plan', () => {
     expect(plan.analysis.escalations.some(item => item.code === 'worktree-inventory')).toBe(true)
   })
 
-  it('keeps native addon preparation and unknown test tiers explicit', () => {
+  it.each(['build:native-system', 'build:native-windows'])('keeps missing %s preparation and unknown test tiers explicit', (preparation) => {
     const root = fixture()
     write(root, 'packages/core/feature/src/index.ts', 'export const changed = true\n')
     let plan = createDevPlan(['--base', 'HEAD'], root)
     expect(plan.manual).toContainEqual(expect.objectContaining({ code: 'other-test-config', paths: ['packages/core/feature/tests/behavior.e2e.ts'] }))
     const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
-    delete manifest.scripts['build:native-system']
+    Reflect.deleteProperty(manifest.scripts, preparation)
     json(root, 'package.json', manifest)
     plan = createDevPlan(['--base', 'HEAD'], root)
     expect(plan.checks.some(check => check.id === 'unit')).toBe(false)
-    expect(plan.manual).toContainEqual(expect.objectContaining({ code: 'missing-check-script' }))
+    expect(plan.manual).toContainEqual(expect.objectContaining({ code: 'missing-check-script', paths: ['package.json#scripts.' + preparation] }))
   })
 
   it('keeps option-like and spaced test paths in literal argv entries', () => {

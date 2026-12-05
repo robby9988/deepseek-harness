@@ -186,6 +186,8 @@ pnpm --silent dev:check --base origin/master --json
 
 省略 `--json` 时输出文本。使用 `--json` 时，`--silent` 抑制 pnpm 的脚本提示，使 stdout 只包含带版本的 JSON 报告；检查进度与子进程输出写入 stderr。`dev:check` 分别报告 `automaticStatus` 与 `reviewRequired`。退出状态为零只说明选中的自动检查通过；手工测试选择、构建产物证据、平台检查及其他未解决事项仍列在计划中。
 
+选中的单元检查会在 Vitest 前准备宿主 addon 与 Windows 进程 addon。在其他宿主上，Windows 准备步骤会报告未请求构建产物。准备失败会阻止选中的测试执行；准备脚本缺失会保留为未解决的审查事项，并阻止选择这些测试。
+
 影响分析沿当前 pnpm 工作区声明中的具名 dependency、peer、optional 与 development 关系传播。它不重建所选提交的包依赖图，也不完整推导动态插件组合或生成关系。包声明变化、路径删除、环境声明、生成器、配置及未知路径会使计划保守扩大；包声明被删除或重命名时，还会将包清单标记为不完整。Git 忽略的文件不在范围内。将检查结果作为证据前，请审阅列出的理由与限制。包内测试引用只是候选入口，不证明所有测试层级或平台均已执行。
 
 ### Profile 运行

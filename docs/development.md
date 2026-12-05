@@ -181,6 +181,8 @@ pnpm --silent dev:check --base origin/master --json
 
 Omit `--json` for text output. With `--json`, `--silent` suppresses pnpm's script prelude so stdout contains only the versioned JSON report; check progress and child output go to stderr. `dev:check` reports `automaticStatus` separately from `reviewRequired`. A zero exit status covers selected automatic checks only; manual test selection, built-artifact evidence, platform checks, and other unresolved items remain visible in the plan.
 
+Selected unit checks prepare the host addon and Windows process addon before Vitest. On other hosts, Windows preparation reports that no artifact was requested. A failed preparation blocks the selected tests; a missing preparation script remains an unresolved review item and prevents their selection.
+
 Impact analysis follows named dependency, peer, optional, and development edges from the current pnpm workspace declarations. It does not reconstruct the requested commit's package graph, dynamic plugin composition, or all generated relationships. Manifest changes, deleted paths, ambient declarations, generators, configuration, and unknown paths widen the plan conservatively; deleted or renamed manifests also mark the inventory incomplete. Git-ignored files are outside its scope. Review the listed reasons and limitations before using the checks as evidence. Package test references are candidates, not proof that every test tier or platform ran.
 
 ### Profile runs

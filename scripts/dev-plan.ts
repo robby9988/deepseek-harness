@@ -178,13 +178,17 @@ function selectChecks(
     if (rootUnitFile(candidate) && existsSync(join(root, candidate))) unitFiles.add(candidate)
     else addItem(manual, 'script-test-selection', 'No companion unit spec was found; review which script or process tests cover this change.', [path])
   }
-  if (unitFiles.size > 0 && script('native', 'build:native-system', 'The root unit-test entry builds the host native addon before Vitest.')) {
-    // argv are literal file filters; a user-authored path never becomes a Vitest option.
-    checks.push({
-      id: 'unit', label: 'Unit tests for directly changed owners',
-      command: { kind: 'vitest', args: ['run', ...[...unitFiles].sort().map(path => './' + path)] },
-      needs: ['native'], reasons: ['Existing root Vitest test-file conventions select directly changed owners; consumers and other test tiers remain review items.'],
-    })
+  if (unitFiles.size > 0) {
+    const native = script('native', 'build:native-system', 'The root unit-test entry builds the host native addon before Vitest.')
+    const nativeWindows = script('native-windows', 'build:native-windows', 'The root unit-test entry prepares the Windows process addon before Vitest; other hosts request no Windows artifact.')
+    if (native && nativeWindows) {
+      // argv are literal file filters; a user-authored path never becomes a Vitest option.
+      checks.push({
+        id: 'unit', label: 'Unit tests for directly changed owners',
+        command: { kind: 'vitest', args: ['run', ...[...unitFiles].sort().map(path => './' + path)] },
+        needs: ['native', 'native-windows'], reasons: ['Existing root Vitest test-file conventions select directly changed owners; consumers and other test tiers remain review items.'],
+      })
+    }
   }
   const consumers = packages.filter(pkg => !pkg.reasons.some(reason => reason.kind === 'changed'))
   if (consumers.length > 0) {
