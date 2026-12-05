@@ -28,7 +28,7 @@ kind: "package-library"
 
 ### Profile 模板
 
-`PROFILE_TEMPLATES` 把每个随附 profile 名称（`web`、`headless`、`acp`、`sdk`、`sdk-minimal`）映射到其有序的组合包层列表。App-boot 用模板初始化缺失的随附 profile，`dsh --profile <name> --from-default-profile <template>` 把某个模板复制为自定义 profile。`DEFAULT_PROFILE_BUNDLES` 是 `dsh plugin` 对没有模板的 profile 名称使用的列表。`INSTALLATION_OWNED_PROFILE_TUPLES` 列出早期版本写入随附 profile 的组合包列表；app-boot 把与之完全一致的列表替换为当前模板。
+`PROFILE_TEMPLATES` 把每个随附 profile 名称（`web`、`headless`、`sdk`、`sdk-minimal`）映射到其有序的组合包层列表。App-boot 用模板初始化缺失的随附 profile，`dsh --profile <name> --from-default-profile <template>` 把某个模板复制为自定义 profile。`DEFAULT_PROFILE_BUNDLES` 是 `dsh plugin` 对没有模板的 profile 名称使用的列表。`INSTALLATION_OWNED_PROFILE_TUPLES` 列出早期版本写入随附 profile 的组合包列表；app-boot 把与之完全一致的列表替换为当前模板。
 
 ### 可选与已退役组合包
 
@@ -45,7 +45,7 @@ kind: "package-library"
 
 ### 连接器组合包
 
-`CONNECTOR_BUNDLES` 列出官方连接器包；安装不随附它们，每个连接器都按 DSH 版本单独安装。`OFFICIAL_CONNECTOR_CATALOG` 按列表的顺序内嵌这些包自己持有的本地化元信息和图标，由与按需目录相同的生成脚本和时效检查维护。插件管理器不读取这两者，所以未安装的连接器不会出现在插件页自己的列表里；[插件推荐](../../extensions/plugin-recommendations/README.zh.md)读取这个目录，在会话卡片里列出、介绍并安装连接器。
+`CONNECTOR_BUNDLES` 列出官方连接器包；安装不随附它们，每个连接器都按 DSH 版本单独安装。`OFFICIAL_CONNECTOR_CATALOG` 按列表的顺序内嵌这些包自己持有的本地化元信息和图标，由与按需目录相同的生成脚本和时效检查维护。插件管理器不读取这两者，所以未安装的连接器不会出现在插件页自己的列表里。
 
 -----
 

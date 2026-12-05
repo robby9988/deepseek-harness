@@ -138,11 +138,11 @@ ManifestDPIAware true
   StrCpy $R1 "$R0"
 !macroend
 
-; The report outlives $PLUGINSDIR so a user can send it; silent installs keep only the file. The updater cache
+; The report outlives $PLUGINSDIR so a user can send it; silent installs keep only the file. The installer diagnostic
 ; directory is never an installation target and leaves with the application on uninstall.
 ; The directory smoke fixture predefines DSH_INSTALLER_LOG_DIR to keep reports inside its scratch tree.
 !ifndef DSH_INSTALLER_LOG_DIR
-  !define DSH_INSTALLER_LOG_DIR "$LOCALAPPDATA\${DSH_UPDATER_CACHE_NAME}\installer-logs"
+  !define DSH_INSTALLER_LOG_DIR "$LOCALAPPDATA\${DSH_INSTALLER_CACHE_NAME}\installer-logs"
 !endif
 
 !macro customInstallerExtractFailed Archive

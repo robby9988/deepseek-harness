@@ -4,6 +4,8 @@ Status: proposed
 
 [English](2026-09-08-desktop-update-extensions.md) | 中文
 
+范围更新：[Standalone 功能移除](../../implemented/simplification/2026-12-05-standalone-feature-removal.zh.md)已移除本提案所扩展的 Desktop 更新与发布组件。下文保留历史设计，实现前需要新的产品决策。原渠道策略与更新器依赖的链接指向移除前的版本。
+
 ## 问题
 
 高频发布后续可能需要 Desktop 独立修订、稳定版订阅、下次启动安装或替换较旧待安装更新。这些选择引入额外发布与安装器状态，初期固定 Nightly、明确确认安装的流程并不需要它们。
@@ -29,7 +31,7 @@ Status: proposed
 
 ### 稳定版订阅与通道切换
 
-本提案的这一部分已由[桌面渠道设置](../../../../apps/desktop/README.zh.md#local-desktop-settings)和[打包渠道策略](../../../../apps/desktop/packaging/README.zh.md)取代。已实现的选择器持久化用户的显式选择；发布者独立于渠道名称选择版本，切换渠道不允许降级。
+本提案的这一部分已由[桌面渠道设置](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/apps/desktop/README.md#local-desktop-settings)和[打包渠道策略](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/apps/desktop/packaging/README.md)取代。已实现的选择器持久化用户的显式选择；发布者独立于渠道名称选择版本，切换渠道不允许降级。
 
 ### 自动安装设置
 
@@ -50,7 +52,7 @@ Status: proposed
 
 ### updater 依赖验证
 
-一期依赖声明仍由 [Desktop 包元数据](../../../../apps/desktop/package.json)负责。electron-builder 27 / electron-updater 7 配套迁移是评估候选，不是本文授权的依赖升级。以下 API 与平台项目需针对选定版本和真实安装包核验；本提案不宣称已在本机执行验证。
+一期依赖声明仍由 [Desktop 包元数据](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/apps/desktop/package.json)负责。electron-builder 27 / electron-updater 7 配套迁移是评估候选，不是本文授权的依赖升级。以下 API 与平台项目需针对选定版本和真实安装包核验；本提案不宣称已在本机执行验证。
 
 | 候选项目 | 必需验证 |
 |---|---|

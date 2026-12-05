@@ -26,7 +26,7 @@ it('pins the npm source and uses workspace Vite without a webpack dependency', (
   expect(Object.keys(dependencies ?? {}).some(name => name.includes('webpack'))).toBe(false)
 })
 
-it.each(['../../../../apps/cli/package.json', '../../inspector-profile/package.json', '../package.json'])(
+it.each(['../../../../apps/cli/package.json', '../package.json'])(
   'keeps download lifecycle hooks out of the published package %s', (path) => {
     const { scripts = {} } = manifest(path)
     for (const hook of ['preinstall', 'install', 'postinstall', 'prepare']) expect(scripts[hook]).toBeUndefined()

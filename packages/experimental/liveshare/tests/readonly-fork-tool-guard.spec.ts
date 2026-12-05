@@ -274,7 +274,7 @@ describe('fork tool guard', () => {
     expect(guard(execution('read', { path: '/etc/passwd' }))).toEqual(outsideDenial(/may only read inside the workspace/u))
     expect(refused).toContain('/etc/passwd')
     // Acting capabilities are refused before any path is even considered.
-    for (const tool of ['bash', 'pwsh', 'cua', 'plugin_manager', 'schedule_create', 'write', 'edit', 'subagent']) {
+    for (const tool of ['bash', 'pwsh', 'plugin_manager', 'schedule_create', 'write', 'edit', 'subagent']) {
       expect(guard(execution(tool, { path: '/granted/a.ts' }))).toEqual(denial(/may not use/u, 'FORK_TOOL_NOT_PERMITTED'))
     }
     // The write ceiling admits the two mutation tools; every other acting capability stays refused.

@@ -114,8 +114,6 @@ export interface ProviderEditorProps {
   submitBusyLabelKey?: keyof typeof en
   /** Close the editor; `changed` reports whether an Apply committed. */
   onClose: (changed: boolean) => void
-  /** Called on a credential form submission before the save starts. */
-  onSubmitCredential?: () => void
   /**
    * Called once per change with whether the apply or the model list's
    * endpoint interrogation is in flight, so the owner can hold its surface
@@ -690,7 +688,6 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
             setRefused({ attempt: refused.attempt + 1, keyMissing: protocolKeyMissing })
             return
           }
-          props.onSubmitCredential?.()
           void apply()
         }}
       >

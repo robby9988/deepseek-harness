@@ -134,7 +134,7 @@ export interface ForkCeiling {
  * Every tool here reads files or has no local file effect; the enforcement layers install a confined
  * replacement for each name and refuse the rest. Tools that could act on the owner's machine or the
  * owner's session state stay absent: `bash` is excluded because an arbitrary shell cannot be bounded to
- * a workspace here, and the schedule, computer-use, and plugin-manager capabilities are capabilities the
+ * a workspace here, and the schedule and plugin-manager capabilities are capabilities the
  * Host itself owns rather than workspace file operations. Paths every listed tool declares are
  * resolved and checked against the granted workspace before it runs.
  */
@@ -144,7 +144,6 @@ export const READ_ONLY_FORK_CEILING: ForkCeiling = {
   deniedCapabilities: [
     'bash',
     'pwsh',
-    'cua',
     'plugin_manager',
     'schedule_create',
     'schedule_list',

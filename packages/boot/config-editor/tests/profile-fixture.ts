@@ -52,7 +52,7 @@ export async function editorProfile(options: { bundle?: EntryOptions[]; patch?: 
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   const profile: ProfileContext = {
     name: 'test', startedBundles: ['test-bundle'], dir, patchPath: join(dir, PROFILE_PATCH_FILENAME),
-    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [], telemetryDisabledEnv: undefined,
+    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [],
   }
   writeFileSync(profile.patchPath, options.patch ?? TEMPLATE)
   if (options.home !== undefined) writeFileSync(join(home, PROFILE_PATCH_FILENAME), options.home)

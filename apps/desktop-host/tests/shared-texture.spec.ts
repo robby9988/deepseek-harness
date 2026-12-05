@@ -348,7 +348,7 @@ describe('channel loss', () => {
   it('ignores unrelated channel traffic and rejects pending work on disposal', async () => {
     vi.useFakeTimers()
     const textures = await service(100)
-    receive({ type: 'update-tasks', requestId: 1, active: false })
+    receive({ type: 'quit-inspection', requestId: 1, activeTasks: false, scheduledTasks: false })
     const first = textures.capabilities()
     await vi.waitFor(() => { expect(send).toHaveBeenCalledOnce() })
     for (const message of [null, 1, {}, { type: 'other' }, { type: 'shutdown' }]) receive(message)

@@ -4,6 +4,8 @@ Status: implemented
 
 [English](2026-08-21-deepseek-llm-api-request-extensions.md) | 中文
 
+范围更新：[独立版本功能删除](../simplification/2026-12-05-standalone-feature-removal.zh.md)已取代下文涉及已移除组件的实现决定。本文保留原有动机、取舍与兼容性规则；已删除文件和章节的实现链接指向删除前版本。
+
 ## 问题
 
 权威会话日志包含请求边界、原始响应分片、组装后消息、工具活动、插件事件与失败事实，模型消息列表无法保留全部内容。OTel 会话遥测路径独立于模型请求投影和批处理该日志，使用部署方选择的共享模式，并刻意丢弃大多数 assistant 分片。因此，DeepSeek 官方 API 无法从普通请求消息或遥测流重建完整 harness 轨迹。
@@ -89,4 +91,4 @@ DeepSeek 官方请求会把存活包版本发送到解析后的 `baseURL`，包�
 
 `delivery-accepted` 事件会成为权威日志的一部分，并在后续请求中自行交付。崩溃恢复可能重复后缀，但不会根据 assistant 输出推断接受，也不会创建第二份本地游标存储。缺少存活会话的直接调用会省略会话字段；宿主包清单仍然可用。
 
-[DeepSeek 参考](../../../../packages/llm/llm-deepseek/README.zh.md)定义正文之外的 user／session header。[会话遥测参考](../../../../packages/session/session-telemetry/README.zh.md)负责捕获与脱敏；本请求路径不改变 OTel 捕获或共享模式。
+[DeepSeek 参考](../../../../packages/llm/llm-deepseek/README.zh.md)定义正文之外的 user／session header。[会话遥测参考](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/packages/session/session-telemetry/README.md)负责捕获与脱敏；本请求路径不改变 OTel 捕获或共享模式。

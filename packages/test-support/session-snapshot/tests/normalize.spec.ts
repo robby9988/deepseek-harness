@@ -1098,7 +1098,7 @@ describe('tokenizeSessionFixtureCwd', () => {
 
   it('rejects a log without a session cwd', () => {
     expect(() => tokenizeSessionFixtureCwd('')).toThrow(
-      'acp-snapshot: cannot tokenize a cwd without a basename',
+      'session-snapshot: cannot tokenize a cwd without a basename',
     )
   })
 })

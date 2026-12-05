@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-07-06-approval-seam.md
 /agent-note-the-approval-seam-one-shot-permission-decisions-over-a-waterfall-of-answerers:
-  en: 5a500ddf8910f3b2
-  zh: 0461f97e3c905d72
+  en: 1863c4f146198b62
+  zh: 5de4c2531a3d1f23
 /agent-note-the-approval-seam-one-shot-permission-decisions-over-a-waterfall-of-answerers/problem:
   en: bbf79ea651c64540
   zh: 31c18cc9a96d4e86
@@ -12,8 +12,8 @@
   en: 058d4bd95d3c55d3
   zh: a861c6a59340b121
 /agent-note-the-approval-seam-one-shot-permission-decisions-over-a-waterfall-of-answerers/decision/how-a-deployment-uses-it:
-  en: d0bcdfb988eaeadc
-  zh: 5ce6fd8f89b503fc
+  en: 8d2663b51642d0f8
+  zh: a7a2a0735a565086
 /agent-note-the-approval-seam-one-shot-permission-decisions-over-a-waterfall-of-answerers/decision/design-detail:
   en: a6d7884e4359af3a
   zh: e72588705942000a

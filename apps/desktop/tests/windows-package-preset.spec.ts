@@ -11,7 +11,7 @@ async function withPreset(run: (root: string) => Promise<void>) {
   try {
     await mkdir(join(root, 'presets'))
     await mkdir(join(root, 'secrets'))
-    await writeFile(join(root, 'presets/test.env'), 'DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDSH_DESKTOP_APP_ID=com.example.desktop\n')
+    await writeFile(join(root, 'presets/test.env'), 'DSH_DESKTOP_APP_ID=com.example.desktop\n')
     await run(root)
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -40,9 +40,9 @@ it('loads pack concurrency from the public preset and rejects an invalid worker 
     const env = { DSH_PACKAGING_CONFIG_DIR: root, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_WINDOWS_PACK_CONCURRENCY: '8' }
     const load = () => resolveWindowsPackageSettings(loadDesktopPackageEnvironment('win32', env, root, { unsigned: true }))
     expect(load().packConcurrency).toBe(4)
-    await writeFile(join(root, 'presets/test.env'), 'DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDSH_DESKTOP_WINDOWS_PACK_CONCURRENCY=2\n')
+    await writeFile(join(root, 'presets/test.env'), 'DSH_DESKTOP_WINDOWS_PACK_CONCURRENCY=2\n')
     expect(load().packConcurrency).toBe(2)
-    await writeFile(join(root, 'presets/test.env'), 'DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDSH_DESKTOP_WINDOWS_PACK_CONCURRENCY=0\n')
+    await writeFile(join(root, 'presets/test.env'), 'DSH_DESKTOP_WINDOWS_PACK_CONCURRENCY=0\n')
     expect(load).toThrow('PACK_CONCURRENCY')
   })
 })
@@ -71,7 +71,7 @@ it('preserves the selected preset when Windows environment enumeration uses lowe
   })
 })
 
-it('rejects missing presets, traversal, deployment mismatches and secrets in public configuration', async () => {
+it('rejects missing presets, traversal, unsupported settings and secrets in public configuration', async () => {
   await withPreset(async (root) => {
     const env = { DSH_PACKAGING_CONFIG_DIR: root, DSH_PACKAGING_PRESET: 'test' }
     const load = (override = {}) => loadDesktopPackageEnvironment('win32', { ...env, ...override }, root, { unsigned: true })
@@ -80,7 +80,7 @@ it('rejects missing presets, traversal, deployment mismatches and secrets in pub
     expect(() => load({ DSH_PACKAGING_PRESET: '../secrets' })).toThrow(/preset must/u)
     expect(() => load({ DSH_PACKAGING_PRESET: 'production' })).toThrow(/cannot read/u)
     await writeFile(join(root, 'presets/test.env'), 'DSH_DESKTOP_AUTO_UPDATE_ENV=production\n')
-    expect(() => load()).toThrow(/must match/u)
+    expect(() => load()).toThrow(/unsupported setting/u)
     await writeFile(join(root, 'presets/test.env'), 'DSH_DESKTOP_WINDOWS_TOKEN_PIN=private-value\n')
     expect(() => load()).toThrow(/unsupported setting DSH_DESKTOP_WINDOWS_TOKEN_PIN/u)
     expect(() => load()).not.toThrow(/private-value/u)
@@ -90,7 +90,7 @@ it('rejects missing presets, traversal, deployment mismatches and secrets in pub
 it('cache maintenance reaches cache path validation without a signing file', async () => {
   await withPreset(async (root) => {
     await writeFile(join(root, 'presets/test.env'),
-      'DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDSH_DESKTOP_WINDOWS_SIGNATURE_CACHE_DIR=relative-cache\n')
+      'DSH_DESKTOP_WINDOWS_SIGNATURE_CACHE_DIR=relative-cache\n')
     const result = spawnSync(process.execPath,
       [join(import.meta.dirname, '../scripts/manage-windows-signature-cache.mjs'), '--usage'], {
         env: { ...process.env, DSH_PACKAGING_CONFIG_DIR: root, DSH_PACKAGING_PRESET: 'test' },
@@ -101,25 +101,5 @@ it('cache maintenance reaches cache path validation without a signing file', asy
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('absolute local')
     expect(result.stderr).not.toContain('cannot read')
-  })
-})
-
-it.each(['win32', 'darwin'] as const)('applies an explicit test channel override on %s without changing the preset file', async (platform) => {
-  await withPreset(async (root) => {
-    const path = join(root, 'presets/test.env')
-    const original = 'a'.repeat(32)
-    await writeFile(path, `DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDOWNLOAD_TEST_RELEASE_ID=${original}\n`)
-    const env = { DSH_PACKAGING_CONFIG_DIR: root, DSH_PACKAGING_PRESET: 'test' }
-    const select = (id: string) => loadDesktopPackageEnvironment(platform,
-      { ...env, PACKAGE_TEST_RELEASE_ID: id }, root, { unsigned: true })
-    expect(select('b'.repeat(32)).DOWNLOAD_TEST_RELEASE_ID).toBe('b'.repeat(32))
-    expect(select('').DOWNLOAD_TEST_RELEASE_ID).toBe(original)
-    expect(select('   ').DOWNLOAD_TEST_RELEASE_ID).toBe(original)
-    expect(() => select('../other')).toThrow(/32 lowercase hexadecimal/u)
-    expect(() => select('A'.repeat(32))).toThrow(/32 lowercase hexadecimal/u)
-    await writeFile(join(root, 'presets/production.env'), 'DSH_DESKTOP_AUTO_UPDATE_ENV=production\n')
-    expect(() => loadDesktopPackageEnvironment(platform,
-      { ...env, DSH_PACKAGING_PRESET: 'production', PACKAGE_TEST_RELEASE_ID: original }, root, { unsigned: true }))
-      .toThrow(/requires the test preset/u)
   })
 })

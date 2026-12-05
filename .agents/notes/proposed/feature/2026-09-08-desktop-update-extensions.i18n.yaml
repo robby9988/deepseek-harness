@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/feature/2026-09-08-desktop-update-extensions.md
 /agent-note-deferred-desktop-update-extensions:
-  en: 01b20c9e8c51f739
-  zh: 2b2ef6d0d38d3d19
+  en: 65ed2440fb28118b
+  zh: 9e68a444e4170a35
 /agent-note-deferred-desktop-update-extensions/problem:
   en: da98b267b01e4829
   zh: 0ae373bd57094e74
@@ -15,8 +15,8 @@
   en: 403bd786a8411349
   zh: c44584e8a7e5b74a
 /agent-note-deferred-desktop-update-extensions/proposal/stable-subscription-and-channel-switching:
-  en: 33663c160d5e280b
-  zh: 96689283c31ed820
+  en: cd6f8c9bd97a2301
+  zh: 337e96af6e191c38
 /agent-note-deferred-desktop-update-extensions/proposal/automatic-installation-setting:
   en: 758d49f0a7dc6707
   zh: ddb0bfe616eb93bc
@@ -24,8 +24,8 @@
   en: 606f1eea66d829f7
   zh: d72108d762a58957
 /agent-note-deferred-desktop-update-extensions/proposal/updater-dependency-qualification:
-  en: c1a508d15bbc37e8
-  zh: 63e7648130377fbb
+  en: 6732921bf3526604
+  zh: 644718fb7a03bb5e
 /agent-note-deferred-desktop-update-extensions/proposal/multiple-pending-versions:
   en: e6cf3f78703ebd25
   zh: 63e473e8949df81a

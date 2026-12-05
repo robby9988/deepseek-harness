@@ -64,7 +64,7 @@ export async function managerProfile(
   writeFileSync(join(dir, 'cordis.yml'), '[]\n')
   const profile: ProfileContext = {
     name: 'test', startedBundles: ['test-mcp-bundle'], dir, patchPath: join(dir, 'cordis.patch.yml'),
-    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [], telemetryDisabledEnv: undefined,
+    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [],
   }
   const patches = [...options.user === undefined ? [] : [{ id, config: options.user }], ...options.patch ?? []]
   if (patches.length > 0) writeFileSync(profile.patchPath, JSON.stringify(patches))

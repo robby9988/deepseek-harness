@@ -11,7 +11,7 @@ description: "“个性化推荐”可选 bundle 已移除；Web 组合自行挂
 
 在 0.2.2-rc.4 中，在插件管理页开启“个性化推荐”会把 `@deepseek-ai/dsh-personalized-recommendations` 追加到 `$DSH_HOME/profiles/<name>/package.json` 的 `dsh.profile.bundles`。该 bundle 插入 `action-cards`、`client-ui-action-cards`、`creation-recommendations`、`client-ui-creation-recommendations`、`plugin-recommendations` 和 `client-ui-plugin-recommendations` 六行；没有开启它的 profile 不显示卡片。
 
-下一版本移除该 bundle。`@deepseek-ai/dsh-web-app` 在每个 Web 和桌面端 profile 中以相同的 id 挂载这六行，因此默认会提供卡片。“设置 → 通用设置 → 个性化推荐”写入 `action-cards` 行的 `enabled`：关闭后，之后的请求不再列出这两个卡片 Skill，已经显示的卡片照常可用（[操作卡片](../../../../packages/interaction/action-cards/README.zh.md)）。
+下一版本移除该 bundle。`@deepseek-ai/dsh-web-app` 在每个 Web 和桌面端 profile 中以相同的 id 挂载这六行，因此默认会提供卡片。“设置 → 通用设置 → 个性化推荐”写入 `action-cards` 行的 `enabled`：关闭后，之后的请求不再列出这两个卡片 Skill，已经显示的卡片照常可用（[操作卡片](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/packages/interaction/action-cards/README.md)）。
 
 加载 profile 时会从其 `dsh.profile.bundles` 中删除 `@deepseek-ai/dsh-personalized-recommendations` 并重写 `package.json`；其他 manifest 字段保持不变。已有会话中的卡片保持原状态。
 

@@ -4,11 +4,13 @@ Status: proposed
 
 English | [中文](2026-09-19-retire-app-bin-boot-helpers.zh.md)
 
+Scope update: [Standalone feature removal](../../implemented/simplification/2026-12-05-standalone-feature-removal.md) removed the ACP snapshot launcher cited below. Its link and the original caller counts are historical. Recheck the retained fixture callers before implementing the remaining helper cleanup; SDK and headless snapshot support remain.
+
 ## Problem
 
 [App boot](../../../../packages/boot/app-boot/src/index.ts) exports `resolveConfigPath`, including a basename-specific replay substitution, and `loadEnv`, which reads one optional `.env`. The supported [CLI launcher](../../../../apps/cli/src/bin.ts) uses `loadLayeredEnv`; [profile boot](../../../../apps/cli/src/profile-boot.ts) supplies an absolute path directly. Neither production path calls the older helpers.
 
-An exact-symbol search across packages, apps, and scripts finds ten `resolveConfigPath` calls in eight fixture drivers, all passing `undefined` for replay mode. The only non-unit `loadEnv` caller is the [Loader smoke fixture](../../../../packages/test-support/loader-smoke/tests/fixtures/headless-driver.ts). The [snapshot launcher](../../../../packages/test-support/session-snapshot/src/launcher.ts) separately owns replay patch selection. The old helpers consequently retain two public APIs, unused production replay policy, and dedicated tests for fixture-only needs.
+An exact-symbol search across packages, apps, and scripts finds ten `resolveConfigPath` calls in eight fixture drivers, all passing `undefined` for replay mode. The only non-unit `loadEnv` caller is the [Loader smoke fixture](../../../../packages/test-support/loader-smoke/tests/fixtures/headless-driver.ts). The former snapshot launcher (`launcher.ts` in the [release’s snapshot sources](https://github.com/robby9988/deepseek-harness/tree/v0.2.3-alpha.3.20261204.2.1/packages/test-support/session-snapshot/src)) separately owned replay patch selection. The old helpers consequently retain two public APIs, unused production replay policy, and dedicated tests for fixture-only needs.
 
 The [shared app-bin glue record](../../archived/simplification/2026-07-04-share-app-bin-boot-glue.md) explains the original shared-bin use. The active [single-launcher decision](../../implemented/architecture/2026-08-22-single-dsh-application-launcher.md) replaces those supported entry paths. This is partial supersession: `boot` and fail-loud handling still have owners, and the archived record remains frozen.
 

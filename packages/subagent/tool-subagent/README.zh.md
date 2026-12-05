@@ -159,7 +159,7 @@ kind: "package-reference"
 
 #### Token 影响
 
-启用 `modelDiscovery` 的组合中存在一份固定发现 schema，不受 Host 设置或所属实例的 `modelSelection` 选项影响；随附 Web 与 Desktop preset 包含它，headless、SDK 和 ACP profile 不包含。只有模型调用工具时，路由元数据才进入 transcript。
+启用 `modelDiscovery` 的组合中存在一份固定发现 schema，不受 Host 设置或所属实例的 `modelSelection` 选项影响；随附 Web 与 Desktop preset 包含它，headless 和 SDK profile 不包含。只有模型调用工具时，路由元数据才进入 transcript。
 
 #### KV Cache 影响
 
@@ -169,7 +169,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-每个委派工具都以 `tool:subagent` 作为其 `guidance`，因此同一组合中的委派工具共享一个委派与协作段。该段按名称顺序列出该 Agent 可以调用的委派工具，指示模型一起启动相互独立的委派，并在它们运行时继续工作；当只剩等待它们的结果时，结束本轮，而不是休眠或轮询。结束本轮之所以可行，是因为子代理结束后会通知父级，而通知到达空闲父级会起一次独立的模型请求；在子代理继续推进期间，宿主交替等待 `agent.whenIdle()` 与 `waitForChildren(agent)`（[`dsh-subagent`](../subagent/README.zh.md)、[`session.ts`](../../acp/acp/src/session.ts)）。提供方不可用的工具，或该 Agent 的作用域所限制的工具，都不列入其中；该 Agent 无法调用任何委派工具时不出现使用指引。`subagent` 和 `subagent_fork` 都已挂载且并发上限为默认值 `8` 时，文本为：
+每个委派工具都以 `tool:subagent` 作为其 `guidance`，因此同一组合中的委派工具共享一个委派与协作段。该段按名称顺序列出该 Agent 可以调用的委派工具，指示模型一起启动相互独立的委派，并在它们运行时继续工作；当只剩等待它们的结果时，结束本轮，而不是休眠或轮询。结束本轮之所以可行，是因为子代理结束后会通知父级，而通知到达空闲父级会起一次独立的模型请求；在子代理继续推进期间，宿主交替等待 `agent.whenIdle()` 与 `subagents.waitForTreeWork(agent)`（[`dsh-subagent`](../subagent/README.zh.md)、[SDK 服务端](../../sdk/server/src/server.ts)）。提供方不可用的工具，或该 Agent 的作用域所限制的工具，都不列入其中；该 Agent 无法调用任何委派工具时不出现使用指引。`subagent` 和 `subagent_fork` 都已挂载且并发上限为默认值 `8` 时，文本为：
 
 ##### 工具指导 section
 

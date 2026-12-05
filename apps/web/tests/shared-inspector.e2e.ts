@@ -1,13 +1,12 @@
-/** Shared Inspector iframe through the optional Inspector and the shipped Web composition. */
+/** Shared Inspector iframe through a test bundle and the shipped Web composition. */
 import { mkdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { compareOrRefreshGolden, launchWebScaffold, seedSession, selectedSessionFixture, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { experimentalBundleDescription } from './support.ts'
 
-const bundle = fileURLToPath(new URL('../../../packages/experimental/inspector-profile', import.meta.url))
+const bundle = fileURLToPath(new URL('./fixtures/plugins/inspector', import.meta.url))
 const fixture = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v4.jsonl', import.meta.url))
 const shots = fileURLToPath(new URL('../../../.artifacts/screenshots/shared-inspector', import.meta.url))
 
@@ -87,20 +86,14 @@ it('toggles bottom DevTools from the page and iframe without a selected Session'
 
 it.each([
   {
-    locale: 'zh-CN', file: 'zh', plugins: '插件', open: '查看 开发者工具', bundle: '开发者工具',
-    description: experimentalBundleDescription('inspector-profile', 'zh'),
+    locale: 'zh-CN', file: 'zh', plugins: '插件', open: '查看 @fixture/inspector',
     inspector: 'NodeJS 诊断', inspectorDescription: '按 Ctrl/Cmd+Shift+. 在底部面板打开 Chrome DevTools 进行开发调试',
-    session: '会话数据诊断', sessionDescription: '在会话侧边栏启用当前会话的原始数据和聊天分组数据分析功能',
-    openSidebar: '打开右侧边栏', sidebarDescription: '在侧边栏分析当前会话原始日志和聊天分组数据',
   },
   {
-    locale: 'en-US', file: 'en', plugins: 'Plugins', open: 'View Developer tools', bundle: 'Developer tools',
-    description: experimentalBundleDescription('inspector-profile', 'en'),
+    locale: 'en-US', file: 'en', plugins: 'Plugins', open: 'View @fixture/inspector',
     inspector: 'NodeJS inspector', inspectorDescription: 'Press Ctrl/Cmd+Shift+. to open Chrome DevTools in the bottom panel for development and debugging.',
-    session: 'Session log', sessionDescription: "Enable analysis of the current session's raw data and grouped chat messages in the session sidebar.",
-    openSidebar: 'Open right sidebar', sidebarDescription: 'Analyze raw logs and grouped chat messages for the current session in the sidebar.',
   },
-])('shows the Inspector bundle and component copy in $locale', async (copy) => {
+])('shows the Inspector component copy in $locale', async (copy) => {
   const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
   onTestFinished(async () => {
     try { await resources.browser?.close() } finally { await resources.scaffold?.close() }
@@ -109,49 +102,28 @@ it.each([
     profile: { packages: [{ dir: bundle, enabled: true }], hmr: false },
     extraOverlayPath: [
       fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
-      fileURLToPath(new URL('./fixtures/inspector-copy.patch.yml', import.meta.url)),
+      fileURLToPath(new URL('./fixtures/shared-inspector.patch.yml', import.meta.url)),
     ],
   })
   resources.scaffold = scaffold
-  await seedSession(scaffold, await readFile(await selectedSessionFixture(fixture), 'utf8'), 'inspector-copy')
   const browser = await chromium.launch()
   resources.browser = browser
   const page = await browser.newPage({ locale: copy.locale })
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await page.getByRole('button', { name: copy.plugins, exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  const card = panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-inspector-profile"]')
-  await card.getByText(copy.description, { exact: true }).waitFor()
-  const snapshot = [
-    `- bundle: ${await card.getByText(copy.bundle, { exact: true }).innerText()}`,
-    `  description: ${await card.getByText(copy.description, { exact: true }).innerText()}`,
-  ]
+  const card = panel.locator('[data-plugin-package="@fixture/inspector"]')
   await card.getByRole('button', { name: copy.open, exact: true }).click()
-  for (const [id, title, description] of [
-    ['experimental-inspector', copy.inspector, copy.inspectorDescription],
-    ['session-inspector', copy.session, copy.sessionDescription],
-  ] as const) {
-    const row = panel.locator('[data-plugin-row]', { hasText: id })
-    await row.getByText(description, { exact: true }).waitFor()
-    snapshot.push(`- component: ${await row.getByText(title, { exact: true }).innerText()}`,
-      `  description: ${await row.getByText(description, { exact: true }).innerText()}`)
-  }
-  const workspace = page.getByRole('treeitem').first()
-  if (await workspace.getAttribute('aria-expanded') === 'false') await workspace.click()
-  await page.locator('[data-row-key="session:inspector-copy"]').click()
-  await page.getByRole('button', { name: copy.openSidebar, exact: true }).click()
-  const sessionGuide = page.locator('[data-sidebar-right-guide-entry="session-inspector-log"]')
-  await sessionGuide.getByText(copy.sidebarDescription, { exact: true }).waitFor()
-  const nodeGuide = page.locator('[data-sidebar-right-guide-entry="nodejs-inspector"]')
-  expect(await nodeGuide.count()).toBe(0)
+  const row = panel.locator('[data-plugin-row]', { hasText: 'experimental-inspector' })
+  await row.getByText(copy.inspectorDescription, { exact: true }).waitFor()
+  const snapshot = [
+    `- component: ${await row.getByText(copy.inspector, { exact: true }).innerText()}`,
+    `  description: ${await row.getByText(copy.inspectorDescription, { exact: true }).innerText()}`,
+  ]
   await page.keyboard.press('ControlOrMeta+Shift+Period')
   const bottomTitle = page.locator('[data-inspector-panel] > header > span')
   await bottomTitle.getByText(copy.inspector, { exact: true }).waitFor()
-  snapshot.push(`- session sidebar: ${await sessionGuide.getByText(copy.session, { exact: true }).innerText()}`,
-    `  description: ${await sessionGuide.getByText(copy.sidebarDescription, { exact: true }).innerText()}`,
-    `- NodeJS bottom: ${await bottomTitle.innerText()}`)
-  await sessionGuide.click()
-  await page.getByRole('table', { name: copy.locale === 'zh-CN' ? '原始数据' : 'Raw log', exact: true }).waitFor()
+  snapshot.push(`- NodeJS bottom: ${await bottomTitle.innerText()}`)
   await compareOrRefreshGolden(fileURLToPath(new URL(`./expected/shared-inspector/metadata-${copy.file}.expected.md`, import.meta.url)),
     snapshot.join('\n'), webSnapshotMode())
 })

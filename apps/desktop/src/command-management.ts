@@ -6,7 +6,7 @@ import { userInfo } from 'node:os'
 import { promisify } from 'node:util'
 import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron'
 import type { DesktopMessages } from './locale.ts'
-import type { UpdateDialogOptions } from './update-dialog.ts'
+import type { DesktopDialogOptions } from './message-dialog.ts'
 
 interface CommandState {
   fingerprint: string
@@ -37,10 +37,9 @@ export interface CommandManagerOptions {
   readonly resources: string
   readonly isPackaged: boolean
   readonly isInstalledLocation: () => boolean
-  readonly isInstalling: () => boolean
   readonly isQuitting: () => boolean
   readonly messages: () => DesktopMessages
-  readonly show: (options: UpdateDialogOptions) => Promise<MessageBoxReturnValue>
+  readonly show: (options: DesktopDialogOptions) => Promise<MessageBoxReturnValue>
 }
 
 class CommandWorkerError extends Error {
@@ -120,7 +119,7 @@ async function shellCommand(): Promise<{ activeCommand?: string; selectionUnknow
   return isAbsolute(value) && !/[\r\n]/u.test(value) ? { activeCommand: value } : { selectionUnknown: true }
 }
 
-/** One visible operation; updater preparation waits for its started worker to finish. */
+/** One visible command-management operation with an owned worker lifetime. */
 export class DesktopCommandManager {
   private operation: Promise<void> | undefined
 
@@ -184,10 +183,6 @@ export class DesktopCommandManager {
     const messages = this.options.messages()
     if (!this.options.isPackaged || !this.options.isInstalledLocation()) {
       await this.options.show({ type: 'info', title: messages.cliCommandTitle, message: messages.cliCommandInstallApp, buttons: [messages.cliCommandClose] })
-      return
-    }
-    if (this.options.isInstalling()) {
-      await this.options.show({ type: 'info', title: messages.cliCommandTitle, message: messages.cliCommandUpdating, buttons: [messages.cliCommandClose] })
       return
     }
     try {

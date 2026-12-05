@@ -4,6 +4,8 @@ Status: implemented
 
 [English](2026-11-09-cua-ax-traversal-defaults.md) | 中文
 
+范围更新：[独立版本功能删除](../simplification/2026-12-05-standalone-feature-removal.zh.md)已取代下文涉及已移除组件的实现决定。本文保留原有动机、取舍与兼容性规则；已删除文件和章节的实现链接指向删除前版本。
+
 ## 问题
 
 读取深度较小时，控件可能位于窗口中被截断的分支里。为了找到这个控件而调高配置值，会让以后的读取也可能访问更多节点、返回更多文本。
@@ -18,4 +20,4 @@ Status: implemented
 
 ## 影响
 
-调低配置值可以缩小常规读取的范围。显式请求更大的树可能耗时更长，也可能返回更多文本。原生调用仍受超时和响应大小限制。默认值见 [macOS 配置表](../../../../packages/experimental/cua-macos/README.zh.md#use-this-package)。
+调低配置值可以缩小常规读取的范围。显式请求更大的树可能耗时更长，也可能返回更多文本。原生调用仍受超时和响应大小限制。默认值见 [macOS 配置表](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/packages/experimental/cua-macos/README.md#use-this-package)。

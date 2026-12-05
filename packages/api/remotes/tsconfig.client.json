@@ -11,8 +11,9 @@
     "src/types.ts"
   ],
   "references": [
-    { "path": "../../team/agent-team" },
-    { "path": "../../client/product-analytics/tsconfig.client.json" },
+    {
+      "path": "../../team/agent-team"
+    },
     {
       "path": "../../../vendor/cordis"
     },
@@ -108,12 +109,6 @@
     },
     {
       "path": "../../boot/plugin-market"
-    },
-    {
-      "path": "../../interaction/action-cards"
-    },
-    {
-      "path": "../../extensions/plugin-recommendations"
     },
     {
       "path": "../../document/office-kit"

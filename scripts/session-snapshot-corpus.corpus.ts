@@ -1,9 +1,11 @@
 /** Repository-wide ownership and storage invariants for the recorded-session corpus. */
 
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
+import { lstat, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import {
   assertSessionFixtureVersion,
   captureExpectedWorkspaceSnapshot,
@@ -18,6 +20,7 @@ import {
   type SnapshotManifest,
 } from '@deepseek-ai/dsh-session-snapshot'
 import { assertSnapshotCorpusPolicy } from './session-snapshot-corpus-policy.ts'
+import retiredSessionFixtures from './retired-session-fixtures.json' with { type: 'json' }
 
 const repoRoot = resolve(import.meta.dirname, '..')
 const corpusRoot = join(repoRoot, 'snapshots')
@@ -29,10 +32,48 @@ const snapshotAdapters = [
   'apps/web/tests/preset-migration.snapshot.ts',
   'apps/web/tests/session-send-message.snapshot.ts',
   'apps/web/tests/subagent-fork-schedule.snapshot.ts',
-  'snapshots/acp/acp.snapshot.ts',
   'snapshots/sdk/sdk.snapshot.ts',
   'snapshots/session/headless.snapshot.ts',
 ] as const
+
+const retiredDirectories = new Map<string, typeof retiredSessionFixtures>()
+for (const fixture of retiredSessionFixtures) {
+  const directory = dirname(fixture.path).split(/[/\\]/u).join('/')
+  const entries = retiredDirectories.get(directory) ?? []
+  entries.push(fixture)
+  retiredDirectories.set(directory, entries)
+}
+
+// This existing Web test renders a historical cancellation log without replaying its retired ACP composition.
+const retiredSessionBorrowers = new Map([
+  ['web/bash-abort-row', 'snapshots/acp/cancel-tool-calls/session.v4.jsonl'],
+])
+
+/** Require an exact data-only directory and the original bytes of every retired fixture. */
+async function assertRetiredDirectory(directory: string, fixtures: typeof retiredSessionFixtures): Promise<void> {
+  const entries = await readdir(directory, { withFileTypes: true })
+  expect(entries.map(entry => entry.name).sort(), `${directory}: historical fixture directory content`)
+    .toEqual(fixtures.map(fixture => basename(fixture.path)).sort())
+  for (const fixture of fixtures) {
+    const name = basename(fixture.path)
+    expect(entries.find(entry => entry.name === name)?.isFile(), `${fixture.path}: regular historical file`).toBe(true)
+    const digest = createHash('sha256').update(await readFile(join(directory, name))).digest('hex')
+    expect(digest, `${fixture.path}: historical Session bytes`).toBe(fixture.sha256)
+  }
+}
+
+async function isRetiredSessionBorrower(key: string, dir: string, source: string | undefined): Promise<boolean> {
+  const expected = retiredSessionBorrowers.get(key)
+  if (expected === undefined) return false
+  expect(source, `${key}: historical Session source`).toBeDefined()
+  const target = relative(repoRoot, resolve(dir, source ?? '')).split(/[/\\]/u).join('/')
+  expect(target, `${key}: exact historical Session source`).toBe(expected)
+  expect(retiredSessionFixtures.some(fixture => fixture.path === target), `${key}: registered historical Session source`)
+    .toBe(true)
+  const directory = dirname(target)
+  await assertRetiredDirectory(join(repoRoot, directory), retiredDirectories.get(directory) ?? [])
+  return true
+}
 
 interface Scenario {
   readonly key: string
@@ -53,6 +94,7 @@ async function scenarios(): Promise<Scenario[]> {
     for (const entry of await readdir(root, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue
       const dir = join(root, entry.name)
+      if (retiredDirectories.has(relative(repoRoot, dir).split(/[/\\]/u).join('/'))) continue
       const path = join(dir, 'snapshot.yml')
       expect(existsSync(path), `${profile}/${entry.name}/snapshot.yml`).toBe(true)
       const manifest = parseSnapshotManifest(await readFile(path, 'utf8'), path)
@@ -98,7 +140,7 @@ async function snapshotNamedTests(): Promise<string[]> {
       }
     }
   }
-  for (const root of ['apps', 'native', 'packages', 'python', 'scripts', 'snapshots', 'website']) {
+  for (const root of ['apps', 'native', 'packages', 'scripts', 'snapshots', 'website']) {
     await visit(join(repoRoot, root), root)
   }
   return files.sort()
@@ -108,10 +150,40 @@ it('reserves the snapshot test suffix for recorded-session adapters', async () =
   expect(await snapshotNamedTests()).toEqual([...snapshotAdapters])
 })
 
+it('preserves retired Session fixtures at their original paths without executable scenario files', async () => {
+  expect(retiredSessionFixtures.length).toBeGreaterThan(0)
+  expect(new Set(retiredSessionFixtures.map(fixture => fixture.path)).size).toBe(retiredSessionFixtures.length)
+  for (const [directory, fixtures] of retiredDirectories) {
+    await assertRetiredDirectory(join(repoRoot, directory), fixtures)
+  }
+})
+
+it.each(['changed-bytes', 'unlisted-file'] as const)('rejects %s in a retired fixture directory', async (failure) => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-retired-corpus-'))
+  onTestFinished(() => rm(directory, { recursive: true, force: true }))
+  const source = '{"type":"session","version":2}\n'
+  const fixture = { path: 'session.v2.jsonl', sha256: createHash('sha256').update(source).digest('hex') }
+  await writeFile(join(directory, fixture.path), failure === 'changed-bytes' ? source + '\n' : source)
+  if (failure === 'unlisted-file') await writeFile(join(directory, 'snapshot.yml'), 'profile: acp\n')
+  await expect(assertRetiredDirectory(directory, [fixture])).rejects.toThrow(
+    failure === 'changed-bytes' ? 'historical Session bytes' : 'historical fixture directory content',
+  )
+})
+
+it.each(['../../acp/cancel-tool-calls/session.v3.jsonl', '../../acp/unlisted/session.v4.jsonl'])(
+  'rejects a substituted historical borrower source %s', async (source) => {
+    await expect(isRetiredSessionBorrower('web/bash-abort-row', join(corpusRoot, 'web/bash-abort-row'), source))
+      .rejects.toThrow('exact historical Session source')
+  },
+)
+
 it('keeps every recorded session owned, pinned, redacted, and header-scrubbed', async () => {
   const all = await scenarios()
   const byKey = new Map(all.map(scenario => [scenario.key, scenario]))
   const pinByClass = new Map<string, Scenario>()
+  for (const key of retiredSessionBorrowers.keys()) {
+    expect(byKey.has(key), `${key}: declared historical borrower exists`).toBe(true)
+  }
 
   for (const scenario of all) {
     if (scenario.manifest.header.pin !== true) continue
@@ -122,8 +194,11 @@ it('keeps every recorded session owned, pinned, redacted, and header-scrubbed', 
 
   for (const scenario of all) {
     const { manifest, dir, key } = scenario
+    const retiredBorrower = await isRetiredSessionBorrower(key, dir, manifest.session?.source)
     const classKey = `${manifest.composition}/${manifest.header.class}`
-    expect(pinByClass.has(classKey), `${key}: missing composition/header pin ${classKey}`).toBe(true)
+    if (!retiredBorrower) {
+      expect(pinByClass.has(classKey), `${key}: missing composition/header pin ${classKey}`).toBe(true)
+    }
 
     const localEntries = await readdir(dir)
     const localSessionNames = localEntries.filter(name => parseSessionFixtureName(name) !== undefined)
@@ -135,8 +210,10 @@ it('keeps every recorded session owned, pinned, redacted, and header-scrubbed', 
       expect(existsSync(target), `${key}: session source`).toBe(true)
       const targetDir = await realpath(dirname(target))
       const sourceKey = relative(corpusRoot, targetDir).split(/[/\\]/).join('/')
-      expect(byKey.has(sourceKey), `${key}: session source must name a corpus owner`).toBe(true)
-      expect(byKey.get(sourceKey)?.manifest.session, `${key}: session source cannot chain through a borrower`).toBeUndefined()
+      if (!retiredBorrower) {
+        expect(byKey.has(sourceKey), `${key}: session source must name a corpus owner`).toBe(true)
+        expect(byKey.get(sourceKey)?.manifest.session, `${key}: session source cannot chain through a borrower`).toBeUndefined()
+      }
       const [selectedParent] = sessionFixtureFiles(await readdir(targetDir))
       expect(basename(target), `${key}: session source must name the owner's selected parent generation`)
         .toBe(selectedParent?.name)

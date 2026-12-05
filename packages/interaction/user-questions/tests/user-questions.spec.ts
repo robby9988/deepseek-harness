@@ -901,7 +901,7 @@ describe('late replies', () => {
     const agent = liveAgent('approval-blocking')
     ctx.agents.enter(agent)
     const answers = [{ id: 'scope', selected: ['Tool only'] }]
-    // The plan-review and CUA approvals reach `ctx.userQuestions.ask` with no wait
+    // Blocking approval asks reach `ctx.userQuestions.ask` with no wait
     // and no timeout; the timed schema in this header must not pull them in.
     askInLog(agent, timedCallId)
     const answerer = registerAnswerer(ctx, provider('Tool only'))

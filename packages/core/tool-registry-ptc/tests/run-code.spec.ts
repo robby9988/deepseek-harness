@@ -33,7 +33,7 @@ class ControlledRuntime extends PtcRuntime {
 
 function privateTool(execute = vi.fn(async () => 'private result')) {
   return defineTool({
-    name: 'cua', description: 'Operate the test computer.', parameters: {},
+    name: 'task', description: 'Run a test task.', parameters: {},
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     execute,
   })
@@ -63,14 +63,14 @@ async function setup(definition: ToolDefinition, limits?: Partial<Config>) {
   let programs!: PtcToolRegistry
   const fiber = await ctx.plugin(Object.assign((owner: Context) => {
     programs = new PtcToolRegistry(owner, {
-      name: 'cua_run_code', description: 'Run computer operations through cua.', runtime,
+      name: 'private_run_code', description: 'Run private task operations.', runtime,
       ...limits === undefined ? {} : { config: limits },
     })
     programs.register(definition)
     owner.tools.include(programs)
   }, { inject: ['tools'] }))
-  const execute = (args: Record<string, unknown> = {}, name = 'cua_run_code') => ctx.tools.execute({
-    calls: [{ type: 'tool-call', id: brandString<ToolCallId>('program'), name, arguments: JSON.stringify({ code: 'await cua.inspect()', description: 'Inspect the current computer', ...args }) }],
+  const execute = (args: Record<string, unknown> = {}, name = 'private_run_code') => ctx.tools.execute({
+    calls: [{ type: 'tool-call', id: brandString<ToolCallId>('program'), name, arguments: JSON.stringify({ code: 'await task.inspect()', description: 'Inspect the current task', ...args }) }],
     agent, toolStep: ToolStep.capture(ctx.tools, agent), signal: new AbortController().signal,
   })
   return { ctx, runtime, agent, agentContext, session, fiber, programs, execute }
@@ -94,22 +94,22 @@ describe('included PTC registry', () => {
     const unrelated = vi.fn(async () => 'unrelated')
     ctx.tools.register({ ...privateTool(unrelated), name: 'other' })
     expect(ctx.get('ptcRuntime')).toBeUndefined()
-    expect(ctx.tools.get('cua')).toBeUndefined()
-    expect(programs.getAll()).toEqual([programs.get('cua_run_code')])
-    expect(programs.get('cua')).toBeUndefined()
+    expect(ctx.tools.get('task')).toBeUndefined()
+    expect(programs.getAll()).toEqual([programs.get('private_run_code')])
+    expect(programs.get('task')).toBeUndefined()
     expect(programs.bindings(agent)).toEqual([definition])
-    expect((await execute({}, 'cua')).results[0]?.result).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
-    const schema = ctx.tools.getAll(agent).find(tool => tool.name === 'cua_run_code')!
-    expect(schema).toBe(programs.get('cua_run_code'))
-    expect(schema.description).toContain('Run computer operations through cua.')
+    expect((await execute({}, 'task')).results[0]?.result).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
+    const schema = ctx.tools.getAll(agent).find(tool => tool.name === 'private_run_code')!
+    expect(schema).toBe(programs.get('private_run_code'))
+    expect(schema.description).toContain('Run private task operations.')
     expect(schema.description).toContain(runtime.executionInstructions)
     expect(JSON.stringify(schema.parameters)).toContain('Default 120000; capped at 600000')
     runtime.behavior = async (request) => {
-      expect(request.program).toBe('await cua.inspect()')
+      expect(request.program).toBe('await task.inspect()')
       expect(request.stateOwner).toBe(agent)
-      expect(Object.keys(request.bindings[0]!.functions)).toEqual(['cua'])
+      expect(Object.keys(request.bindings[0]!.functions)).toEqual(['task'])
       expect(request.discardCompletion).toBe(true)
-      expect(await request.bindings[0]!.functions.cua!({})).toBe('private result')
+      expect(await request.bindings[0]!.functions.task!({})).toBe('private result')
       return { output: [{ type: 'text', text: 'private result' }] }
     }
     expect((await execute()).results[0]?.result).toMatchObject({ isError: false, value: { logs: ['private result'] } })
@@ -125,12 +125,12 @@ describe('included PTC registry', () => {
     let approval: ApprovalOutcome = 'rejected'
     let guarded = false
     ctx.on('approval/request', () => Promise.resolve(approval))
-    ctx.on('tools/pre-execute', (exec, next) => exec.name === 'cua'
-      ? Promise.resolve({ kind: 'ask', reason: 'Confirm computer operation' }) : next())
-    ctx.tools.guard(exec => exec.name === 'cua' && guarded
+    ctx.on('tools/pre-execute', (exec, next) => exec.name === 'task'
+      ? Promise.resolve({ kind: 'ask', reason: 'Confirm task execution' }) : next())
+    ctx.tools.guard(exec => exec.name === 'task' && guarded
       ? { reason: 'Computer operation blocked', info: { name: 'ComputerGuardError', code: 'COMPUTER_BLOCKED' } } : undefined)
     runtime.behavior = async (request) => {
-      await expect(request.bindings[0]!.functions.cua!({})).rejects.toThrow()
+      await expect(request.bindings[0]!.functions.task!({})).rejects.toThrow()
       return { output: [] }
     }
     expect((await execute()).results[0]?.result.isError).toBe(false)
@@ -157,9 +157,9 @@ describe('included PTC registry', () => {
       expect(request.sandboxPolicy?.mode).toBe('workspace-write')
       return { output: [], sandbox: { mode: 'workspace-write', denied: true } }
     }
-    const result = (await execute({ sandbox_permissions: 'workspace-write', justification: 'Write computer output' })).results[0]!.result
+    const result = (await execute({ sandbox_permissions: 'workspace-write', justification: 'Write task output' })).results[0]!.result
     expect(result.isError).toBe(false)
-    expect(requested).toEqual(['cua_run_code'])
+    expect(requested).toEqual(['private_run_code'])
     expect(JSON.stringify(result.content)).toContain('Nested tools retain their own policies and approvals')
   })
 
@@ -170,7 +170,7 @@ describe('included PTC registry', () => {
       mediaType: 'image/png', width: 1, height: 1, bytes: 1,
     } }
     const definition = defineTool({
-      name: 'capture', description: 'Capture the test computer.', parameters: {},
+      name: 'capture', description: 'Capture the test image.', parameters: {},
       output: {
         schema: { type: 'string' }, render: () => [image], presentationMeta: () => ({ screen: 1 }),
       },
@@ -227,7 +227,7 @@ describe('included PTC registry', () => {
     const aborted = Promise.withResolvers<undefined>()
     const cleanup = Promise.withResolvers<undefined>()
     const definition = defineTool({
-      name: 'cua', description: 'Wait for computer cleanup.', parameters: {},
+      name: 'task', description: 'Wait for task cleanup.', parameters: {},
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
       execute: async (_args, exec) => {
         exec.signal.addEventListener('abort', () => { aborted.resolve(undefined) }, { once: true })
@@ -239,7 +239,7 @@ describe('included PTC registry', () => {
     const { ctx, runtime, agent, agentContext, session, fiber, execute } = await setup(definition)
     const release = vi.spyOn(runtime, 'release')
     runtime.behavior = async (request) => {
-      void request.bindings[0]!.functions.cua!({}).catch(() => undefined)
+      void request.bindings[0]!.functions.task!({}).catch(() => undefined)
       await new Promise<void>((resolve) => {
         request.signal?.addEventListener('abort', () => { resolve() }, { once: true })
       })
@@ -257,7 +257,7 @@ describe('included PTC registry', () => {
       cleanup.resolve(undefined)
       expect((await running).results[0]?.result).toMatchObject({ isError: true, error: { info: { code: 'CODE_RUN_FAILED' } } })
       await disposing
-      expect(ctx.tools.get('cua_run_code')).toBeUndefined()
+      expect(ctx.tools.get('private_run_code')).toBeUndefined()
       expect(session.snapshotEvents().filter(event => event.type === 'tool/ptc-dispatch')).toMatchObject([
         { data: { isError: true, error: { name: 'AbortError', code: 'ABORTED' } } },
       ])
@@ -274,13 +274,13 @@ describe('included PTC registry', () => {
     const body = vi.fn(async () => 'private result')
     const { runtime, session, execute } = await setup(privateTool(body), { maxSubCallsPerMinute: 60, maxParallelSubCalls: 1 })
     runtime.behavior = async (request) => {
-      await request.bindings[0]!.functions.cua!({})
-      await expect(request.bindings[0]!.functions.cua!({})).rejects.toThrow('cua_run_code exceeded its limit of 1 tool calls')
+      await request.bindings[0]!.functions.task!({})
+      await expect(request.bindings[0]!.functions.task!({})).rejects.toThrow('private_run_code exceeded its limit of 1 tool calls')
       return { output: [], error: { kind: 'abort', message: 'allowance exhausted' } }
     }
     const result = (await execute({ timeoutMs: 1000 })).results[0]!.result
     expect(result).toMatchObject({ isError: true, error: { info: { code: 'CODE_RUN_FAILED' } } })
-    expect(JSON.stringify(result.content)).toContain('smaller cua_run_code calls')
+    expect(JSON.stringify(result.content)).toContain('smaller private_run_code calls')
     expect(body).toHaveBeenCalledOnce()
     expect(session.snapshotEvents().filter(event => event.type === 'tool/ptc-dispatch-start')).toHaveLength(1)
   })
@@ -291,7 +291,7 @@ describe('included PTC registry', () => {
     const options = { name: 'duplicate_program', description: 'Duplicate bindings.', runtime }
     const duplicate = new PtcToolRegistry(ctx, options)
     duplicate.register(definition)
-    expect(() => duplicate.register(definition)).toThrow('tool "cua" is already registered in PTC registry "duplicate_program"')
+    expect(() => duplicate.register(definition)).toThrow('tool "task" is already registered in PTC registry "duplicate_program"')
     expect(() => new PtcToolRegistry(ctx, { ...options, config: { maxParallelSubCalls: 0 } })).toThrow()
     expect(PtcToolRegistry.Config({})).toEqual({ maxSubCallsPerMinute: 1024, maxParallelSubCalls: 10 })
     expect(ctx.tools.get('duplicate_program')).toBeUndefined()

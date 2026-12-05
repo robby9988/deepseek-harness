@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-10-08-published-source-and-docs.md
 /agent-note-published-source-maps-and-documentation:
-  en: dbec3958b6bb3a8c
-  zh: f17abeb0533b4191
+  en: d5ba546ca638eee5
+  zh: f5f0d8fcc9a269a0
 /agent-note-published-source-maps-and-documentation/problem:
   en: 699d35bd0bb12645
   zh: c9e362c336c6b440
 /agent-note-published-source-maps-and-documentation/decision:
-  en: 0181de5ab7314873
-  zh: 6af13b56cf779d9f
+  en: 9239612d31275664
+  zh: a4f1a95d570658a3
 /agent-note-published-source-maps-and-documentation/alternatives-considered:
   en: 953acd4b427b6698
   zh: 43426e6213773943

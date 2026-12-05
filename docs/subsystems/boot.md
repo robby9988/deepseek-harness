@@ -69,61 +69,6 @@ interface PendingModule {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
-<a id="ctxactioncards--actioncards"></a>
-
-### `ctx.actionCards` — `ActionCards`
-
-Kind registry, skill switch, Session projection, user actions and status notices.
-
-```ts cordis-catalog
-/**
- * Build a kind's skill provider. It lists the skill while recommendations are enabled.
- * @param candidate - the skill's catalog entry.
- * @param get - loads the skill's definition.
- * @returns the factory the kind passes to `ctx.skills.registerProvider`.
- */
-skillProvider(candidate: SkillCandidate, get: SkillProvider['get']): (control: SkillProviderControl) => SkillProvider
-
-/**
- * Register one action kind for the caller's lifetime.
- * @param kind - the kind's details schema, verbs and handler.
- * @returns disposer removing the kind; actions on its cards are then unavailable.
- * @throws when another kind already registered the same action.
- */
-register<Details>(kind: ActionCardKind<Details>): () => void
-
-/**
- * Record a card decision in the Session log; the next model request reports it.
- * @param agent - agent whose Session owns the card.
- * @param decision - the card's new state.
- * @throws when no kind ever registered the decision's action with this service.
- */
-record(agent: Agent, decision: ActionCardDecision): void
-
-/**
- * Read the cards of one Session.
- * @param session - a Session whose projections are prepared.
- * @returns proposals and decisions by card id.
- */
-view(session: Session): ActionCardView
-
-/**
- * Apply a user action to a logged card. Shared checks run first, then the kind reconciles the card; `dismiss` is
- * recorded here and every other verb goes to the card's kind. `dismiss` also works on an unstarted card whose kind
- * is no longer registered. Concurrent actions on one card share one operation.
- * @param agent - live root resolved from the displayed Session.
- * @param cardId - the card's id in the Session's card view.
- * @param verb - `dismiss` or one of the kind's verbs.
- * @param payload - kind-defined fields such as a chosen location.
- * @returns acceptance of background work, the decision in effect, or a refusal.
- */
-@Remote act(agent: Agent, cardId: ActionCardId, verb: string, payload?: Record<string, JsonValue>): Promise<ActionCardResult>
-```
-
-Types: [Agent](core.md) · [Session](session.md) · [SkillCandidate](skills.md) · [SkillProvider](skills.md) · [SkillProviderControl](skills.md)
-
-Source: [`packages/interaction/action-cards/src/index.ts`](../../packages/interaction/action-cards/src/index.ts)
-
 <a id="ctxcliaccounts--cliaccounts"></a>
 
 ### `ctx.cliAccounts` — `CliAccounts`
@@ -583,28 +528,6 @@ async entry(url: string, name: string): Promise<MarketListingEntry | undefined>
 ```
 
 Source: [`packages/boot/plugin-market/src/index.ts`](../../packages/boot/plugin-market/src/index.ts)
-
-<a id="ctxpluginrecommendations--pluginrecommendations"></a>
-
-### `ctx.pluginRecommendations` — `PluginRecommendations`
-
-Catalog lookups for card text and the enabling and connector installation behind the `enable_official_plugin` card.
-
-```ts cordis-catalog
-/**
- * Read the current catalog text for a logged card.
- * @param agent - Exact live root resolved by the Gateway from the Session id.
- * @param cardId - The card's id, never a package supplied by the browser.
- * @returns the plugin's title, description and selection, `connector` for an installed official connector,
- * `installable` with the connector catalog's title and description, in every shipped language, of an official
- * connector the profile does not hold, or a refusal when the card names no available official plugin.
- */
-@Remote async describe(agent: Agent, cardId: ActionCardId): Promise<RecommendationDetails>
-```
-
-Types: [Agent](core.md)
-
-Source: [`packages/extensions/plugin-recommendations/src/index.ts`](../../packages/extensions/plugin-recommendations/src/index.ts)
 
 <a id="ctxpluginregistryprobe--pluginregistryprobe"></a>
 

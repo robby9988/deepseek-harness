@@ -10,7 +10,6 @@ import { loadOverlayPatches } from '../packages/boot/app-boot/src/index.ts'
 import { readPluginMeta } from '../packages/boot/app-boot/src/package-meta.ts'
 import { bundlePatchPaths, composeEntries, initProfile, readProfileManifest } from '../packages/boot/app-boot/src/profile.ts'
 import { OPTIONAL_BUNDLES, PROFILE_TEMPLATES } from '../packages/util/official-bundles/src/bundles.ts'
-import { HIDDEN_BUNDLES } from '../packages/util/official-bundles/src/plugin-manager.ts'
 import type { DshBundleManifest } from '../packages/util/package-manifest/src/types.ts'
 import { createPluginProfile } from '../apps/desktop/src/project-manager.ts'
 
@@ -32,15 +31,10 @@ function bundle(name: string): { dir: string; patches: ReturnType<typeof loadOve
   return { dir: entry.dir, patches: bundlePatchPaths(entry.dir, entry.manifest.dsh.bundle).flatMap(path => loadOverlayPatches('test', path)) }
 }
 
-/** Optional bundles that compose a profile of their own; the plugin page hides them, the Host inventory still reports them. */
-const STANDALONE_PROFILE_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-cua-mcp']
-
 const lightweight = [
   '@deepseek-ai/dsh-experimental-session-search',
   '@deepseek-ai/dsh-experimental-ralph-bundle',
   '@deepseek-ai/dsh-experimental-terminal-bundle',
-  '@deepseek-ai/dsh-experimental-badge-skill-bundle',
-  '@deepseek-ai/dsh-experimental-session-titles-bundle',
 ]
 
 function presetRows(entries: EntryOptions[], id: string): EntryOptions[] {
@@ -64,18 +58,16 @@ function profileLayers(surface: 'web' | 'desktop'): ReturnType<typeof loadOverla
 }
 
 describe.each(['web', 'desktop'] as const)('%s optional bundle overrides', (surface) => {
-  const selectedNames = ['@deepseek-ai/dsh-experimental-badge-skill-bundle', '@deepseek-ai/dsh-experimental-ralph-bundle']
+  const selectedNames = ['@deepseek-ai/dsh-experimental-ralph-bundle']
 
   it('keeps established selectors for later configuration and disabled overrides', () => {
     const shipped = profileLayers(surface)
     const config = { subagentProvider: 'spawn', maxRounds: 3 }
     const warnings: string[] = []
     const entries = composeEntries([...shipped, ...selectedNames.map(name => bundle(name).patches), [
-      { id: 'skill-badge', disabled: true },
       { id: 'tool-ralph', config, disabled: true },
     ]], warning => warnings.push(warning))
     expect(warnings).toEqual([])
-    expect(entries.find(row => row.id === 'skill-badge')).toMatchObject({ name: '@deepseek-ai/dsh-skill-badge', disabled: true })
     expect(flattenRows(entries).find(row => row.id === 'tool-ralph'))
       .toMatchObject({ name: '@deepseek-ai/dsh-tool-ralph', config, disabled: true })
     expect(entries.find(row => row.id === 'optional-ralph')?.isolate).toEqual({ workflowEngine: true })
@@ -84,21 +76,15 @@ describe.each(['web', 'desktop'] as const)('%s optional bundle overrides', (surf
   it('does not select absent bundles through enable-only row overrides', () => {
     const warnings: string[] = []
     const entries = composeEntries([...profileLayers(surface), [
-      { id: 'skill-badge', disabled: false },
       { id: 'tool-ralph', disabled: false },
     ]], warning => warnings.push(warning))
-    expect(warnings).toHaveLength(2)
-    expect(warnings.some(warning => warning.includes('skill-badge'))).toBe(true)
+    expect(warnings).toHaveLength(1)
     expect(warnings.some(warning => warning.includes('tool-ralph'))).toBe(true)
-    expect(entries.some(row => row.id === 'skill-badge')).toBe(false)
     expect(flattenRows(entries).some(row => row.id === 'tool-ralph')).toBe(false)
   })
 })
 
 describe('optional bundles', () => {
-  it('admits Computer Use on macOS and native Windows Hosts', () => {
-    expect(bundles.get('@deepseek-ai/dsh-cua-bundle')?.manifest.dsh?.bundle?.platforms).toEqual(['darwin', 'win32'])
-  })
   const shipped = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'].map(name => bundle(name).patches)
 
   it('ships at least one bundle switched off', () => {
@@ -118,22 +104,7 @@ describe('optional bundles', () => {
       .toContainEqual(expect.objectContaining({ id: 'timeline-experimental', name }))
   })
 
-  // A bundle that composes a profile of its own is never layered over a GUI profile; HIDDEN_BUNDLES keeps it off the plugin page.
-  const standalone = OPTIONAL_BUNDLES.filter(name => STANDALONE_PROFILE_BUNDLES.includes(name))
-  const layered = OPTIONAL_BUNDLES.filter(name => !standalone.includes(name))
-
-  it.each(standalone)('%s composes its own profile alone over the empty root and stays off the plugin page', (name) => {
-    const { patches } = bundle(name)
-    const warnings: string[] = []
-    const composed = composeEntries([patches], message => warnings.push(message))
-    expect(warnings).toEqual([])
-    const topLevelIds = composed.flatMap(entry => typeof entry.id === 'string' ? [entry.id] : [])
-    expect(topLevelIds.length).toBeGreaterThan(0)
-    expect(topLevelIds).toHaveLength(new Set(topLevelIds).size)
-    expect(HIDDEN_BUNDLES).toContain(name)
-  })
-
-  it.each(layered)('%s composes over the Web profile without a skipped patch', (name) => {
+  it.each(OPTIONAL_BUNDLES)('%s composes over the Web profile without a skipped patch', (name) => {
     const { patches } = bundle(name)
     const warnings: string[] = []
     const composed = composeEntries([...shipped, patches], message => warnings.push(message))
@@ -246,9 +217,10 @@ describe('optional bundles', () => {
       { id: 'optional-tool-session-query', name: '@deepseek-ai/dsh-tool-session-query' },
     ])
     expect(composed.find(row => row.id === 'session-query-sqlite')?.config).toEqual({ path: ':memory:', openAt: 'never' })
-    expect(composed.find(row => row.id === 'session-title-llm')?.disabled).toBe(true)
-    expect(composed.find(row => row.id === 'optional-session-title-all-prompts')?.name)
-      .toBe('@deepseek-ai/dsh-session-title-all-prompts-llm')
+    expect(composed.find(row => row.id === 'session-title-llm')).toMatchObject({
+      name: '@deepseek-ai/dsh-session-title-first-prompt-llm',
+    })
+    expect(composed.find(row => row.id === 'session-title-llm')?.disabled).not.toBe(true)
   })
 
   it('delivers the Schedule service and task page without a Host clock row', () => {

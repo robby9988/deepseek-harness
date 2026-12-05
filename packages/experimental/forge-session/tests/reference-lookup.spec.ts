@@ -246,7 +246,7 @@ describe('PR reference lookup', () => {
       const f = await fixture()
       const p = program(f)
       const [inner, innerResult] = p.nested(1, 'gh pr view 9 -R octo/demo')
-      const middle: ToolExecution = { ...p.root, name: 'cua_run_code', callId: brandString<ToolCallId>('program:ptc:2'), token: Symbol('middle') as ToolExecutionToken, parent: p.root.token }
+      const middle: ToolExecution = { ...p.root, name: 'nested_program', callId: brandString<ToolCallId>('program:ptc:2'), token: Symbol('middle') as ToolExecutionToken, parent: p.root.token }
       f.emit({ ...inner, parent: middle.token }, innerResult)
       f.emit(middle, { isError: false, value: null, content: [] })
       expect(f.execute).not.toHaveBeenCalled()

@@ -1,5 +1,5 @@
 /**
- * Pure ACP transcript and session-log normalizers. They scrub session ids, run cwd, RPC ids,
+ * Pure JSON-RPC transcript and Session-log normalizers. They scrub session ids, run cwd, RPC ids,
  * timestamps, goal lifecycle clocks, and hook duration while preserving semantic payload values.
  * The prompt-text and tool-schema scrubbers stay composable so one scenario per header class can
  * pin prompt and tool-schema sidecars.
@@ -285,7 +285,7 @@ export function tokenizeSessionFixtureCwd(rawLog: string, workspaceCwd?: string)
   const cwd = workspaceCwd ?? (typeof header?.cwd === 'string' ? header.cwd : '')
   const basename = cwd.split(/[\\/]/).at(-1)
   if (basename === undefined || basename.length === 0) {
-    throw new Error('acp-snapshot: cannot tokenize a cwd without a basename')
+    throw new Error('session-snapshot: cannot tokenize a cwd without a basename')
   }
   const ctx: NormalizeContext = { sessionIds: [], cwd }
   return lines.map((line) => {

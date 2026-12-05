@@ -1,5 +1,5 @@
 /** Optional bundles through the shipped Web Loader, live package manager, and real Agent loop. */
-import { executeToolFixture, stepToolNames } from '@deepseek-ai/dsh-tool-testkit'
+import { stepToolNames } from '@deepseek-ai/dsh-tool-testkit'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -11,15 +11,13 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import type { ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { LlmAdapter, type ToolCallId, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-hmr'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
 import type {} from '@deepseek-ai/dsh-permission-presets'
-import type {} from '@deepseek-ai/dsh-session-title-llm'
-import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -31,8 +29,6 @@ const bundles = {
   search: '@deepseek-ai/dsh-experimental-session-search',
   ralph: '@deepseek-ai/dsh-experimental-ralph-bundle',
   terminal: '@deepseek-ai/dsh-experimental-terminal-bundle',
-  badge: '@deepseek-ai/dsh-experimental-badge-skill-bundle',
-  titles: '@deepseek-ai/dsh-experimental-session-titles-bundle',
 } as const
 type Response = StreamChunk[] | ((request: GenerateOptions) => StreamChunk[])
 
@@ -80,7 +76,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     const home = join(temporary, 'home')
     const values = {
       DSH_HOME: home, DSH_AGENTS_HOME: join(temporary, 'agents'), DSH_BUNDLED_SKILL_DIR: join(temporary, 'skills'),
-      DSH_TELEMETRY_DISABLED: '1', TMUX: '', TMUX_PANE: '',
+      TMUX: '', TMUX_PANE: '',
     }
     originalEnvironment = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]))
     Object.assign(process.env, values)
@@ -96,7 +92,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     const profile = app.loadProfileDirectory('bundle-test', directory, installAnchor)
     const profileContext: ProfileContext = {
       name: 'web', dir: directory, patchPath: profile.patchPath, installAnchor, cwd: workspace, home,
-      startedBundles: profile.layers.map(layer => layer.packageName), overlayPaths: [], telemetryDisabledEnv: '1',
+      startedBundles: profile.layers.map(layer => layer.packageName), overlayPaths: [],
     }
     const resolution = await app.createRuntimeResolution({ installAnchor, home, profile })
     const listeners = new Set<() => void>()
@@ -179,7 +175,6 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect(await names()).toEqual(['team_task_create', 'team_task_get', 'team_task_list', 'team_task_update'])
     expect(await names(minimal.agent)).toEqual([process.platform === 'win32' ? 'pwsh' : 'bash', 'read_image'])
     for (const name of ['str_replace_editor', 'session_search', 'terminal_open', 'user_terminal_list', 'ralph']) expect(await names(standard.agent)).not.toContain(name)
-    expect((await ctx.skills.list({ cwd: workspace, scope: standard.agent })).some(skill => skill.name === 'dsh-badge')).toBe(false)
   })
 
   it('generates and executes the PTC SDK for the selected search bundle', async () => {
@@ -236,26 +231,6 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect(await names(reopened.agent)).not.toContain('session_search')
   })
 
-  it('loads the actual badge asset only while its bundle is selected', async () => {
-    const owner = await agent()
-    const load = (callId: string) => executeToolFixture(ctx, {
-      callId: brandString<ToolCallId>(callId), name: 'skill', arguments: { name: 'dsh-badge' },
-      agent: owner.agent, signal: new AbortController().signal,
-    })
-    expect((await load('badge-before')).isError).toBe(true)
-    await select(bundles.badge, true)
-    await turn(owner.agent, 'Load the dsh badge skill.', [
-      toolCallResponse('badge-on', 'skill', { name: 'dsh-badge' }), textResponse('BADGE_DONE'),
-    ])
-    expect(toolResult(owner.agent, 'badge-on')).toContain('powered by dsh')
-    expect(toolResult(owner.agent, 'badge-on')).toContain('dsh-badge.png')
-    const minimal = await agent('minimal')
-    expect((await ctx.skills.list({ cwd: workspace, scope: minimal.agent })).map(skill => skill.name)).toContain('dsh-badge')
-    expect(await names(minimal.agent)).toEqual([process.platform === 'win32' ? 'pwsh' : 'bash', 'read_image'])
-    await select(bundles.badge, false)
-    expect((await load('badge-after')).isError).toBe(true)
-  })
-
   it('runs and closes a real persistent terminal delivered by its bundle', async () => {
     await select(bundles.terminal, true)
     const owner = await agent()
@@ -303,38 +278,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect(await names((await agent()).agent)).not.toContain('ralph')
   })
 
-  it('switches title cadence off/on/off through the live manager', async () => {
-    const titleRequests = (owner: Agent) => owner.session.snapshotEvents().filter(event => event.type === 'session/title-llm-request')
-    const first = await agent()
-    await turn(first.agent, 'First title prompt.', [textResponse('ONE')])
-    await expect.poll(() => titleRequests(first.agent).length).toBe(1)
-    await turn(first.agent, 'Second title prompt.', [textResponse('TWO')])
-    expect(titleRequests(first.agent)).toHaveLength(1)
-    await select(bundles.titles, true)
-    const following = await agent()
-    await turn(following.agent, 'Start a growing conversation.', [textResponse('ONE')])
-    await expect.poll(() => titleRequests(following.agent).length).toBe(1)
-    expect(titleRequests(following.agent)[0]?.data.titleProvider).toBe('session-title-all-prompts-llm')
-    await expect.poll(() => ctx.sessionTitle.get(following.agent.session)?.source.kind).toBe('provider')
-    const currentTitle = ctx.sessionTitle.get(following.agent.session)?.title
-    const firstInput = titleRequests(following.agent)[0]?.data.messages[0]?.content[0]
-    expect(firstInput?.type === 'text' && firstInput.text).toContain('Generate the session title from this JSON array')
-    await turn(following.agent, 'Continue the growing conversation.', [textResponse('TWO')])
-    await expect.poll(() => titleRequests(following.agent).length).toBe(2)
-    expect(titleRequests(following.agent).every(event => event.data.titleProvider === 'session-title-all-prompts-llm')).toBe(true)
-    const followingInput = titleRequests(following.agent)[1]?.data.messages[0]?.content[0]
-    expect(followingInput?.type === 'text' && followingInput.text)
-      .toContain(`Update the session title from this JSON object:\n{"currentTitle":${JSON.stringify(currentTitle)},`)
-    await select(bundles.titles, false)
-    const restored = await agent()
-    await turn(restored.agent, 'Restore first-prompt titles.', [textResponse('ONE')])
-    await expect.poll(() => titleRequests(restored.agent).length).toBe(1)
-    await turn(restored.agent, 'The title stays on the first prompt.', [textResponse('TWO')])
-    expect(titleRequests(restored.agent)).toHaveLength(1)
-    expect(titleRequests(restored.agent)[0]?.data.titleProvider).toBe('session-title-first-prompt-llm')
-  })
-
-  it('composes all five bundles as global tools across every preset', async () => {
+  it('composes all three bundles as global tools across every preset', async () => {
     for (const name of Object.values(bundles)) await select(name, true)
     let coded: Agent | undefined
     for (const preset of ['standard', 'cordis', 'ptc', 'minimal']) {
@@ -343,14 +287,14 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
       if (preset === 'ptc') coded = owner.agent
     }
     if (coded === undefined) throw new Error('the PTC Agent was not created')
-    await turn(coded, 'Read this session lineage and load the badge through one program.', [
+    await turn(coded, 'Read this session lineage and list persistent terminals through one program.', [
       toolCallResponse('combined-program', 'run_code', {
-        code: 'inspect(await tools.session_trace({})); inspect(await tools.skill({ name: "dsh-badge" }));',
-        description: 'Use optional session search and badge together',
+        code: 'inspect(await tools.session_trace({})); inspect(await tools.user_terminal_list({}));',
+        description: 'Use optional session search and terminal tools together',
       }), textResponse('COMBINED_DONE'),
     ])
     expect(toolResult(coded, 'combined-program')).toContain(coded.session.id)
-    expect(toolResult(coded, 'combined-program')).toContain('dsh-badge')
+    expect(coded.session.snapshotEvents().some(event => event.type === 'tool/ptc-dispatch' && event.data.name === 'user_terminal_list')).toBe(true)
     expect(await names()).toEqual(expect.arrayContaining(['session_search', 'terminal_open', 'ralph']))
     for (const name of [...Object.values(bundles)].reverse()) await select(name, false)
     expect(await names((await agent()).agent)).not.toContain('session_search')

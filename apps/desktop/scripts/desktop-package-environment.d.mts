@@ -16,7 +16,7 @@ export const WINDOWS_STANDALONE_IDENTITY: Readonly<{
 export function standaloneWindowsPackageEnvironment(environment?: NodeJS.ProcessEnv): NodeJS.ProcessEnv
 
 /**
- * Validate the explicit standalone marker before selecting its policy and application identity.
+ * Validate the explicit standalone marker before selecting its application identity.
  * @param environment Packaging subprocess environment.
  * @param target Selected runtime target.
  * @returns Whether this is the fork's unsigned Windows x64 distribution.
@@ -32,7 +32,6 @@ export function localMacOSPackageEnvironment(environment?: NodeJS.ProcessEnv): N
 
 /**
  * Read a machine preset when selected, otherwise the target's required dotenv; no ambient release fallback.
- * PACKAGE_TEST_RELEASE_ID overrides the test preset only; blank retains its configured ID.
  * PACKAGE_MACOS_ZIP_COMPRESSION_LEVEL overrides the Mac file setting with 3 or 7; an empty value is invalid.
  * Any defined Mac ZIP override rejects Windows, including an empty value; nonempty Windows overrides reject macOS.
  * PACKAGE_WINDOWS_COMPRESSION_LEVEL selects 3 or 7 for Windows workflow builds; blank retains the file setting.

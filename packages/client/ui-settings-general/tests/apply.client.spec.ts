@@ -17,9 +17,6 @@ import { inject } from '../src/client/index.ts'
 import type { DeveloperToolsRowInjected } from '../src/client/DeveloperToolsRow.tsx'
 import { HostReleasePrompt, type HostReleasePromptInjected } from '../src/client/HostReleasePrompt.tsx'
 import { CloseLabel, HeaderContent, TriggerContent } from '../src/client/chrome.tsx'
-import type { CurrentVersionRowInjected } from '../src/client/CurrentVersionRow.tsx'
-import type { DesktopChannelRowInjected, DesktopChannelToastInjected } from '../src/client/DesktopChannelRow.tsx'
-import type { DesktopChannelBridge } from '../src/types.ts'
 import { GeneralSection } from '../src/client/GeneralSection.tsx'
 import { SettingsDocumentAction } from '../src/client/SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from '../src/client/SettingsDocumentAction.tsx'
@@ -116,7 +113,7 @@ describe('ui-settings-general apply', () => {
     expect(c.ctx.slots.entries('settings.general.group.display.item').filter(row => row.locale === NS).map(row => row.options.id)).toEqual(['developer-tools'])
     const updatesRows = c.ctx.slots.entries('settings.general.group.updates.item').filter(row => row.locale === NS)
     expect(updatesRows.map(row => row.options.id)).toEqual(['current-version'])
-    expect(updatesRows[0]!.inject!().unlock).toBeUndefined()
+    expect(updatesRows[0]!.inject).toBeUndefined()
     expect(c.ctx.slots.entries('settings.onboarding').filter(row => row.locale === NS)).toEqual([])
     const developer = developerToolsRowOf(c)
     expect(developer.hooks.developerTools).toBe(c.ctx.configForms.developerTools.enabled)
@@ -132,62 +129,6 @@ describe('ui-settings-general apply', () => {
       expect(c.ctx.slots.entries(name).find(row => row.component === component)!.locale).toBe(NS)
     }
   }, COLD_BOOT_TIMEOUT_MS)
-
-  it('reports a Coding Tools toggle only when a known value changes to the requested one', async ({ mock, start }) => {
-    const { c } = await client(mock, start)
-    const track = vi.fn()
-    c.ctx.provide('productAnalytics', { enabled: true, track } as never)
-    const form = c.ctx.configForms.get<{ enabled: boolean }>('ui-settings')
-    const snapshot = form.getSnapshot()
-    let value: { enabled: boolean } | undefined = { enabled: false }
-    let accepted = true
-    let now = 100
-    const reads = vi.spyOn(form, 'getSnapshot').mockImplementation(() => ({ ...snapshot, value }))
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
-    const write = vi.spyOn(c.ctx.configForms.developerTools, 'setEnabled').mockImplementation(async (enabled) => {
-      now += 50
-      if (accepted) value = { enabled }
-    })
-    onTestFinished(() => {
-      reads.mockRestore()
-      clock.mockRestore()
-      write.mockRestore()
-    })
-    const row = developerToolsRowOf(c)
-
-    // The event carries the click time, before the write settles.
-    await row.setEnabled(true)
-    expect(track).toHaveBeenCalledExactlyOnceWith('code_work_view_toggle', { is_enabled: true }, 100)
-
-    // Requesting the current value writes but changes nothing.
-    await row.setEnabled(true)
-    expect(write).toHaveBeenCalledTimes(2)
-    expect(track).toHaveBeenCalledOnce()
-
-    // A write that settles without the requested value is not a toggle.
-    accepted = false
-    await row.setEnabled(false)
-    expect(value).toEqual({ enabled: true })
-    expect(track).toHaveBeenCalledOnce()
-
-    // A rejected write reports its failure and no toggle.
-    accepted = true
-    write.mockRejectedValueOnce(new Error('not accepted'))
-    await expect(row.setEnabled(false)).rejects.toThrow('not accepted')
-    expect(track).toHaveBeenCalledOnce()
-
-    // Without a known previous value the change cannot be attributed.
-    value = undefined
-    await row.setEnabled(false)
-    expect(value).toEqual({ enabled: false })
-    expect(track).toHaveBeenCalledOnce()
-
-    value = { enabled: true }
-    now = 300
-    await row.setEnabled(false)
-    expect(track).toHaveBeenCalledTimes(2)
-    expect(track).toHaveBeenLastCalledWith('code_work_view_toggle', { is_enabled: false }, 300)
-  })
 
   it('registers all eight settings dictionaries and frees the seats when its row unloads', async ({ mock, start }) => {
     const { c, settings } = await client(mock, start)
@@ -217,50 +158,6 @@ describe('ui-settings-general apply', () => {
     for (const locale of ['zh', 'en', 'ja', 'es', 'fr', 'de', 'ru', 'pt'] as const) {
       expect(() => { c.ctx.locale.register(NS, locale, {})() }).not.toThrow()
     }
-  })
-
-  it('removes the Desktop channel row and shell subscription when its plugin unloads', async ({ mock, start }) => {
-    const unsubscribe = vi.fn()
-    let state = { channel: 'stable' as 'nightly' | 'stable', unlocked: false, changing: false }
-    const save = vi.fn(async (channel: 'nightly' | 'stable') => {
-      state = { ...state, channel, unlocked: true }
-      return { kind: 'applied' as const, state }
-    })
-    const channels: DesktopChannelBridge = { get: async () => state, set: save,
-      subscribe: () => unsubscribe }
-    const open = vi.fn(async () => {})
-    vi.stubGlobal('dshDesktop', { protocolVersion: 1, updates: { channels,
-      status: async () => ({ phase: 'idle' }), open, subscribe: () => () => {} } })
-    onTestFinished(() => { vi.unstubAllGlobals() })
-    const { c } = await client(mock, start)
-    const versionRow = c.ctx.slots.entries('settings.general.group.updates.item').find(row => row.options.id === 'current-version')!
-    const versionInjected = versionRow.inject!()
-    const versionHooks = versionInjected.hooks as CurrentVersionRowInjected['hooks']
-    const unlock = versionInjected.unlock as CurrentVersionRowInjected['unlock']
-    expect(versionHooks.channel).toBeDefined()
-    expect(unlock).toBeDefined()
-    await unlock!()
-    expect(save).toHaveBeenCalledWith('nightly')
-    const row = c.ctx.slots.entries('settings.general.group.updates.item').find(row => row.options.id === 'desktop-update-channel')!
-    expect(row.options.order).toBe(100)
-    expect(c.ctx.slots.entries('shell.overlay').some(entry => entry.options.id === 'desktop-channel-toast')).toBe(true)
-    const select = row.inject!().select as DesktopChannelRowInjected['select']
-    await select('stable')
-    expect(save).toHaveBeenCalledWith('stable')
-    const toast = c.ctx.slots.entries('shell.overlay').find(entry => entry.options.id === 'desktop-channel-toast')!
-    const injected = toast.inject!()
-    const hooks = injected.hooks as DesktopChannelToastInjected['hooks']
-    const dismiss = injected.dismiss as DesktopChannelToastInjected['dismiss']
-    const openConfiguration = injected.openConfiguration as DesktopChannelToastInjected['openConfiguration']
-    openConfiguration()
-    expect(open).toHaveBeenCalledOnce()
-    expect(hooks.channel.getSnapshot().notice?.outcome).toBe('applied')
-    dismiss(2)
-    expect(hooks.channel.getSnapshot().notice).toBeUndefined()
-    await c.unload(SELF)
-    await c.flush()
-    expect(unsubscribe).toHaveBeenCalledOnce()
-    expect(c.ctx.slots.entries('shell.overlay').some(entry => entry.options.id === 'desktop-channel-toast')).toBe(false)
   })
 
   it('the nav label thunk follows the active locale without re-registration', async ({ mock, start }) => {

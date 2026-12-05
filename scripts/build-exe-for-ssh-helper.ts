@@ -8,7 +8,7 @@ import { build } from 'tsdown'
 import { create as createTar } from 'tar'
 import { verifyRuntimeClosure } from './verify-runtime-closure.ts'
 import { pnpmInvocation, restoreLegacyHoists } from './executable-packaging.ts'
-import { materializeStagedLinks, deduplicateStagedWorkspacePackages } from './build-exe-for-python-sdk-staging.ts'
+import { materializeStagedLinks, deduplicateStagedWorkspacePackages } from './executable-staging.ts'
 import { resolveLinuxNodePtyAddon } from './executable-native-pty.ts'
 import { artifactManifestSchema, fileDigest, payloadFiles, SSH_HELPER_TARGETS, verifyPayload, type SshHelperTarget } from './ssh-helper/artifact.ts'
 import { probeHelper } from './ssh-helper/probe.ts'
@@ -115,7 +115,7 @@ export async function buildSshHelper(argv: string[]): Promise<void> {
   if (!values['dry-run'] && selected !== host) throw new Error(`SSH helper target ${selected} requires its native host; current host is ${host}`)
   const target = selected as SshHelperTarget
   const definition = await manifest(join(root, closureDirectory, 'package.json'))
-  const closure = await verifyRuntimeClosure(root, `${closureDirectory}/package.json`, false)
+  const closure = await verifyRuntimeClosure(root, `${closureDirectory}/package.json`)
   if (closure.failures.length > 0) throw new Error(`SSH helper runtime dependencies are incomplete:\n${closure.failures.join('\n')}`)
   const output = resolve(root, values.output ?? 'dist-exe/ssh-helper')
   if (values['dry-run']) {

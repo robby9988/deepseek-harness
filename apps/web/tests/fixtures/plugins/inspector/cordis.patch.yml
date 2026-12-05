@@ -1,0 +1,3 @@
+- insert:
+    - id: experimental-inspector
+      name: '../../../../../../packages/experimental/inspector/src/index.ts'

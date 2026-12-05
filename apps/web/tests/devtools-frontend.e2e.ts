@@ -12,7 +12,7 @@ it('serves the built DevTools frontend under its own path without rebuilding Dev
   })
   const scaffold = await launchWebScaffold({
     profile: { packages: [{
-      dir: fileURLToPath(new URL('../../../packages/experimental/inspector-profile', import.meta.url)), enabled: true,
+      dir: fileURLToPath(new URL('./fixtures/plugins/inspector', import.meta.url)), enabled: true,
     }], hmr: false },
     extraOverlayPath: [
       fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),

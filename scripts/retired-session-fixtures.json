@@ -1,0 +1,366 @@
+[
+  {
+    "path": "apps/cli/tests/profiles/acp/tests/goal-expected/goal-round-driver/session.jsonl",
+    "sha256": "6685ed107192484a95218e9a543cbdeaddab77fc5e52811976fe4da6e809037d"
+  },
+  {
+    "path": "apps/cli/tests/profiles/acp/tests/goal-expected/goal-wrapup/session.jsonl",
+    "sha256": "0191d79cb5b79c0293f14adac765ee87f0e08d9bdaad296e005108d6778d95d0"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/record-suite/rec-child/session.1.jsonl",
+    "sha256": "6891848296eec2a2df74b1fda600a03038b2f99bb97b9f85d23d6522f877cdf4"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/record-suite/rec-child/session.1.v3.jsonl",
+    "sha256": "00e74995604f72351d03842a26b65b923cf8f6b6fb7573c10e5d6026b0a382ad"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/record-suite/rec-child/session.jsonl",
+    "sha256": "8d8bf31a6bdcd37718acd5d20dfe9d775c5f74b2b36b3b83a26a1b4472d61d68"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/record-suite/rec-child/session.v3.jsonl",
+    "sha256": "73936cf615d23eb2533618891e5ed1686cf69452a09b41dcc273ff50d92734cb"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/record-suite/rec-pin/session.1.jsonl",
+    "sha256": "5162f671e0204641e30f5cb18613cd06aedcdd57e6e9b83b9b152d3f3909f318"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/record-suite/rec-pin/session.jsonl",
+    "sha256": "bbdb0438325db65349d66d8a0520a3297fa5c26737db9fa3a34d078c97d8dfee"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/record-suite/rec-pin/session.v3.jsonl",
+    "sha256": "2234895864065742783807b4e9fa76ca4f2d7e521888017b83d04395ee0af82a"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/record-suite/rec-skip/session.jsonl",
+    "sha256": "e317656084af1618f7a202698a7e9b688f3f8ce9e6ddea79f657b135fcadddba"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/authored-error/session.jsonl",
+    "sha256": "354f24d129daefcbd9a7e9fa971b4b8b232d1784a5e0d057ae42e124dacd8187"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/authored-error/session.v2.jsonl",
+    "sha256": "c400c28049a4375d22e5e712d316c76c0c0e018688aab4b091364f6c0106dc31"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/blocked-log/session.jsonl",
+    "sha256": "ad26d547ace470bdf1c4fd20eaeedc965c6dc72e67524cb46056bda8fe9c3513"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/blocked-log/session.v2.jsonl",
+    "sha256": "5e8ce36128757f0e1f27235d253adc3483410851d041db67d0b9f01cad668e3b"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/no-model/session.jsonl",
+    "sha256": "e317656084af1618f7a202698a7e9b688f3f8ce9e6ddea79f657b135fcadddba"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/pin-turn/session.jsonl",
+    "sha256": "80b3243a448cc236e9c61d737fe846154e2db260eb094574c00dccde82aba783"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/pin-turn/session.v2.jsonl",
+    "sha256": "a5e4d3798665bd373af7fed54e13bc4320d5b0465871dd2392f0f4f4ee1567dc"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/pin-turn/session.v3.jsonl",
+    "sha256": "5958c746adb8cc8ddf45e82e9739ecb3bca8272b534a5a722ec313fdceb96da4"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/plain-turn/session.1.jsonl",
+    "sha256": "145b6c7445d9f7be41ae51d6a3f86dd6f1dd2333b8c7f6c3cc2db97fd96db9fe"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/plain-turn/session.1.v2.jsonl",
+    "sha256": "f18eee7ac5b9f7ace64c421b76615a448c61ba632d6c94067193b0f9cb5e821b"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/plain-turn/session.1.v3.jsonl",
+    "sha256": "1429c3dddf5a41a531163acdc7f493f743223e2047cd7ba7882bb70befd62a9c"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/plain-turn/session.jsonl",
+    "sha256": "3e26461ab3c5817a836568b8ee9f3e2c3fd6d50e639019ce6c4b0dba224bcffd"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/plain-turn/session.v2.jsonl",
+    "sha256": "d8af023608c6727ec85dd4bca1c2ffa48b3126138f1998e0b327aab860e78c52"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/plain-turn/session.v3.jsonl",
+    "sha256": "4be1238bbaa4edeff2d30858a147430544d04be5c55669fa7ea873640b79bf53"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/shared-pin/session.jsonl",
+    "sha256": "d9fc44893a3f268d663133b7cd25a965796e716f5bcdfe2bca8d24841e5f579b"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/shared-pin/session.v2.jsonl",
+    "sha256": "c7f03889db8a12413c2cfd8d4fdfdca187ab3c649e8dfe56d67d31e5dbce2fdb"
+  },
+  {
+    "path": "packages/test-support/session-snapshot/tests/fixtures/suite/shared-pin/session.v3.jsonl",
+    "sha256": "c69325289554b907c9dc6a9f1e1b17741d477e65e3196de6c4dcf679998a506b"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced-ptc/session.v4.jsonl",
+    "sha256": "7f0c6dcc101d9bf071dac94e70ac98af25af3412e839bb95753e08e55ac30683"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced/session.1.v2.jsonl",
+    "sha256": "e5b8bb5021fe35d4e8ed71b322b49afd40c4211b215be8e16b60cbc58dc85f1c"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced/session.1.v3.jsonl",
+    "sha256": "fe70027dfb85cb70ac2b6bf4bd041eab11f4243bba582c69628310b798324ced"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced/session.1.v4.jsonl",
+    "sha256": "aaeb9e3005b908bb3fce6bcbf78a429c32f4058f048bbc7c5188db14742eb070"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced/session.2.v2.jsonl",
+    "sha256": "a60ac14c55663cabc88ff79be07e92001325b96035b328652483ee73bc604235"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced/session.2.v3.jsonl",
+    "sha256": "a4404453d13975efa2da74230f81c1b72fe02db6355f38983ebc546c0b2c8af1"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced/session.2.v4.jsonl",
+    "sha256": "54bf7a7109d3348e0ab2e4f3718a53e7effe739afeb54674429bdfcf5ed0a3ba"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced/session.v2.jsonl",
+    "sha256": "527187eece07d5f44a340957fa6c6266468b2dfabe320a7dfe806fa4307b8427"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced/session.v3.jsonl",
+    "sha256": "373acdf28a3f82144a80b781da8081f8b035bbb9c591b9c766c73c74df9d75a6"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/advanced/session.v4.jsonl",
+    "sha256": "f041b8536b3c8b04a8cd587a9df5fe8eb09a5a300bbf3ce3de40cea590e337d3"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/restart/session.1.v2.jsonl",
+    "sha256": "450dda3c33e71d5e5c70f12c251b6c0017c2e27135906e94e019e8e171af920a"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/restart/session.1.v3.jsonl",
+    "sha256": "8b246a1d699900a88de1d51762dbe4e82d6bdb521cd908bb9fc44a0af2209a58"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/restart/session.1.v4.jsonl",
+    "sha256": "67cb24427d6d0aa9610d95f042869b7594ac05fab4c50ae802d13af213577584"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/restart/session.2.v2.jsonl",
+    "sha256": "dba52bed4c883b59989ab0ff1755b2b2bb040bb1e1e2660517cb2c406958815c"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/restart/session.2.v3.jsonl",
+    "sha256": "cc007bddb8773bf9f5dbc10d53b8c07e7c7b7c260fa8b904ba5ac08f15348608"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/restart/session.2.v4.jsonl",
+    "sha256": "b7996a329aae85142d8e55a013927e7a61a6aefb3f175b183afca2fc21f91e03"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/scheduler-recovery/session.v3.jsonl",
+    "sha256": "ecdab33241dea0eed82d4449a860cf04029790ced3028cd1ec15b7ce7bfebd14"
+  },
+  {
+    "path": "scripts/snapshots/python-sdk-single-exe/scheduler-recovery/session.v4.jsonl",
+    "sha256": "189e26a424512ac35851dc85dbce637feff2f45fb83e96522db98dc12e5303e8"
+  },
+  {
+    "path": "snapshots/acp/cancel-tool-calls/session.v2.jsonl",
+    "sha256": "5839334e178e1c2b099d3320be1dcf21c89daa048db40b5d987e26fc7c1de6bb"
+  },
+  {
+    "path": "snapshots/acp/cancel-tool-calls/session.v3.jsonl",
+    "sha256": "1565608ed225e67d397560ba585d8fc13966e6cd4f05f3c7752065293775a766"
+  },
+  {
+    "path": "snapshots/acp/cancel-tool-calls/session.v4.jsonl",
+    "sha256": "c24383f74291f44d3fd8b40d6bb7aa4391c99853a75b409eed29eb358b9e557b"
+  },
+  {
+    "path": "snapshots/acp/cancel/session.v2.jsonl",
+    "sha256": "d239fead031084d430aadabae7848dc3d0044a4f3dd4367d6887d149aefa1387"
+  },
+  {
+    "path": "snapshots/acp/cancel/session.v3.jsonl",
+    "sha256": "bca5ee6d29ac3a1fa669ed1ad45135a1b7f212e5e905313882a37f882e739884"
+  },
+  {
+    "path": "snapshots/acp/cancel/session.v4.jsonl",
+    "sha256": "a644d59271f1c625af2361947fa10ea7a37eed00d4ebeb6cce9c7ff37ec53d45"
+  },
+  {
+    "path": "snapshots/acp/escalation-approved/session.v2.jsonl",
+    "sha256": "b2ae9eb4084e67d55e730b0439b7eb4144113b9d51d317176aada6358e15c035"
+  },
+  {
+    "path": "snapshots/acp/escalation-approved/session.v3.jsonl",
+    "sha256": "7034cb23ac1eaedf211ad701f2cb3835ae9111cc4f555678ab44d2c7b9cbc01b"
+  },
+  {
+    "path": "snapshots/acp/escalation-approved/session.v4.jsonl",
+    "sha256": "ca7dde295fdecf3bb44201980c30e90369da55d1bc007cb91c4573e6af0aa24e"
+  },
+  {
+    "path": "snapshots/acp/escalation-rejected/session.v2.jsonl",
+    "sha256": "d574f5bdb56fc72212417875e3faf111e8e8feae0eef93ae69c62ef986e28413"
+  },
+  {
+    "path": "snapshots/acp/escalation-rejected/session.v3.jsonl",
+    "sha256": "3923bdb699fdc06fbeebed86cae8ed33e7ce376e8ca7b5ee556c5fd0f1ffe22c"
+  },
+  {
+    "path": "snapshots/acp/escalation-rejected/session.v4.jsonl",
+    "sha256": "a1483c764eeac9bde29947c28dad67234850fa9b51e9c12a86158ed507f682c5"
+  },
+  {
+    "path": "snapshots/acp/fs-escalation-approved/session.v2.jsonl",
+    "sha256": "ad1683db8fe83868629a9ce506a689af0f6922b06c6b99a41589cb9f92ba9715"
+  },
+  {
+    "path": "snapshots/acp/fs-escalation-approved/session.v3.jsonl",
+    "sha256": "e5e84a9b9dadd102dae8bc36232f10b6c1ecbe3d3ac22074b2c436454d173060"
+  },
+  {
+    "path": "snapshots/acp/fs-escalation-approved/session.v4.jsonl",
+    "sha256": "76b22235c5e8c0a2b17f7ae343830286e282cee79597bf21c691cf8ae23d8dda"
+  },
+  {
+    "path": "snapshots/acp/fs-same-mode/session.v3.jsonl",
+    "sha256": "4f27138ea94a7c1951aa2f60ca25d4d2f107ac0419e86b12f2420b3e3a803543"
+  },
+  {
+    "path": "snapshots/acp/fs-same-mode/session.v4.jsonl",
+    "sha256": "943974bdcf08e8b25f80cb371e82e3f9cf1de3cd4b1255c0c7d30a8de4b996ff"
+  },
+  {
+    "path": "snapshots/acp/handshake/session.v2.jsonl",
+    "sha256": "2eef98271d4be3fcbff23176954f8dc0a4726deb43e15152020450aef0c8dd9f"
+  },
+  {
+    "path": "snapshots/acp/handshake/session.v3.jsonl",
+    "sha256": "1d8d554d6e472983598dfabb92cedd43f9561aa8bd86c1f3c8c043dbe3657ba2"
+  },
+  {
+    "path": "snapshots/acp/image-compaction/session.v2.jsonl",
+    "sha256": "9145a45400851373ec718e8ef30a0fe39a2d05d096b41fbb531954eb54fa5868"
+  },
+  {
+    "path": "snapshots/acp/image-compaction/session.v3.jsonl",
+    "sha256": "cb09a89fdbd336ac821d964392f11160ae38ad53240ddf2ea7e2dd2b53f1fb34"
+  },
+  {
+    "path": "snapshots/acp/image-compaction/session.v4.jsonl",
+    "sha256": "27ef3615146b9be130d2fc95945d1c6a16c7fb0c14128876413243f2eae3dc94"
+  },
+  {
+    "path": "snapshots/acp/reject-extra-dirs/session.v2.jsonl",
+    "sha256": "2eef98271d4be3fcbff23176954f8dc0a4726deb43e15152020450aef0c8dd9f"
+  },
+  {
+    "path": "snapshots/acp/reject-extra-dirs/session.v3.jsonl",
+    "sha256": "1d8d554d6e472983598dfabb92cedd43f9561aa8bd86c1f3c8c043dbe3657ba2"
+  },
+  {
+    "path": "snapshots/sdk/cua-run-code/session.v4.jsonl",
+    "sha256": "7553a3413c4c943cc9de0e72a7fa5fc8d2851c67a42cc4c31155588ffb8a25bb"
+  },
+  {
+    "path": "snapshots/sdk/session-title-stability/session.v4.jsonl",
+    "sha256": "28df2a68b3f279217b706b72a62d8ac5aacc8a0e62ede51f1339205e5a7c2533"
+  },
+  {
+    "path": "snapshots/session/browser-use-stagehand-native/session.v3.jsonl",
+    "sha256": "5b517413691b01ab28e4e5af1800eaa4636d3f0585f6bbcdbde85aa384ead8b0"
+  },
+  {
+    "path": "snapshots/session/browser-use-stagehand-native/session.v4.jsonl",
+    "sha256": "24a5d9f415efdd6853cb338c8b2052321621a3f6afde142b138b4deae13e1fa2"
+  },
+  {
+    "path": "snapshots/session/computer-use-cua-driver-mcp-ptc-scoped/session.v4.jsonl",
+    "sha256": "cd5e7f0e301195e7f558c9379d514c0b30163a672bd259595717bd3fed8b8582"
+  },
+  {
+    "path": "snapshots/session/computer-use-cua-driver-mcp-ptc/session.v4.jsonl",
+    "sha256": "cd5e7f0e301195e7f558c9379d514c0b30163a672bd259595717bd3fed8b8582"
+  },
+  {
+    "path": "snapshots/session/computer-use-cua-driver-mcp/session.v3.jsonl",
+    "sha256": "9d1962b758b297f825dae2d1f00ea883f8a811fa1ba16ca3eecdb587afded746"
+  },
+  {
+    "path": "snapshots/session/computer-use-cua-driver-mcp/session.v4.jsonl",
+    "sha256": "22e8c3fc0b2bcbc45753ee2e37fcfafab5554f85801224a84420df91580fe09b"
+  },
+  {
+    "path": "snapshots/session/computer-use-cua-driver-native/session.v3.jsonl",
+    "sha256": "991911bdde84ef16ec99f6b1e26e7d6c0a0dc3bfc0110d8fba886906cae392f1"
+  },
+  {
+    "path": "snapshots/session/computer-use-cua-driver-native/session.v4.jsonl",
+    "sha256": "d7005799f97a2a6d5ff2c9a6be4e745118b75434ded1b5973722699eccdc47dd"
+  },
+  {
+    "path": "snapshots/session/cua-native-scoped/session.v4.jsonl",
+    "sha256": "006887ec2c3b51ec47f5a808f0c832fb4e63850a767ca57fc185589587139ef7"
+  },
+  {
+    "path": "snapshots/session/cua-native/session.v4.jsonl",
+    "sha256": "11d76928101c86a888e2195515bc64b9644ec181d9769d1db8be0609423739b0"
+  },
+  {
+    "path": "snapshots/session/cua-posttool-block/session.v4.jsonl",
+    "sha256": "2153d247eecd3a17576bbdc5002bc9e9f105dbce0b5d929c80d286de127ed951"
+  },
+  {
+    "path": "snapshots/session/cua-ptc-scoped/session.v4.jsonl",
+    "sha256": "24538b9292b40e78cd7f74beef74439812bee234a927533349dd6b09e422cccd"
+  },
+  {
+    "path": "snapshots/session/cua-ptc/session.v4.jsonl",
+    "sha256": "8b6d8f5307ebf7a6a1523e862e369c9283ef3ae4f4238f378bdb3b09ffd67f92"
+  },
+  {
+    "path": "snapshots/session/cua-run-code-ptc-scoped/session.v4.jsonl",
+    "sha256": "7c7d36d1c174236f0168e6d4e89cab7ca7a0095971c24f37cfcb2dfb742078d4"
+  },
+  {
+    "path": "snapshots/session/cua-run-code-ptc/session.v4.jsonl",
+    "sha256": "72a8b340b9a94d183a29c6b975c3c01e51ba50ea8112432ceaeab7e0690d4cd9"
+  },
+  {
+    "path": "snapshots/session/cua-run-code-scoped/session.v4.jsonl",
+    "sha256": "ea6807084ff6a61d8676a0af6db88a792b3f09a1c4e037d05acb7122cc47b7d3"
+  },
+  {
+    "path": "snapshots/session/cua-run-code/session.v4.jsonl",
+    "sha256": "2acbab19bea7a59c8d911dff81b5168870b958b87fdc08c7b0b4803fb69ca8dd"
+  },
+  {
+    "path": "snapshots/web/connector-recommendations/session.v4.jsonl",
+    "sha256": "e5175cee12fb0233b4b9f08f9cbc3ebea941be6c1a67b669a7e044f3768bab91"
+  },
+  {
+    "path": "snapshots/web/creation-recommendations/session.v4.jsonl",
+    "sha256": "5d8a2af42fa0332381627fbeb68496d041792d67f5bdbc0da5755a2da5a0be57"
+  },
+  {
+    "path": "snapshots/web/plugin-recommendations/session.v4.jsonl",
+    "sha256": "4019a6a755490b0d02a4206609be726bb7f0138ab0f9f0d7eaaf1a8d8a63916e"
+  }
+]

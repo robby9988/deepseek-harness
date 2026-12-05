@@ -5,7 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { BrowserUseProviderName } from '../src/types.ts'
 
 const MCP = brandString<BrowserUseProviderName>('playwright-mcp')
-const NATIVE = brandString<BrowserUseProviderName>('stagehand')
+const ALTERNATE = brandString<BrowserUseProviderName>('test-provider')
 
 describe('browser-use provider registration', () => {
   it('rejects a second provider and permits registration after disposal', async () => {
@@ -16,13 +16,13 @@ describe('browser-use provider registration', () => {
       const dispose = ctx.browserUse.register(MCP)
       expect(ctx.browserUse.providerName).toBe(MCP)
       expect(() => ctx.browserUse.register(MCP)).toThrow('already registered')
-      expect(() => ctx.browserUse.register(NATIVE)).toThrow('playwright-mcp')
+      expect(() => ctx.browserUse.register(ALTERNATE)).toThrow('playwright-mcp')
       await dispose()
       expect(ctx.browserUse.providerName).toBeUndefined()
-      const disposeNative = ctx.browserUse.register(NATIVE)
+      const disposeAlternate = ctx.browserUse.register(ALTERNATE)
       await dispose()
-      expect(ctx.browserUse.providerName).toBe(NATIVE)
-      await disposeNative()
+      expect(ctx.browserUse.providerName).toBe(ALTERNATE)
+      await disposeAlternate()
       expect(ctx.browserUse.providerName).toBeUndefined()
     } finally {
       await ctx.fiber.dispose()
@@ -42,8 +42,8 @@ describe('browser-use provider registration', () => {
       expect(ctx.browserUse.providerName).toBe(MCP)
       await provider.dispose()
       expect(ctx.browserUse.providerName).toBeUndefined()
-      ctx.browserUse.register(NATIVE)
-      expect(ctx.browserUse.providerName).toBe(NATIVE)
+      ctx.browserUse.register(ALTERNATE)
+      expect(ctx.browserUse.providerName).toBe(ALTERNATE)
     } finally {
       await ctx.fiber.dispose()
     }
