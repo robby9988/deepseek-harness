@@ -172,15 +172,16 @@ export function retireProfilePatches(patches: readonly PatchOptions[]): PatchOpt
   for (const patch of copied) {
     if (Array.isArray(patch.insert)) collectOwners(patch.insert, owners)
     const owner = patch.name !== undefined ? patch.name : patch.id === undefined ? undefined : owners.get(patch.id)
+    const config: unknown = patch.config
     // A group replacement can carry entries without repeating its original group marker.
-    if (Array.isArray(patch.config) && (groupRow(patch) || (patch.id !== undefined && groups.has(patch.id)))) {
-      patch.config = filterRows(patch.config as EntryOptions[], removed)
+    if (Array.isArray(config) && (groupRow(patch) || (patch.id !== undefined && groups.has(patch.id)))) {
+      patch.config = filterRows(config as EntryOptions[], removed)
       collectIds(patch.config as EntryOptions[], retainedIds, groups)
       collectOwners(patch.config as EntryOptions[], owners)
     } else if (owner === '@deepseek-ai/dsh-agent-preset'
-      && typeof patch.config === 'object' && patch.config !== null && Array.isArray(patch.config.plugins)) {
+      && typeof config === 'object' && config !== null && 'plugins' in config && Array.isArray(config.plugins)) {
       // A config-only overlay inherits its declared owner's interpretation of `plugins`.
-      patch.config.plugins = filterRows(patch.config.plugins as EntryOptions[], removed)
+      config.plugins = filterRows(config.plugins as EntryOptions[], removed)
     }
   }
   return copied.filter((patch) => {

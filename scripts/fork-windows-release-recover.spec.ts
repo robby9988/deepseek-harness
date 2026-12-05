@@ -86,8 +86,8 @@ describe('Windows release recovery source', () => {
     'different job source', 'different artifact source', 'different artifact digest',
   ])('validates the original build with %s', (scenario) => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-recovery-source-'))
-    onTestFinished(() => rmSync(root, { recursive: true, force: true }))
-    const write = (name: string, value: unknown) => writeFileSync(join(root, name), JSON.stringify(value))
+    onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
+    const write = (name: string, value: unknown) => { writeFileSync(join(root, name), JSON.stringify(value)) }
     const repo = { full_name: 'robby9988/deepseek-harness', id: Number(environment.SOURCE_REPOSITORY_ID) }
     const tagSha = scenario === 'tag moved before verification' ? otherSha
       : scenario === 'invalid source SHA' ? environment.RELEASE_TAG : sourceSha
