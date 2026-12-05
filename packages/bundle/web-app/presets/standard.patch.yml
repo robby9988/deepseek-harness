@@ -1,6 +1,5 @@
-# Agent preset standard: keeps DeepSeek Harness's signature capabilities
-# (subagents, workflow, skills, plan mode, goals, schedules, interactive tools)
-# and their operational prompts enabled, while trimming meta/dev bloat and
+# Agent preset standard: keeps DeepSeek Harness's capabilities and plugin
+# tooling enabled while keeping periodic time-context reminders disabled and
 # tightening context budgets.
 - insert:
     - id: preset-standard
@@ -116,16 +115,13 @@
               searchTimeoutMs: 60000
           - id: tool-cordis
             name: '@deepseek-ai/dsh-tool-cordis'
-            disabled: true
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
-            disabled: true
           - id: tool-document
             name: '@deepseek-ai/dsh-tool-document'
-            disabled: true
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
-            disabled: true
+            disabled: !!js "!ctx.get('profileContext')"
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
