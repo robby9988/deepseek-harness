@@ -93,6 +93,12 @@ export const SessionTitleLlmConfigFields = {
   model: z.string(),
 }
 
+/** Shared Loader field schemas for title-length targets with no defaults. */
+export const SessionTitleTargetConfigFields = {
+  targetWords: z.number().step(1).min(1).required(),
+  targetCjkCharacters: z.number().step(1).min(1).required(),
+}
+
 /** Shared Loader schema with no library defaults. */
 export const SessionTitleLlmConfigSchema: z<SessionTitleLlmConfig> = z.object(SessionTitleLlmConfigFields)
 
@@ -289,3 +295,13 @@ export async function executeSessionTitleLlm(
   const finish = terminalFinish(assembler.finish)
   return { blocks: assembler.blocks(), finish, model: route }
 }
+
+export {
+  buildSessionTitleSystemPrompt,
+  extractSessionTitleFromResponse,
+  frameSessionTitleMessages,
+  resolveSessionTitleTargetConfig,
+  selectLowestReasoningEffort,
+  type ResolvedSessionTitleTargetConfig,
+  type SessionTitleTargetConfig,
+} from './provider.ts'
