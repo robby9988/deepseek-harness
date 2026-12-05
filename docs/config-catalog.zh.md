@@ -3836,12 +3836,12 @@ export interface Config {
 ## `@deepseek-ai/dsh-session-title-first-prompt-llm`
 
 - `inject`: `sessionTitle` · `llm` · `sessions`
-- `refs`: [`SessionTitleLlmConfig`](../packages/session/session-title-llm/src/index.ts)
-- `source`: [`packages/session/session-title-first-prompt-llm/src/index.ts:30`](../packages/session/session-title-first-prompt-llm/src/index.ts)
+- `refs`: [`SessionTitleTargetConfig`](../packages/session/session-title-llm/src/index.ts)
+- `source`: [`packages/session/session-title-first-prompt-llm/src/index.ts:24`](../packages/session/session-title-first-prompt-llm/src/index.ts)
 
 ```ts config-catalog
 /** Required execution controls plus this provider's title-length targets; no defaults. */
-export interface Config extends SessionTitleLlmConfig {
+export interface Config extends SessionTitleTargetConfig {
   /** Target word count for non-CJK titles. */
   readonly targetWords: number
   /** Target character count for Chinese, Japanese, or Korean titles. */
