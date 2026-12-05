@@ -18,6 +18,11 @@ fiber 是一个已加载的插件实例，包含其生命周期状态、经过�
  * when the fiber unloads, whichever comes first. Calling the disposer twice
  * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
  * already disposed, and `TypeError` if `execute` returns an invalid shape.
+ * Cleanup continues after failures and awaits each asynchronous disposer.
+ * Direct disposal throws the single failure unchanged, or an `AggregateError`
+ * containing multiple failures in cleanup order. Fiber unload logs failures.
+ * Setup failures remain unchanged; rollback failures are logged with the
+ * setup failure as their cause after all collected cleanup completes.
  *
  * @param execute — the effect body; see {@link Effect} for accepted shapes.
  * @param label — effect label shown in `getEffects()` diagnostics.
@@ -29,14 +34,14 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 在此 fiber 上注册一个支持清理的作用。
 
-`execute` 会立即运行；它产生的清理函数将被收集，并在调用返回的清理函数或卸载 fiber 时按相反顺序运行，以先发生者为准。重复调用清理函数不会产生任何效果。如果 fiber 已经 dispose（资源释放），则抛出 `CordisError('INACTIVE_EFFECT')`；如果结构无效，则抛出 `TypeError`，表示 `execute` 返回了不受支持的结果。
+`execute` 会立即运行；它产生的清理函数将被收集，并在调用返回的清理函数或卸载 fiber 时按相反顺序运行，以先发生者为准。重复调用清理函数不会产生任何效果。如果 fiber 已经 dispose（资源释放），则抛出 `CordisError('INACTIVE_EFFECT')`；如果结构无效，则抛出 `TypeError`，表示 `execute` 返回了不受支持的结果。清理会在某项失败后继续执行，并等待每个异步清理函数。直接调用清理函数时，单个失败原样抛出；多个失败按清理顺序放入 `AggregateError`。fiber 卸载会记录这些失败。初始化失败保持不变；回滚失败会在所有已收集的清理完成后记录，并以初始化失败作为其 cause。
 
 - `execute`：作用主体；可接受的结构见 `Effect`。
 - `label`：在 `getEffects()` 诊断信息中显示的作用标签。
 
 **返回**一个用于撤销该作用的清理函数，并在清理完成后结算。
 
-[源码](../../vendor/cordis/src/fiber.ts#L443)
+[源码](../../vendor/cordis/src/fiber.ts#L448)
 
 ### ctx.fiber
 
@@ -185,6 +190,11 @@ assertActive()
  * when the fiber unloads, whichever comes first. Calling the disposer twice
  * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
  * already disposed, and `TypeError` if `execute` returns an invalid shape.
+ * Cleanup continues after failures and awaits each asynchronous disposer.
+ * Direct disposal throws the single failure unchanged, or an `AggregateError`
+ * containing multiple failures in cleanup order. Fiber unload logs failures.
+ * Setup failures remain unchanged; rollback failures are logged with the
+ * setup failure as their cause after all collected cleanup completes.
  *
  * @param execute — the effect body; see {@link Effect} for accepted shapes.
  * @param label — effect label shown in `getEffects()` diagnostics.
@@ -196,14 +206,14 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 在此 fiber 上注册一个支持清理的作用。
 
-`execute` 会立即运行；它产生的清理函数将被收集，并在调用返回的清理函数或卸载 fiber 时按相反顺序运行，以先发生者为准。重复调用清理函数不会产生任何效果。如果 fiber 已经 dispose，则抛出 `CordisError('INACTIVE_EFFECT')`；如果结构无效，则抛出 `TypeError`，表示 `execute` 返回了不受支持的结果。
+`execute` 会立即运行；它产生的清理函数将被收集，并在调用返回的清理函数或卸载 fiber 时按相反顺序运行，以先发生者为准。重复调用清理函数不会产生任何效果。如果 fiber 已经 dispose，则抛出 `CordisError('INACTIVE_EFFECT')`；如果结构无效，则抛出 `TypeError`，表示 `execute` 返回了不受支持的结果。清理会在某项失败后继续执行，并等待每个异步清理函数。直接调用清理函数时，单个失败原样抛出；多个失败按清理顺序放入 `AggregateError`。fiber 卸载会记录这些失败。初始化失败保持不变；回滚失败会在所有已收集的清理完成后记录，并以初始化失败作为其 cause。
 
 - `execute`：作用主体；可接受的结构见 `Effect`。
 - `label`：在 `getEffects()` 诊断信息中显示的作用标签。
 
 **返回**一个用于撤销该作用的清理函数，并在清理完成后结算。
 
-[源码](../../vendor/cordis/src/fiber.ts#L443)
+[源码](../../vendor/cordis/src/fiber.ts#L448)
 
 ### fiber.getEffects()
 
@@ -220,7 +230,7 @@ getEffects()
 
 **返回**：每个带标签的活动作用对应一棵 `EffectMeta` 树。
 
-[源码](../../vendor/cordis/src/fiber.ts#L596)
+[源码](../../vendor/cordis/src/fiber.ts#L624)
 
 ### fiber.rawConfig
 
@@ -232,7 +242,7 @@ get rawConfig(): unknown
 
 保留供下次激活使用的原始输入，不执行表达式求值或验证。
 
-[源码](../../vendor/cordis/src/fiber.ts#L671)
+[源码](../../vendor/cordis/src/fiber.ts#L699)
 
 ### fiber.effectiveConfig
 
@@ -247,7 +257,7 @@ get effectiveConfig(): unknown
 
 传给插件激活过程或最近一次成功保留实例的更新的对象。候选配置求值不发布结果；volatile 更新保留其中的引用。激活前为 undefined，卸载后仍可读取；需要运行中实例的调用方还应检查 `state`。
 
-[源码](../../vendor/cordis/src/fiber.ts#L686)
+[源码](../../vendor/cordis/src/fiber.ts#L714)
 
 ### fiber.resolveConfig(config)
 
@@ -270,7 +280,7 @@ resolveConfig(config: unknown): unknown
 
 **返回**候选配置的解析结果，保留 schema 返回对象的身份。
 
-[源码](../../vendor/cordis/src/fiber.ts#L698)
+[源码](../../vendor/cordis/src/fiber.ts#L726)
 
 ### fiber.await()
 
@@ -288,7 +298,7 @@ async await()
 
 **返回**：进入稳定状态后的此 fiber。
 
-[源码](../../vendor/cordis/src/fiber.ts#L776)
+[源码](../../vendor/cordis/src/fiber.ts#L804)
 
 ### fiber.restart()
 
@@ -306,7 +316,7 @@ dispose 此插件，并立即使用其当前配置重新加载。
 
 **返回**一个在重新加载完成后兑现的 promise。
 
-[源码](../../vendor/cordis/src/fiber.ts#L790)
+[源码](../../vendor/cordis/src/fiber.ts#L818)
 
 ### fiber.update(config, noSave?)
 
@@ -328,7 +338,7 @@ update(config: any, noSave = false): Awaitable<void>
 
 **返回** 可等待的更新或重启结果；同步监听器处理更新时为 undefined。
 
-[源码](../../vendor/cordis/src/fiber.ts#L805)
+[源码](../../vendor/cordis/src/fiber.ts#L833)
 
 ## Effect
 
