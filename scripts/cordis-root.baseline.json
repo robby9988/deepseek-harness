@@ -74,9 +74,6 @@
   "packages/settings/settings/src/index.ts": {
     "3755d2978651498c26c74bf7d3552cae5dd33d7f28e3c405cd282098e40a7c58": 1
   },
-  "packages/test-support/session-snapshot/tests/fixtures/subagent-send-message-fence.ts": {
-    "3755d2978651498c26c74bf7d3552cae5dd33d7f28e3c405cd282098e40a7c58": 4
-  },
   "packages/typert/protocol/src/index.ts": {
     "3755d2978651498c26c74bf7d3552cae5dd33d7f28e3c405cd282098e40a7c58": 2
   }

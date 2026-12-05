@@ -9,6 +9,7 @@ declare const nativePtr: unique symbol
 export type NativePtr = bigint & { readonly [nativePtr]: true }
 
 type Ptr = ReturnType<Koffi['pointer']>
+type BoundFunction = ReturnType<ReturnType<Koffi['load']>['func']>
 
 /** Loaded Win32 libraries and the shared stdcall binder used by process extensions. */
 export interface Win32BindingContext {
@@ -22,7 +23,7 @@ export interface Win32BindingContext {
     name: string,
     result: Ptr | string,
     args: Array<Ptr | string>,
-  ) => unknown
+  ) => BoundFunction
 }
 
 /**
@@ -239,7 +240,7 @@ function bindingContext(): Win32BindingContext {
     name: string,
     result: Ptr | string,
     args: Array<Ptr | string>,
-  ): unknown => lib.func('__stdcall', name, result, args)
+  ): BoundFunction => lib.func('__stdcall', name, result, args)
   cachedContext = { kernel32, advapi32, bind }
   return cachedContext
 }
@@ -276,7 +277,7 @@ function bindings(): Win32ProcessBindings {
     terminateProcess: bind(kernel32, 'TerminateProcess', 'int', [PVOID, 'uint32']),
     getStdHandle: bind(kernel32, 'GetStdHandle', PVOID, ['int']),
     uvGetOsfhandle: node.func('uv_get_osfhandle', PVOID, ['int']),
-  } as unknown as Win32ProcessBindings
+  }
   return cached
 }
 
