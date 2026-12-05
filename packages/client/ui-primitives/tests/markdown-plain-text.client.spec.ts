@@ -68,4 +68,17 @@ describe('extractMarkdownPlainText', () => {
       'alpha\t1',
     ].join('\n'))
   })
+
+  it('handles empty, whitespace-only, and non-paragraph documents across all modes', () => {
+    for (const mode of ['all', 'first-line', 'first-paragraph'] as const) {
+      expect(extractMarkdownPlainText('', { mode })).toBe('')
+      expect(extractMarkdownPlainText('   \n\t\n  ', { mode })).toBe('')
+      expect(extractMarkdownPlainText('---\n\n[ref]: https://example.com', { mode })).toBe('')
+    }
+    const headingAndCode = ['# Summary', '', '```sh', 'pnpm test', '```'].join('\n')
+    expect(extractMarkdownPlainText(headingAndCode, { mode: 'first-paragraph' })).toBe('Summary')
+    expect(extractMarkdownPlainText('![](empty-alt.png)')).toBe('')
+    expect(extractMarkdownPlainText('![](empty-alt.png)\n\nFallback paragraph.', { mode: 'first-paragraph' }))
+      .toBe('Fallback paragraph.')
+  })
 })

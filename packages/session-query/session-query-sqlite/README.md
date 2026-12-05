@@ -107,6 +107,8 @@ Persisted FTS rows live in a dedicated derived database and survive restarts; li
 
 The database carries an application id and schema version 8. Opening refuses a file owned by another application or a canonical database, rejects unknown user tables, and only a recognized incompatible derived schema resets in place — so an unrelated or session-persistence database is never touched. On POSIX filesystems, missing directories and database files are created owner-only (`0700` and `0600` before the process umask). Exactly one service in one process owns a derived-index path; generations and TEMP shadow state are connection-owned.
 
+The disposable WAL index uses `synchronous=NORMAL` to avoid syncing each transaction. Power loss can discard recent index transactions; reconciliation restores them from canonical Session data. This policy applies only to the derived search index.
+
 </details>
 
 -----

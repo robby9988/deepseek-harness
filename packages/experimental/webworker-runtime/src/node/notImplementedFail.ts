@@ -24,7 +24,7 @@
  * @param symbol - exported symbol name.
  * @returns the throwing stand-in, typed as the member it replaces.
  */
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- only the return position carries the Node declaration
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- only the return position carries the Node declaration
 export function notImplementedFail<Face = (...args: never[]) => never>(module: string, symbol: string): Face {
   return (function refuse(): never {
     throw notAvailableError(module, symbol)
