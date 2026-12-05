@@ -126,6 +126,13 @@ async function bootWeb(
     // Fixed Session IDs must stay inside this boot's temporary profile root.
     { id: 'session-persistence-jsonl', config: { root: join(profileHome, 'sessions') } },
     { id: 'attachment-local', config: { dshHome: profileHome } },
+    // The complete tool catalog needs a ready search route without personal credentials.
+    { id: 'web', config: { searchProvider: 'web-presets-search' } },
+    { insert: [{
+      id: 'web-presets-search',
+      name: fileURLToPath(new URL('./fixtures/web-presets-search.mjs', import.meta.url)),
+      config: { ready: true },
+    }] },
     // Host rows with side effects outside this process: a bound port and a served
     // asset tree. `api-gateway` and `directory-picker`
     // stay ENABLED on purpose — the api-proxy is the host row that injects
@@ -361,6 +368,15 @@ describe('the shipped Web composition', () => {
         'subagent', 'subagent_fork', 'todo_write', 'update_goal', 'wait_agent', 'web_fetch', 'web_search',
         'workflow', 'write',
       ])
+      const searched = await executeToolFixture(ctx, {
+        agent: handle.agent, callId: brandString<ToolCallId>('standard-search'), name: 'web_search',
+        arguments: { queries: ['preset composition'] }, signal: new AbortController().signal,
+      })
+      expect(searched.isError).toBe(false)
+      expect(searched.value).toEqual({
+        sources: [{ url: 'https://example.test/preset-search', title: 'preset composition' }],
+        truncated: false,
+      })
       expect(ctx.commands.find(handle.agent, 'goal')).toBeDefined()
       const assembly = await ctx.systemPrompt.assemble({ scope: handle.agent, agent: handle.agent })
       expect(assembly.sections.find(section => section.name === 'deployment:persona-prefix')?.text.trimEnd()).toBe(CODING_PERSONA)
@@ -387,6 +403,24 @@ describe('the shipped Web composition', () => {
     } finally {
       await handle.dispose()
     }
+  })
+
+  it('keeps web_search hidden when the selected provider is not ready', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-preset-search-unready-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const configured = await bootWeb(root, [{ id: 'web-presets-search', config: { ready: false } }])
+    try {
+      expect(await configured.web.searchReady()).toBe(false)
+      const handle = await configured.agents.create({
+        sessionId: brandString<SessionId>('preset-standard-search-unready'),
+        setup: agentCtx => configured.agentPresets.mount(agentCtx, 'standard').then(() => undefined),
+      })
+      try {
+        const names = await toolNames(configured, handle.agent)
+        expect(names).not.toContain('web_search')
+        expect(names).toContain('web_fetch')
+      } finally { await handle.dispose() }
+    } finally { await configured.fiber.dispose() }
   })
 
   it('reads the default-off subagent model allowlist live for existing sessions', async () => {
