@@ -37,8 +37,6 @@ pub struct ApplyHunksErr {
 #[derive(Clone, Copy)]
 enum Pass { Exact = 0, TrimEnd = 1, TrimBoth = 2, Punct = 3 }
 
-const ALL_PASSES: [Pass; 4] = [Pass::Exact, Pass::TrimEnd, Pass::TrimBoth, Pass::Punct];
-
 #[inline]
 fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
@@ -106,7 +104,25 @@ impl<'a> LineCache<'a> {
         }
     }
 
-    fn seek(&mut self, pattern: &[&str], start: usize, eof: bool) -> Option<usize> {
+    #[inline]
+    fn ensure_flat_index(&mut self, pass: Pass) {
+        let pid = pass as usize;
+        if self.flat_idx[pid].is_some() { return; }
+        let mut entries: Vec<(u64, u32)> = Vec::with_capacity(self.lines.len());
+        if matches!(pass, Pass::Punct) {
+            for (i, s) in self.punct.as_ref().unwrap().iter().enumerate() {
+                entries.push((fnv1a(s.as_bytes()), i as u32));
+            }
+        } else {
+            for (i, &s) in self.lines.iter().enumerate() {
+                entries.push((fnv1a(norm_fast(s, pass).as_bytes()), i as u32));
+            }
+        }
+        entries.sort_unstable();
+        self.flat_idx[pid] = Some(entries);
+    }
+
+    fn seek<S: AsRef<str>>(&mut self, pattern: &[S], start: usize, eof: bool) -> Option<usize> {
         if pattern.is_empty() { return Some(start); }
         if pattern.len() > self.lines.len() { return None; }
         let last = self.lines.len() - pattern.len();
@@ -114,12 +130,40 @@ impl<'a> LineCache<'a> {
         if first > last { return None; }
 
         let indexed = self.use_index && !eof && (last - first) > 64;
-        for pass in ALL_PASSES {
+
+        // Exact matches avoid allocating normalized pattern lines.
+        let p0 = pattern[0].as_ref();
+        if !indexed {
+            for idx in first..=last {
+                if self.lines[idx] == p0
+                    && pattern[1..].iter().enumerate().all(|(o, e)| self.lines[idx + 1 + o] == e.as_ref())
+                {
+                    return Some(idx);
+                }
+            }
+        } else {
+            self.ensure_flat_index(Pass::Exact);
+            let h0 = fnv1a(p0.as_bytes());
+            let table = self.flat_idx[Pass::Exact as usize].as_ref().unwrap();
+            let lo = table.partition_point(|&(h, i)| h < h0 || (h == h0 && (i as usize) < first));
+            for &(h, raw_idx) in &table[lo..] {
+                if h != h0 { break; }
+                let idx = raw_idx as usize;
+                if idx > last { break; }
+                if self.lines[idx] == p0
+                    && pattern[1..].iter().enumerate().all(|(o, e)| self.lines[idx + 1 + o] == e.as_ref())
+                {
+                    return Some(idx);
+                }
+            }
+        }
+
+        for pass in [Pass::TrimEnd, Pass::TrimBoth, Pass::Punct] {
             let pid = pass as usize;
             let expected: Vec<Cow<'_, str>> = if matches!(pass, Pass::Punct) {
-                pattern.iter().map(|s| norm_punct(s)).collect()
+                pattern.iter().map(|s| norm_punct(s.as_ref())).collect()
             } else {
-                pattern.iter().map(|s| Cow::Borrowed(norm_fast(s, pass))).collect()
+                pattern.iter().map(|s| Cow::Borrowed(norm_fast(s.as_ref(), pass))).collect()
             };
             if matches!(pass, Pass::Punct) && self.punct.is_none() {
                 self.punct = Some(self.lines.iter().map(|s| norm_punct(s)).collect());
@@ -137,21 +181,7 @@ impl<'a> LineCache<'a> {
                 continue;
             }
 
-            if self.flat_idx[pid].is_none() {
-                let mut entries: Vec<(u64, u32)> = Vec::with_capacity(self.lines.len());
-                if matches!(pass, Pass::Punct) {
-                    for (i, s) in self.punct.as_ref().unwrap().iter().enumerate() {
-                        entries.push((fnv1a(s.as_bytes()), i as u32));
-                    }
-                } else {
-                    for (i, &s) in self.lines.iter().enumerate() {
-                        entries.push((fnv1a(norm_fast(s, pass).as_bytes()), i as u32));
-                    }
-                }
-                entries.sort_unstable();
-                self.flat_idx[pid] = Some(entries);
-            }
-
+            self.ensure_flat_index(pass);
             let h0 = fnv1a(p0.as_bytes());
             let table = self.flat_idx[pid].as_ref().unwrap();
             let lo = table.partition_point(|&(h, i)| h < h0 || (h == h0 && (i as usize) < first));
@@ -195,13 +225,12 @@ pub fn apply_hunks(before: String, hunks: Vec<PatchHunkInput>) -> Result<Either<
             replacements.push((start, 0, &hunk.new_lines));
             continue;
         }
-        let pat_refs: Vec<&str> = hunk.old_lines.iter().map(String::as_str).collect();
         let (mut pat_len, mut new_len) = (hunk.old_lines.len(), hunk.new_lines.len());
-        let mut found = cache.seek(&pat_refs, line_index, hunk.is_end_of_file);
-        if found.is_none() && pat_refs.last() == Some(&"") {
+        let mut found = cache.seek(&hunk.old_lines, line_index, hunk.is_end_of_file);
+        if found.is_none() && hunk.old_lines.last().map(String::as_str) == Some("") {
             pat_len -= 1;
             if hunk.new_lines.last().map(String::as_str) == Some("") { new_len -= 1; }
-            found = cache.seek(&pat_refs[..pat_len], line_index, hunk.is_end_of_file);
+            found = cache.seek(&hunk.old_lines[..pat_len], line_index, hunk.is_end_of_file);
         }
         match found {
             None => return Ok(fail(hunk.line_number, "oldLines", line_index, hunk.old_lines.clone())),
@@ -214,35 +243,77 @@ pub fn apply_hunks(before: String, hunks: Vec<PatchHunkInput>) -> Result<Either<
 
     replacements.sort_by_key(|r| r.0);
     let non_overlapping = replacements.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0);
-    let mut lines: Vec<&str> = if non_overlapping {
-        let mut out = Vec::with_capacity(cache.lines.len() + 16);
+    let after = if non_overlapping && !replacements.is_empty() {
+        // Compute exact output byte length and stream directly into `after` without an intermediate Vec<&str>.
+        let mut total_bytes = 0usize;
+        let mut line_count = 0usize;
+        let mut last_line: Option<&str> = None;
         let mut cur = 0usize;
         for &(start, old_len, new_lines) in &replacements {
-            if start > cur { out.extend_from_slice(&cache.lines[cur..start]); }
-            out.extend(new_lines.iter().map(String::as_str));
+            if start > cur {
+                for &s in &cache.lines[cur..start] { total_bytes += s.len(); }
+                line_count += start - cur;
+                last_line = Some(cache.lines[start - 1]);
+            }
+            if !new_lines.is_empty() {
+                for s in new_lines { total_bytes += s.len(); }
+                line_count += new_lines.len();
+                last_line = Some(new_lines.last().unwrap().as_str());
+            }
             cur = start + old_len;
         }
-        if cur < cache.lines.len() { out.extend_from_slice(&cache.lines[cur..]); }
+        if cur < cache.lines.len() {
+            for &s in &cache.lines[cur..] { total_bytes += s.len(); }
+            line_count += cache.lines.len() - cur;
+            last_line = Some(*cache.lines.last().unwrap());
+        }
+        let need_trailing_lf = line_count > 0 && last_line != Some("");
+        let sep_count = line_count.saturating_sub(1) + usize::from(need_trailing_lf);
+        let mut out = String::with_capacity(total_bytes + sep_count);
+        let mut emitted = false;
+        let mut cur = 0usize;
+        for &(start, old_len, new_lines) in &replacements {
+            if start > cur {
+                for &s in &cache.lines[cur..start] {
+                    if emitted { out.push('\n'); }
+                    out.push_str(s);
+                    emitted = true;
+                }
+            }
+            for s in new_lines {
+                if emitted { out.push('\n'); }
+                out.push_str(s);
+                emitted = true;
+            }
+            cur = start + old_len;
+        }
+        if cur < cache.lines.len() {
+            for &s in &cache.lines[cur..] {
+                if emitted { out.push('\n'); }
+                out.push_str(s);
+                emitted = true;
+            }
+        }
+        if need_trailing_lf { out.push('\n'); }
         out
     } else {
-        let mut out = cache.lines;
+        let mut lines = cache.lines;
         for &(start, old_len, new_lines) in replacements.iter().rev() {
-            let (s, e) = (start.min(out.len()), (start + old_len).min(out.len()));
-            let mut next = Vec::with_capacity(out.len() + new_lines.len());
-            next.extend_from_slice(&out[..s]);
+            let (s, e) = (start.min(lines.len()), (start + old_len).min(lines.len()));
+            let mut next = Vec::with_capacity(lines.len() + new_lines.len());
+            next.extend_from_slice(&lines[..s]);
             next.extend(new_lines.iter().map(String::as_str));
-            next.extend_from_slice(&out[e..]);
-            out = next;
+            next.extend_from_slice(&lines[e..]);
+            lines = next;
+        }
+        if lines.last() != Some(&"") { lines.push(""); }
+        let total = lines.iter().map(|s| s.len()).sum::<usize>() + lines.len().saturating_sub(1);
+        let mut out = String::with_capacity(total);
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0 { out.push('\n'); }
+            out.push_str(line);
         }
         out
     };
-
-    if lines.last() != Some(&"") { lines.push(""); }
-    let total = lines.iter().map(|s| s.len()).sum::<usize>() + lines.len().saturating_sub(1);
-    let mut after = String::with_capacity(total);
-    for (i, line) in lines.iter().enumerate() {
-        if i > 0 { after.push('\n'); }
-        after.push_str(line);
-    }
     Ok(Either::A(ApplyHunksOk { ok: true, after }))
 }
