@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-09-08-desktop-bundled-runtime-and-external-plugins.md
 /agent-note-bundle-the-desktop-runtime-and-retain-external-plugins:
-  en: 6a87387a952b6d28
-  zh: 5fd41d2dd5545637
+  en: c766b9f314251563
+  zh: c0c3bc4e59eafdcb
 /agent-note-bundle-the-desktop-runtime-and-retain-external-plugins/problem:
   en: fe97fe6ba33cb23a
   zh: c83a1f023c4e352d
@@ -18,8 +18,8 @@
   en: 53d48f71fcc1c52e
   zh: 7d61923484dbec1c
 /agent-note-bundle-the-desktop-runtime-and-retain-external-plugins/alternatives-considered:
-  en: 67b3ba2b37e92f88
-  zh: 785083e5de098af8
+  en: 25b6039112f43a34
+  zh: 70cd94b72e7589cc
 /agent-note-bundle-the-desktop-runtime-and-retain-external-plugins/consequences:
   en: 6dfa581ec6879c5b
   zh: f6c735ad6a00b2b3

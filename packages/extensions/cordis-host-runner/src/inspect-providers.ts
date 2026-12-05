@@ -57,7 +57,7 @@ export function hostInspectProviders(ctx: Context): HostCordisInspectProviderReg
       'Service',
       'Progressive Host Service discovery: compact capability/signature directory, then one exact coding contract.',
       'listService',
-      async input => (await loadApiCatalog()).module.queryServiceApi(readExact(input, 'service')) as unknown as JsonValue,
+      async input => (await loadApiCatalog()).module.queryServiceApi(readExact(input, 'service')) as JsonValue,
       SERVICE_INPUT,
       SERVICE_OUTPUT,
     ),
@@ -67,7 +67,7 @@ export function hostInspectProviders(ctx: Context): HostCordisInspectProviderReg
       'listEvents',
       async (input) => {
         const { module, hostEvents } = await loadApiCatalog()
-        return module.queryEventApi(readExact(input, 'event'), hostEvents) as unknown as JsonValue
+        return module.queryEventApi(readExact(input, 'event'), hostEvents) as JsonValue
       },
       EVENT_INPUT,
       EVENT_OUTPUT,

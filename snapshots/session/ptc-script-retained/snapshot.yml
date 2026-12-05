@@ -8,5 +8,3 @@ header:
   pin: true
   toolSchemasSource: ptc-reset
 permission: workspace-write
-workspace:
-  setup: cua-script-guidance

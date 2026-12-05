@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-session-snapshot` 提供无密钥已记录会话测试（`pnpm run test:snapshot`）背后的共享支持：封闭 manifest、类型化身份脱敏、规范化、workspace 比较、fixture（测试前置数据）保护，以及 headless、SDK（`sdk` 与 `sdk-minimal`）、ACP（Agent Client Protocol）与 Web owner 使用的协议适配器。ACP 适配器以真实子进程启动被测 profile，驱动确定性输入脚本，并注册完整的录制、回放与刷新套件。每个场景都提交足够证据来证明模型可见输出与文件系统效果，不依赖 agent（智能体）自述。包入口会导入 vitest，因此只能在 vitest 运行中使用。
+`dsh-session-snapshot` 为无密钥已记录会话测试提供共享支持：封闭 manifest、类型化身份脱敏、规范化、workspace 比较、fixture 保护，以及 headless、SDK 和 Web 适配器使用的 profile patch 准备工具。各消费方适配器负责启动进程和控制协议。
 
 ## 目录
 
@@ -25,48 +25,11 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
-本包把随附 profile 场景变成无密钥快照套件：写一张场景表和一个 fixture 目录，调用一次匹配的适配器，工具包就负责启动或组合 profile、驱动场景、比较规范化输出并守护已提交的 fixture。
+在各 profile 的快照适配器中使用这些辅助函数。`snapshots/` 下的 SDK 与 headless 适配器负责启动子进程、驱动场景、比较结果和回写 fixture。
 
 ### 编写快照套件
 
-消费方 `*.snapshot.ts` 就是场景表加一次工厂调用。`AgentUnderTest` 提供绝对 `binScript`、可选 `libBinScript`、`configPath` 与 `tsconfigPath` 路径，因为子进程 cwd 位于仓库之外：
-
-```ts
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import {
-  defineAcpSnapshotSuite,
-  type Scenario,
-  type SnapshotSuiteOptions,
-} from '@deepseek-ai/dsh-session-snapshot'
-
-function snapshotMode(value: string | undefined): SnapshotSuiteOptions['mode'] {
-  switch (value) {
-    case undefined:
-    case '':
-    case 'replay': return 'replay'
-    case 'record': return 'record'
-    case 'refresh': return 'refresh'
-    default: throw new Error(`unknown DSH_SNAPSHOT mode: ${value}`)
-  }
-}
-
-const SCENARIOS: Scenario[] = [
-  { name: 'text-turn', hasModelTurn: true, recorded: true, pinsHeader: true },
-]
-
-defineAcpSnapshotSuite({
-  agent: { // absolute paths, resolved from the suite's own location
-    binScript: fileURLToPath(new URL('../../../apps/cli/src/bin.ts', import.meta.url)),
-    configPath: fileURLToPath(new URL('../cordis.yml', import.meta.url)),
-    profile: 'acp',
-    tsconfigPath: fileURLToPath(new URL('../../../tsconfig.json', import.meta.url)),
-  },
-  snapshotsDir: join(dirname(fileURLToPath(import.meta.url)), 'snapshots'),
-  scenarios: SCENARIOS, // exactly one entry per header class sets pinsHeader
-  mode: snapshotMode(process.env.DSH_SNAPSHOT),
-})
-```
+消费方从 `@deepseek-ai/dsh-session-snapshot` 导入所需辅助函数。`materializeProfilePatch` 准备相对插件路径与 profile 本地包链接，不启动进程；`parseSnapshotManifest` 校验场景元数据；规范化与 fixture 辅助函数保留可比较的 Session 证据。
 
 每个已记录 Session 目录携带封闭的 `snapshot.yml` manifest，以及规范 parent 与连续 child 角色。parent 文件名是 `session[.vN].jsonl`；child 是 `session.<ordinal>[.vN].jsonl`；v0 省略 `.v0`，正版本使用小写 `.vN`，且每个文件名与其 header 一致。一个角色可以保留旧 generation，但 harness 会选择数值最高的一项。拥有 fixture 的 manifest 可以声明 `sessionFormat.version` 与一个或多个封闭 `coverage` 名称，把该历史 generation 保留为显式迁移 fixture。未声明时，record 与 refresh 写入当前 generation；replay 按[语料策略](../../../snapshots/AGENTS.md)对每个 parent/child 角色独立接受保留的 V3 基线或当前 generation。显式声明 `sessionFormat.version` 时，每个选定角色都必须匹配该版本。manifest 还会指名场景、随附 profile、组合／header 类别、录制来源，以及已完成 Session 无法重建的 replay、平台、权限、环境、workspace 或输入事实。存储保护检查每个选定 parent 与 child 角色的工具结果和可移植路径。提示词／schema 擦除、消息身份及提示词先于请求的顺序检查适用于当前 generation；保留的前代维持其历史表示。适配器注册预期输出、Session 日志与可选 `workspace.expected/` 比较；保护会拒绝遗留目录、缺失角色、非规范名称、绝对路径、格式错误的 manifest 与平台专用分隔符。
 
@@ -76,7 +39,7 @@ spill 场景通过真实本地提供方保存到私有临时根目录。fixture 
 
 保留历史输入的场景保持规范 Session 文件不变，并继续选择它们进行回放；固定历史版本的目录中没有更新的规范同角色文件。其精确的规范化原生 writer 输出单独记录在父会话的 `writer.expected.jsonl` 和子会话的 `writer.<ordinal>.expected.jsonl` 中；这些是输出比较基准，而非 replay 代际。输出比较基准可以保留较旧的受支持代际：比较通过严格 catalog 恢复它们，而收集的日志必须使用当前检出版本的 writer。新 writer 输出的 golden 比较选择 `nativeWriterOutput`，仅在严格恢复后，将版本限定为各输入原始 writer 代际的 delivery 标记转换为 token。其他 delivery 代际与 captured-source 字段保持数值；源文件与已迁移产物的比较默认保留精确代际。record 与 refresh 从不存储这些比较 token。保留历史输入的 SDK 场景使用 `notifications.current.expected.jsonl` 记录当前协议输出。比较既不将当前事件反向投影为历史格式，也不剥除结构差异。独立迁移测试验证正式转换，而不把原生 writer 布局当作其预期事件序列。
 
-Headless/ACP 与 SDK 适配器在规范化之前，将原始目录中的子创建时间与采集到的子 header 比较。刷新会在每条匹配的目录记录中保留选定的子 header 时间，包括继承副本，防止保留的 header 时钟与新写入的目录时钟分歧。已提交的历史不一致数据保持不变，作为迁移拒绝证据；将其时钟规范化不能证明迁移成功。
+Headless 与 SDK 适配器在规范化之前，将原始目录中的子创建时间与采集到的子 header 比较。刷新会在每条匹配的目录记录中保留选定的子 header 时间，包括继承副本，防止保留的 header 时钟与新写入的目录时钟分歧。已提交的历史不一致数据保持不变，作为迁移拒绝证据；将其时钟规范化不能证明迁移成功。
 
 ### 录制、回放与刷新
 
@@ -115,25 +78,25 @@ Headless/ACP 与 SDK 适配器在规范化之前，将原始目录中的子创�
 
 ### 设计
 
-共享核心拥有 manifest、generation 限定角色选择、workspace 设置／比较、类型化身份映射、normalizer 与 fixture 不变式。ACP 适配器增加四个可组合层：launcher、场景 harness、normalizer 与 suite factory。`launchAcpTestAgent` 在 tsx 下启动源码 profile，或在普通 Node 下启动已构建 `lib` profile，通过原始字节 stdout tee 连接 SDK client，收集 Session update 与 stderr，默认拒绝未处理的权限请求，并负责关闭。`runScenario` 驱动 ACP JSON-RPC stdio，并收集每个 Session 目录中数值最高的持久原始 JSONL generation。纯 normalizer 把 cwd 路径与类型化身份变为稳定 token，将时间归零、展开物理来源区间，并擦除系统提示词文本与工具 schema bulk。`defineAcpSnapshotSuite` 注册比较、generation 限定 fixture 回写与实时一致性保护。
+共享核心拥有 manifest、generation 限定角色选择、workspace 比较、类型化身份映射、normalizer 与 fixture 不变式。纯 normalizer 将 cwd 与类型化身份变为稳定 token，将易变时间归零、展开物理来源区间，并擦除提示词与 schema 大块内容。各 profile 适配器调用这些函数并负责传输生命周期。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/launcher.ts`](src/launcher.ts) | 子进程/客户端启动器与关闭所有权 |
-| [`src/harness.ts`](src/harness.ts) | 脚本化场景驱动与会话日志收集 |
+| [`src/profile-patch.ts`](src/profile-patch.ts) | Profile patch 准备与包链接 |
+| [`src/runtime.ts`](src/runtime.ts) | 共享回放环境与已收集日志类型 |
 | [`src/manifest.ts`](src/manifest.ts) | 封闭 `snapshot.yml` schema、收集与归属规则 |
 | [`src/session-files.ts`](src/session-files.ts) | 规范 parent/child generation grammar、header 一致性与最高角色选择 |
 | [`src/identity.ts`](src/identity.ts) | 跨父子日志的类型化首次出现身份 token 化 |
 | [`src/normalize.ts`](src/normalize.ts) | 纯规范化器与擦除辅助 |
 | [`src/workspace.ts`](src/workspace.ts) | 场景 workspace 设置与完整预期状态比较 |
-| [`src/suite.ts`](src/suite.ts) | 场景表套件工厂、fixture 保护、录制/刷新回写 |
-| [`src/index.ts`](src/index.ts) | 再导出四个层的包入口 |
+| [`src/suite.ts`](src/suite.ts) | 共享 header、提示词、身份和刷新辅助函数 |
+| [`src/index.ts`](src/index.ts) | 公开辅助函数导出 |
 
 ### 数据流
 
-场景在启动器下运行 agent，通过 harness 向它喂入输入脚本，并捕获 stdout 与持久化日志。规范化器把捕获内容规范化——id 转为首次出现序列、生成 cwd 转为 `{{cwd}}`、`system/message` 文本转为 `{{system}}`、header 工具 schema 转为 `{{tools}}`——使已录制与本次运行可以结构化比较。随后工厂把规范化 stdout 与重新持久化日志同已提交 fixture 比较，或在录制/刷新模式下回写它们；其保护在任何比较结果被采信之前就拒绝畸形或漂移的 fixture。
+Profile 适配器启动运行时、驱动场景并捕获 stdout 与持久化日志。共享 normalizer 规范化身份与路径，同时保留有意义的载荷。适配器将规范化结果与已提交 fixture 比较，或写入经审查的录制／刷新结果。
 
 </details>
 
@@ -167,9 +130,8 @@ Headless/ACP 与 SDK 适配器在规范化之前，将原始目录中的子创�
 
 这些限制说明何时需要对该工具包特别小心。它们是当前包约束，不是任务积压。
 
-- **会话收集需要原始 JSONL mode**——`runScenario` 收集持久化 `.jsonl` 日志，因此快照配置使用 JSONL 后端的 `compression: 'none'`；压缩 JSONL 没有快照收集路径。
+- **会话收集需要原始 JSONL mode**——各 profile 适配器收集持久化 `.jsonl` 日志，因此快照配置使用 JSONL 后端的 `compression: 'none'`；压缩 JSONL 没有快照收集路径。
 - **构建 mode 需要当前产物**——选择 `DSH_EXAMPLE_MODE=lib` 前先运行 `pnpm run build`；源 mode 仍是零构建路径。
-- **ACP 继续覆盖协议行为**——刺激来自 ACP 客户端的取消与权限往返留在该适配器；组装式一次性行为与持久控制行为使用 headless 与 SDK 适配器。
 
 <a id="dev-note"></a>
 ### 开发备注

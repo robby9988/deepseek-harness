@@ -16,7 +16,6 @@ const PANELS = [
   { file: 'client/ui-chat/src/client/chat/stat-dialog.module.css', classes: 'panel', align: 'start' },
   { file: 'client/ui-sidebar-documentpreview/src/client/office/FontNotice.module.css', classes: 'panel', align: 'start' },
   { file: 'client/ui-plugin-manager/src/client/PluginManagerPage.module.css', classes: 'registry', align: 'end' },
-  { file: 'experimental/session-inspector/src/client/views/inspector.module.css', classes: 'typeFilterPanel', align: 'start' },
 ] as const
 
 const COMPOSER_PANELS = PANELS.filter(panel => /(?:ContextMeter|stat-dialog)/.test(panel.file))

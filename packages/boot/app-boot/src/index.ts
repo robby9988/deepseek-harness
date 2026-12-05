@@ -1,5 +1,5 @@
 /**
- * Shared boot glue for `dsh` profiles, including the CLI packaged by the Python runtime wheel: load the gitignored
+ * Shared boot glue for `dsh` profiles: load the gitignored
  * `.env`, install the fail-loud Loader guards, resolve the config path (snapshot-aware), load the
  * optional user patch layers from the Harness home (`~/.dsh`), expose its path resolver to
  * config expressions, and drive the Cordis Loader against a leaf `cordis.yml` until the tree settles.
@@ -20,7 +20,7 @@ import Include, { applyEntryPatches, parseEntryYaml, stringifyEntryYaml, type Pa
 import Group from '@deepseek-ai/cordis-plugin-group'
 import { dshHomePath, dshPath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { createLaunchEnvironmentSnapshot, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
-export { readBundlePatches, readProfilePatches, resolveTelemetryPatch, type ProfileContext, type ProfilePnpmInvocation } from './profile-context.ts'
+export { readBundlePatches, readProfilePatches, type ProfileContext, type ProfilePnpmInvocation } from './profile-context.ts'
 export { sanitizeProfile } from './profile-sanitize.ts'
 export { getDshRuntimeVersion, evaluatePluginCompatibility, pluginCompatibilityWarning, type PluginCompatibility } from './plugin-compatibility.ts'
 export {
@@ -872,7 +872,7 @@ export const FAIL_LOUD_RELEASE_TIMEOUT_MS = 2_000
  * a listener that threw mid-update (a stream `'data'` handler, a half-applied
  * registry write) leaves silently wrong results behind if it were resumed. The
  * event loop keeps running only until the release hook settles or times out.
- * Stdout remains untouched for ACP; the returned function removes both handlers.
+ * Stdout remains untouched for stdio protocol clients; the returned function removes both handlers.
  *
  * The diagnostic is `util.inspect(err)`, not `err.stack`: a `node:fs` error's
  * `code`, `syscall`, and `path` and any `cause` chain are enumerable properties

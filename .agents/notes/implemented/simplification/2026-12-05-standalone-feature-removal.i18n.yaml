@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-05-standalone-feature-removal.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/simplification/2026-12-05-standalone-feature-removal.md
+/agent-note-standalone-feature-removal:
+  en: 06fa331d8ac8c7ce
+  zh: fcf85891e2c99a75
+/agent-note-standalone-feature-removal/problem:
+  en: a00ea51456f11f45
+  zh: fa8cb59acd3b8a09
+/agent-note-standalone-feature-removal/decision:
+  en: af7fc12af01cc88f
+  zh: 545a23cef92cde5c
+/agent-note-standalone-feature-removal/alternatives-considered:
+  en: 00f26c5abfad5230
+  zh: bd0e4812ea68bed6
+/agent-note-standalone-feature-removal/consequences:
+  en: 4e32fa0db745c6dd
+  zh: 42a0f505c99cb9d6

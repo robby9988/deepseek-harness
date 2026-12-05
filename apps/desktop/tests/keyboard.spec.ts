@@ -38,7 +38,7 @@ vi.mock('electron', () => ({ ipcMain: ipc, BrowserWindow: overlays.Window, WebCo
 }) } }))
 const { installDesktopShortcuts } = await import('../src/keyboard.ts')
 const { DesktopBrowserGuests } = await import('../src/browser-guests.ts')
-const { DesktopUpdateOverlays } = await import('../src/update-overlay.ts')
+const { DesktopDialogOverlays } = await import('../src/dialog-overlay.ts')
 afterEach(() => { vi.clearAllMocks() })
 
 type FrameFixture = { url: WebFrameMain['url']; name: WebFrameMain['name']; parent: FrameFixture | null }
@@ -92,8 +92,8 @@ async function fixture(platform: 'macos' | 'windows' | 'linux' = 'macos') {
     isFocused: vi.fn(() => true), isEnabled: vi.fn(() => true), close: vi.fn() })
   let current: WindowFixture | undefined = window
   const updateMenu = vi.fn()
-  const updateOverlays = new DesktopUpdateOverlays()
-  const keyboard = installFixture(() => current, root, platform, updateMenu, window => updateOverlays.input(window))
+  const dialogOverlays = new DesktopDialogOverlays()
+  const keyboard = installFixture(() => current, root, platform, updateMenu, window => dialogOverlays.input(window))
   keyboard.attach(current)
   onTestFinished(() => { keyboard.dispose() })
   const handlers = new Map<string, (event: InvokeFixture, ...args: unknown[]) => unknown>(
@@ -103,7 +103,7 @@ async function fixture(platform: 'macos' | 'windows' | 'linux' = 'macos') {
   const definitions: readonly ShortcutDefinition[] = [
     { id: 'sidebar.left.toggle' as ShortcutCommandId, defaults: desktopDefaults({ code: 'KeyB', modifiers: ['primary'] }) },
   ]
-  return { keyboard, window, updateOverlays, contents, frame, event, handlers, call, definitions, updateMenu,
+  return { keyboard, window, dialogOverlays, contents, frame, event, handlers, call, definitions, updateMenu,
     detach: () => { current = undefined } }
 }
 
@@ -116,7 +116,7 @@ function updateOverlayFixture(f: Awaited<ReturnType<typeof fixture>>) {
   })
   Object.assign(f.contents, { insertCSS: vi.fn(async () => 'blur'), removeInsertedCSS: vi.fn(async () => {}) })
   return () => {
-    const overlay = f.updateOverlays.create(parent as BrowserWindow, 'test-overlay-preload')
+    const overlay = f.dialogOverlays.create(parent as BrowserWindow, 'test-overlay-preload')
     onTestFinished(() => { if (!overlay.isDestroyed()) overlay.destroy() })
     return overlay
   }

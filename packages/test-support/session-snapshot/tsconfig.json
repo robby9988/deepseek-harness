@@ -12,9 +12,6 @@
       "path": "../../../vendor/include"
     },
     {
-      "path": "../loader-smoke"
-    },
-    {
       "path": "../llm-replay"
     },
     {
@@ -22,9 +19,6 @@
     },
     {
       "path": "../../session/session-format"
-    },
-    {
-      "path": "../../util/http-proxy"
     }
   ]
 }

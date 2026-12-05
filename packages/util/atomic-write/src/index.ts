@@ -158,14 +158,8 @@ async function takeOverExitedLock(lockPath: string): Promise<boolean> {
     // Another contender owns the claim for this record, or Windows still deletes the claim it released.
     const code = (error as NodeJS.ErrnoException).code
     if (code === 'EEXIST' || code === 'EPERM') {
-      // If a previous claimant exited before removing `lockPath`, its stale claim would
-      // permanently block every later takeover of the same dead lock record.
-      const claimRecord = await readLockRecord(claim)
-      if (claimRecord !== undefined && holderExited(claimRecord)) {
-        await rm(claim, { force: true }).catch((_staleClaimRemovalError: unknown) => {
-          // Best-effort cleanup; the retry loop will re-probe if removal was contended.
-        })
-      }
+      // A dead claimant needs the same serialized, revalidated takeover as a dead writer.
+      await takeOverExitedLock(claim)
       return false
     }
     throw error

@@ -4,7 +4,6 @@ import {
   desktopElectronBuilderEnvironment,
   parseDesktopPackageInvocation,
   resolveDesktopPackageTarget,
-  withoutDesktopUploadCredentials,
   withoutWindowsSigningEnvironment,
 } from '../scripts/package-target.ts'
 
@@ -48,11 +47,11 @@ describe('desktop package target', () => {
     expect(parseDesktopPackageInvocation(['mac-arm64'], 'darwin', 'arm64').requestedBuildVersion).toBeUndefined()
     expect(parseDesktopPackageInvocation(['mac-arm64', '--build-version', '0.1.6-alpha.2.20260921.1'], 'darwin', 'arm64')
       .requestedBuildVersion).toBe('0.1.6-alpha.2.20260921.1')
-    expect(parseDesktopPackageInvocation(['mac-arm64', '--build-version', 'auto'], 'darwin', 'arm64')
-      .requestedBuildVersion).toBe('auto')
-    // A run script's preset arguments come first, so pnpm forwards the separator after the target.
-    expect(parseDesktopPackageInvocation(['mac-arm64', '--', '--build-version', 'auto'], 'darwin', 'arm64'))
-      .toMatchObject({ requestedBuildVersion: 'auto', target: { name: 'mac-arm64' } })
+    expect(() => parseDesktopPackageInvocation(['mac-arm64', '--build-version', 'auto'], 'darwin', 'arm64'))
+      .toThrow('explicit version')
+    // The separator forwarded by pnpm preserves explicit versions.
+    expect(parseDesktopPackageInvocation(['mac-arm64', '--', '--build-version', '0.1.6-alpha.1.20260916.1'], 'darwin', 'arm64'))
+      .toMatchObject({ requestedBuildVersion: '0.1.6-alpha.1.20260916.1', target: { name: 'mac-arm64' } })
     expect(parseDesktopPackageInvocation(['--', '--check'], 'darwin', 'arm64').check).toBe(true)
     expect(() => parseDesktopPackageInvocation(['mac-arm64', '--build-version', '  '], 'darwin', 'arm64'))
       .toThrow(/--build-version requires a value/u)
@@ -64,15 +63,16 @@ describe('desktop package target', () => {
         .toMatchObject({ standalone: true, unsigned: true, target: { name: 'win-x64' } })
     }
     expect(parseDesktopPackageInvocation(['win-x64', '--unsigned'], 'win32', 'x64').standalone).toBe(false)
-    for (const flags of [['--standalone'], ['--unsigned', '--standalone', '--prepare-only'],
-      ['--unsigned', '--standalone', '--build-version', 'auto']]) {
+    for (const flags of [['--standalone'], ['--unsigned', '--standalone', '--prepare-only']]) {
       expect(() => parseDesktopPackageInvocation(['win-x64', ...flags], 'win32', 'x64')).toThrow('standalone')
     }
+    expect(() => parseDesktopPackageInvocation(['win-x64', '--unsigned', '--standalone', '--build-version', 'auto'], 'win32', 'x64'))
+      .toThrow('explicit version')
     expect(() => parseDesktopPackageInvocation(['mac-arm64', '--unsigned', '--standalone'], 'darwin', 'arm64'))
       .toThrow('standalone')
   })
 
-  it('keeps electron-builder publishing disabled for the separate validated upload', () => {
+  it('keeps electron-builder publishing disabled for manual distribution', () => {
     const target = resolveDesktopPackageTarget('mac-arm64', 'darwin', 'arm64')
     expect(desktopElectronBuilderArguments(target, false)).toEqual([
       'exec',
@@ -140,27 +140,11 @@ describe('desktop package target', () => {
       DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'token-secret',
       DSH_DESKTOP_WINDOWS_KEY_CONTAINER: 'container',
       DSH_DESKTOP_WINDOWS_SIGNTOOL: 'C:\\tools\\signtool.exe',
-      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
-    })).toEqual({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production' })
+      DSH_DESKTOP_APP_ID: 'com.example.package',
+    })).toEqual({ DSH_DESKTOP_APP_ID: 'com.example.package' })
   })
 
-  it('keeps COS credentials out of every packaging subprocess', () => {
-    expect(withoutDesktopUploadCredentials({
-      DOWNLOAD_TEST_ORIGIN: 'https://desktop-updates.example.com',
-      DOWNLOAD_TEST_COS_BUCKET: 'test-download-bucket',
-      DOWNLOAD_TEST_COS_SECRET_ID: 'test-id',
-      DOWNLOAD_TEST_COS_SECRET_KEY: 'test-key',
-      DOWNLOAD_PROD_COS_BUCKET: 'production-download-bucket',
-      DOWNLOAD_PROD_COS_SECRET_ID: 'production-id',
-      DOWNLOAD_PROD_COS_SECRET_KEY: 'production-key',
-      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
-    })).toEqual({
-      DOWNLOAD_TEST_ORIGIN: 'https://desktop-updates.example.com',
-      DOWNLOAD_TEST_COS_BUCKET: 'test-download-bucket',
-      DOWNLOAD_PROD_COS_BUCKET: 'production-download-bucket',
-      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
-    })
-  })
+
 })
 
 it('allows skipping notarization only for signed macOS packages', () => {

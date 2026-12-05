@@ -4,6 +4,8 @@ Status: implemented
 
 [English](2026-09-25-session-log-otel-byte-limits.md) | 中文
 
+范围更新：[独立版本功能删除](../simplification/2026-12-05-standalone-feature-removal.zh.md)已取代下文涉及已移除组件的实现决定。本文保留原有动机、取舍与兼容性规则；已删除文件和章节的实现链接指向删除前版本。
+
 ## 问题
 
 Session 日志包含嵌套 JSON 和大型工具结果。产品采集端接收带名称和字符串内容的记录，并限制请求大小；仅按数量分批的 SDK 无法约束 UTF-8 编码与 JSON 转义后的字节数。
@@ -14,7 +16,7 @@ Session 日志包含嵌套 JSON 和大型工具结果。产品采集端接收带
 
 Session 日志使用独立 provider 和字节/条数队列。每条记录使用 SDK 序列化器计量一次，包含完整 envelope；其总和保守约束合并请求大小。顺序组包避免候选批次的完整序列化和递归重复编码。单条超限记录只产生一次诊断，不阻塞后续事件。每个 HTTP 请求在结束前始终占有传输槽位，即使其监测期限已经触发；关闭期限到期后停止剩余队列。scope 名称/版本和显式传输选项仍由后端拥有。
 
-[遥测恢复参考](../../../../packages/session/session-telemetry/README.zh.md) 继续约束脱敏、捕获和尽力交接。本决策替代先前仅使用 SDK 队列/聚合的规则：SDK 批次期限无法拥有拆成多个 HTTP 请求的操作。共享 Session 日志通道调度完整请求，SDK 仍负责传输和重试。反馈授权和独立的 DeepSeek 模型请求附加路径不变。
+[遥测恢复参考](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/packages/session/session-telemetry/README.md) 继续约束脱敏、捕获和尽力交接。本决策替代先前仅使用 SDK 队列/聚合的规则：SDK 批次期限无法拥有拆成多个 HTTP 请求的操作。共享 Session 日志通道调度完整请求，SDK 仍负责传输和重试。反馈授权和独立的 DeepSeek 模型请求附加路径不变。
 
 ## 考虑过的替代方案
 

@@ -1,11 +1,9 @@
 /** Release rehearsal routing and persistent-runner isolation, without executing release builds. */
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { load } from 'js-yaml'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 const root = resolve(import.meta.dirname, '../..')
 const repository = 'deepseek-harness/deepseek-harness'
@@ -185,148 +183,22 @@ it('keeps vendor publication manual and entirely hosted', () => {
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch'])
   for (const job of Object.values(publish.jobs)) expect(job['runs-on']).toBe(hosted)
 })
-it('keeps DSH publication manual and delegates all helper selections to the Mac workflow', () => {
+
+it('keeps DSH publication manual and entirely hosted', () => {
   const publish = workflow('release-publish.yml')
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch'])
-  const helper = publish.jobs['cua-helper-macos']!
-  expect(helper).toEqual({
-    if: "startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check",
-    uses: './.github/workflows/cua-helper-package-macos.yml',
-    with: { reuse: true, preset: 'production', cua_macos_run_id: '${{ inputs.cua_macos_run_id }}' },
-  })
-  for (const [name, job] of Object.entries(publish.jobs)) {
-    if (name !== 'cua-helper-macos') expect(job['runs-on']).toBe(hosted)
-  }
-  expect(JSON.stringify(publish)).not.toContain('cua_run_attempt')
+  for (const job of Object.values(publish.jobs)) expect(job['runs-on']).toBe(hosted)
   expect(publish.on['workflow_dispatch']).toMatchObject({ inputs: { 'skip-tag-check': {
     description: 'Skip release tag validation for the selected ref; other publication checks still apply.',
   } } })
-  expect(publish.jobs['pack']!.needs).toBe('cua-helper-macos')
-  expect(publish.jobs['pack']!.if).toBeUndefined()
+  expect(publish.jobs['pack']!.needs).toBeUndefined()
 })
 
 it.each([
   ['refs/tags/dsh-v0.2.1-rc.4', false, true],
   ['refs/heads/master', false, false],
   ['refs/heads/master', true, true],
-] as const)('gates helper selection for ref %s, skip=%s', (ref, skip, expected) => {
-  const expression = workflow('release-publish.yml').jobs['cua-helper-macos']!.if!
+] as const)('gates release packing for ref %s, skip=%s', (ref, skip, expected) => {
+  const expression = workflow('release-publish.yml').jobs['pack']!.if!
   expect(evaluate(expression, { 'github.ref': ref, 'inputs.skip-tag-check': skip })).toBe(expected)
-})
-
-it('skips installation and signing on a helper match and exports the original producer identifiers', () => {
-  const helper = workflow('cua-helper-package-macos.yml')
-  expect(helper.permissions).toEqual({ contents: 'read', actions: 'read' })
-  const job = helper.jobs['package']!
-  const select = job.steps.find(step => step.name === 'Find reusable CUA helper')!
-  expect(select.run).toBe('node scripts/cua-helper/select-artifact.ts')
-  expect(Boolean(evaluate(select.if!, {}))).toBe(false)
-  expect(evaluate(select.if!, { 'inputs.reuse': true })).toBe(true)
-  expect(select.env?.['CUA_BUILD_KEY']).toBe('${{ steps.build-inputs.outputs.build-key }}')
-  const inputs = job.steps.find(step => step.name === 'Record CUA helper build inputs')!
-  expect(inputs.run).toBe('node scripts/cua-helper/build-inputs.ts')
-  expect(inputs.if).toBeUndefined()
-  expect(job.steps.indexOf(inputs)).toBeLessThan(job.steps.indexOf(select))
-  const expensive = job.steps.filter(step => step.uses === 'pnpm/action-setup@v5.0.0'
-    || step.name === 'Install locked dependencies' || step.name === 'Build and verify notarized applications'
-    || step.uses === 'actions/upload-artifact@v7.0.1')
-  expect(expensive).toHaveLength(4)
-  expect(job.steps.find(step => step.name === 'Install locked dependencies')?.run)
-    .toBe('pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile')
-  const build = job.steps.find(step => step.name === 'Build and verify notarized applications')!
-  expect(build.run).toContain('node --import tsx/esm scripts/cua-helper/package.ts --out dist/cua-helper')
-  expect(build.run).not.toContain('pnpm exec')
-  for (const step of expensive) {
-    expect(job.steps.indexOf(select)).toBeLessThan(job.steps.indexOf(step))
-    expect(evaluate(step.if!, { 'steps.retained.outputs.artifact-id': '456' })).toBe(false)
-    expect(evaluate(step.if!, { 'steps.retained.outputs.artifact-id': '' })).toBe(true)
-  }
-  expect(job.outputs).toMatchObject({
-    'artifact-id': '${{ steps.retained.outputs.artifact-id || steps.upload.outputs.artifact-id }}',
-    'run-id': '${{ steps.retained.outputs.run-id || github.run_id }}',
-    'build-key': '${{ steps.build-inputs.outputs.build-key }}',
-  })
-})
-
-it.each(['macos', 'windows'])('uploads an artifact named for the %s helper and its exact build', (platform) => {
-  const steps = workflow(`cua-helper-package-${platform}.yml`).jobs['package']!.steps
-  const upload = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
-  const build = platform === 'macos' ? '${{ steps.build-inputs.outputs.build-key }}' : '${{ steps.metadata.outputs.build-key }}'
-  expect(upload?.with?.name).toBe([`cua-helper-${platform}`, '${{ github.run_id }}', '${{ github.run_attempt }}', build].join('-'))
-})
-
-it('downloads the selected producer artifact and verifies its build key before packing', () => {
-  const publish = workflow('release-publish.yml')
-  expect(publish.permissions).toEqual({ contents: 'read', actions: 'read' })
-  const pack = publish.jobs['pack']!
-  expect(pack.permissions).toEqual({ contents: 'read', actions: 'read' })
-  const download = pack.steps.find(step => step.name === 'Download selected macOS CUA helper')!
-  expect(download).toMatchObject({ uses: 'actions/download-artifact@v8.0.1', with: {
-    'artifact-ids': '${{ needs.cua-helper-macos.outputs.artifact-id }}', 'run-id': '${{ needs.cua-helper-macos.outputs.run-id }}',
-    'github-token': '${{ github.token }}', path: 'dist/cua-helper',
-  } })
-  expect(download.if).toBeUndefined()
-  expect(download.with?.name).toBeUndefined()
-  const stage = pack.steps.find(step => step.name === 'Stage verified macOS helper applications')!
-  expect(stage.if).toBeUndefined()
-  expect(stage.env).toEqual({ CUA_EXPECTED_BUILD_KEY: '${{ needs.cua-helper-macos.outputs.build-key }}' })
-  expect(stage.run).toContain('scripts/cua-helper/stage.ts --from dist/cua-helper/extracted')
-  expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
-  expect(pack.steps.indexOf(stage)).toBeLessThan(pack.steps.findIndex(step => step.name === 'Pack release tarballs'))
-})
-
-it('checks out the Actions run commit and exposes only the preset on the manual helper form', () => {
-  const helper = workflow('cua-helper-package-macos.yml')
-  const dispatch = helper.on['workflow_dispatch'] as { inputs: Record<string, unknown> }
-  const called = helper.on['workflow_call'] as { inputs: Record<string, unknown> }
-  expect(Object.keys(dispatch.inputs)).toEqual(['preset'])
-  expect(called.inputs).toEqual({ reuse: { type: 'boolean', default: false },
-    cua_macos_run_id: { type: 'string', default: '' }, preset: { type: 'string', default: 'production' } })
-  const job = helper.jobs['package']!
-  const checkout = job.steps.find(step => step.uses === 'actions/checkout@v7.0.1')!
-  expect(checkout.with).toEqual({ 'persist-credentials': false, clean: true })
-  expect(job.env).not.toHaveProperty('PACKAGE_SOURCE_REF')
-  expect(JSON.stringify(helper)).not.toContain('source_ref')
-  expect(workflow('release-publish.yml').jobs['cua-helper-macos']!.with).not.toHaveProperty('source_ref')
-})
-
-it.each([
-  ['refs/heads/release-candidate', 'test', true, ''],
-  ['refs/tags/dsh-v1.2.3', 'production', true, ''],
-  ['refs/tags/dsh-v1.2.4', 'production', false, 'Release tag must match product version'],
-  ['refs/heads/master', 'invalid', false, 'Invalid preset'],
-  ['refs/pull/42/merge', 'test', false, 'Select a trusted repository branch or release tag'],
-  ['', 'test', false, 'Select a trusted repository branch or release tag'],
-] as const)('validates the run ref %s and preset %s before dependency installation', (ref, preset, accepted, diagnostic) => {
-  const directory = mkdtempSync(join(tmpdir(), 'cua-workflow-ref-'))
-  onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
-  writeFileSync(join(directory, 'package.json'), JSON.stringify({ version: '1.2.3' }))
-  const job = workflow('cua-helper-package-macos.yml').jobs['package']!
-  const validation = job.steps.find(step => step.name === 'Validate run ref and preset')!
-  const source = /^node -e '([\s\S]+)'$/u.exec(validation.run!.trim())?.[1]
-  expect(source).toBeDefined()
-  const result = spawnSync(process.execPath, ['-e', source!], {
-    cwd: directory, encoding: 'utf8', timeout: 60_000,
-    env: { ...process.env, GITHUB_REF: ref, DSH_PACKAGING_PRESET: preset, PACKAGE_SOURCE_REF: 'refs/tags/dsh-v0.0.0' },
-  })
-  expect(result.error).toBeUndefined()
-  expect(result.signal).toBeNull()
-  expect(result.status, result.stderr).toBe(accepted ? 0 : 1)
-  if (!accepted) expect(result.stderr).toContain(diagnostic)
-  expect(job.steps.indexOf(validation)).toBeLessThan(job.steps.findIndex(step => step.name === 'Record CUA helper build inputs'))
-})
-
-it.each([
-  [false, '', true],
-  [true, '', true],
-  [true, '456', false],
-] as const)('builds for reuse=%s and selected artifact=%s only when required', (reuse, artifactId, build) => {
-  const steps = workflow('cua-helper-package-macos.yml').jobs['package']!.steps
-  const selection = steps.find(step => step.name === 'Find reusable CUA helper')!
-  expect(Boolean(evaluate(selection.if!, reuse ? { 'inputs.reuse': true } : {}))).toBe(reuse)
-  for (const step of steps.filter(step => step.uses === 'pnpm/action-setup@v5.0.0'
-    || step.name === 'Install locked dependencies' || step.name === 'Build and verify notarized applications'
-    || step.uses === 'actions/upload-artifact@v7.0.1')) {
-    expect(evaluate(step.if!, { 'steps.retained.outputs.artifact-id': artifactId })).toBe(build)
-  }
 })

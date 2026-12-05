@@ -7,7 +7,6 @@ import { AttachmentId, ImageVariantId } from '../packages/attachment/attachment/
 import { BrowserUseProviderName } from '../packages/browser-use/browser-use/src/brand.ts'
 import { RpcId } from '../packages/client/connection/src/rpc.ts'
 import { CompactionId } from '../packages/compaction/compaction/src/brand.ts'
-import { ComputerUseProviderName } from '../packages/computer-use/computer-use/src/brand.ts'
 import { SessionId } from '../packages/core/session/src/types.ts'
 import { OfficeKitGeneration, OfficeKitKey, OfficeSourceKey } from '../packages/document/office-kit/src/identity.ts'
 import { WebhookDeliveryId, WebhookRuleId, WebhookSourceId } from '../packages/experimental/webhook/src/brand.ts'
@@ -50,7 +49,6 @@ describe('External compatibility API: retained string constructors', () => {
     ['browser-use.BrowserUseProviderName', BrowserUseProviderName],
     ['client-connection.RpcId', RpcId],
     ['compaction.CompactionId', CompactionId],
-    ['computer-use.ComputerUseProviderName', ComputerUseProviderName],
     ['session.SessionId', SessionId],
     ['office-kit.OfficeKitGeneration', OfficeKitGeneration],
     ['office-kit.OfficeKitKey', OfficeKitKey],

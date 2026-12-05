@@ -71,13 +71,13 @@ describe('web e2e: durable per-message feedback', () => {
     await scrollIntoView(like)
     await like.hover()
     await like.click()
-    const dialog = page.getByRole('dialog', { name: 'Submit feedback' })
+    const dialog = page.getByRole('dialog', { name: 'Save feedback' })
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: 'Stability and speed', exact: true }).click()
     await dialog.getByRole('textbox', { name: 'Feedback details' }).fill(POSITIVE_NOTE)
     await dialog.getByRole('button', { name: 'Submit', exact: true }).click()
     await expect.poll(() => dialog.count(), { timeout: 10_000 }).toBe(0)
-    await page.getByRole('alert').filter({ hasText: 'Thanks for your feedback' }).waitFor({ timeout: 10_000 })
+    await page.getByRole('alert').filter({ hasText: 'Feedback saved' }).waitFor({ timeout: 10_000 })
     const rated = page.getByRole('button', { name: 'Remove rating' }).first()
     await expect.poll(() => rated.getAttribute('aria-pressed'), { timeout: 10_000 }).toBe('true')
 
@@ -86,7 +86,7 @@ describe('web e2e: durable per-message feedback', () => {
     await page.getByRole('button', { name: 'Bad response' }).first().click()
     await dialog.waitFor({ timeout: 10_000 })
     await expect.poll(() => dialog.getByRole('textbox', { name: 'Feedback details' }).getAttribute('placeholder'))
-      .toBe('Add details to help us improve. Your submission will include the current conversation log.')
+      .toBe('Record an issue or note about this response. It is saved only in the local Session.')
     await dialog.getByRole('button', { name: 'Task result', exact: true }).click()
     const details = dialog.getByRole('textbox', { name: 'Feedback details' })
     await details.fill('x'.repeat(8193))
@@ -153,7 +153,7 @@ describe('web e2e: durable per-message feedback', () => {
     if (agent === undefined) throw new Error('seeded session did not attach an agent')
     const feedbackEvents = () => agent.session.snapshotEvents().filter(event => event.type.startsWith('feedback/'))
     const before = feedbackEvents().length
-    const dialog = page.getByRole('dialog', { name: 'Submit feedback' })
+    const dialog = page.getByRole('dialog', { name: 'Save feedback' })
 
     await page.getByRole('button', { name: 'More actions', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Download session log' }).waitFor()
@@ -173,7 +173,7 @@ describe('web e2e: durable per-message feedback', () => {
     await dialog.getByRole('textbox', { name: 'Feedback details' }).fill('Feedback from the Session menu.')
     await dialog.getByRole('button', { name: 'Submit', exact: true }).click()
     await expect.poll(() => dialog.count()).toBe(0)
-    await page.getByRole('alert').filter({ hasText: 'Thanks for your feedback' }).waitFor()
+    await page.getByRole('alert').filter({ hasText: 'Feedback saved' }).waitFor()
     expect(feedbackEvents().slice(before)).toMatchObject([
       { type: 'feedback/record', data: { category: 'product-interaction', text: 'Feedback from the Session menu.' } },
     ])

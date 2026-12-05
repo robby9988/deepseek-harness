@@ -34,7 +34,7 @@ async function run(cwd: string, home: string, args: readonly string[]) {
     env: {
       DSH_HOME: home,
       DSH_AGENTS_HOME: join(cwd, '.agents'),
-      DSH_TELEMETRY_DISABLED: '1',
+
       DEEPSEEK_API_KEY: '',
       NODE_OPTIONS: [
         process.env.NODE_OPTIONS,

@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-11-04-dsh-home-path-categories.md
 /agent-note-harness-home-path-categories:
-  en: 007593701a0d6bf5
-  zh: 3bf266378e3bba08
+  en: 6c5dedbdbe8800de
+  zh: 064642aacbaf64ab
 /agent-note-harness-home-path-categories/problem:
   en: 3e98d90944daeb05
   zh: 596f750e878f3e69
@@ -18,8 +18,8 @@
   en: 940f404152322a33
   zh: 5668927394d05723
 /agent-note-harness-home-path-categories/proposal/other-existing-entries:
-  en: a8242fc3bbe3fe7a
-  zh: b90f9e9deda18e78
+  en: 41ab1208b9ec6313
+  zh: c1942008dac53982
 /agent-note-harness-home-path-categories/proposal/outside-the-home:
   en: 9d78c323d3f9d159
   zh: e11a87b74fe11e5c

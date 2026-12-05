@@ -159,7 +159,7 @@ The optional `list_subagent_models` definition reads the current Host route sett
 
 #### Token effect
 
-One fixed discovery schema is present wherever `modelDiscovery` is enabled, regardless of the Host setting or the owning instance’s `modelSelection` option; the shipped Web and Desktop presets include it, while headless, SDK, and ACP profiles do not. Route metadata enters the transcript only when the model calls the tool.
+One fixed discovery schema is present wherever `modelDiscovery` is enabled, regardless of the Host setting or the owning instance’s `modelSelection` option; the shipped Web and Desktop presets include it, while headless and SDK profiles do not. Route metadata enters the transcript only when the model calls the tool.
 
 #### KV Cache effect
 
@@ -169,7 +169,7 @@ The schema is prefix-stable across adapter registration and catalog changes. Eac
 
 #### What the model sees
 
-Every delegation tool carries `tool:subagent` as its `guidance`, so the delegation tools of one composition share one delegation and collaboration section, which lists, in name order, the delegation tools the Agent can call and instructs the model to start independent delegations together and keep working while they run, and to end its turn instead of sleeping or polling when only waiting for their results remains. Ending the turn works because a settled child notifies its parent and a notice that reaches an idle parent starts one independent model request; hosts that keep children progressing alternate `agent.whenIdle()` and `waitForChildren(agent)` ([`dsh-subagent`](../subagent/README.md), [`session.ts`](../../acp/acp/src/session.ts)). A tool whose provider is unavailable or that the Agent's scope restricts is omitted, and no guidance appears when the Agent can call none. With both `subagent` and `subagent_fork` mounted and the default concurrency limit of `8`, the text is:
+Every delegation tool carries `tool:subagent` as its `guidance`, so the delegation tools of one composition share one delegation and collaboration section, which lists, in name order, the delegation tools the Agent can call and instructs the model to start independent delegations together and keep working while they run, and to end its turn instead of sleeping or polling when only waiting for their results remains. Ending the turn works because a settled child notifies its parent and a notice that reaches an idle parent starts one independent model request; hosts that keep children progressing alternate `agent.whenIdle()` and `subagents.waitForTreeWork(agent)` ([`dsh-subagent`](../subagent/README.md), [SDK server](../../sdk/server/src/server.ts)). A tool whose provider is unavailable or that the Agent's scope restricts is omitted, and no guidance appears when the Agent can call none. With both `subagent` and `subagent_fork` mounted and the default concurrency limit of `8`, the text is:
 
 ##### Tool-guidance section
 

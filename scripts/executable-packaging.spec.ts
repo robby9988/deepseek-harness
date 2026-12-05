@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { restoreLegacyHoists, verifyStagedDependencies } from './executable-packaging.ts'
-import { materializeStagedLinks } from './build-exe-for-python-sdk-staging.ts'
+import { materializeStagedLinks } from './executable-staging.ts'
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'dsh-exe-deploy-'))

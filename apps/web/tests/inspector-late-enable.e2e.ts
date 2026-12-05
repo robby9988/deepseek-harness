@@ -1,14 +1,14 @@
-/** Enabling the optional Inspector bundle on a running page mounts the bottom DevTools without a reload. */
+/** Enabling the test Inspector bundle on a running page mounts the bottom DevTools without a reload. */
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot } from './support.ts'
 
-const bundle = fileURLToPath(new URL('../../../packages/experimental/inspector-profile', import.meta.url))
+const bundle = fileURLToPath(new URL('./fixtures/plugins/inspector', import.meta.url))
 const BOOTSTRAP_PATH = '/api/experimental-inspector/bootstrap'
 
-it('opens bottom DevTools after the Developer Tools bundle is enabled on an already loaded page', async () => {
+it('opens bottom DevTools after the Inspector fixture bundle is enabled on an already loaded page', async () => {
   const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
   onTestFinished(async () => {
     try { await resources.browser?.close() } finally { await resources.scaffold?.close() }
@@ -35,8 +35,7 @@ it('opens bottom DevTools after the Developer Tools bundle is enabled on an alre
 
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
   const plugins = page.locator('[data-plugin-panel]')
-  await plugins.getByRole('button', { name: 'More', exact: true }).click()
-  const toggle = plugins.getByRole('switch', { name: 'Enable Developer tools', exact: true })
+  const toggle = plugins.getByRole('switch', { name: 'Enable @fixture/inspector', exact: true })
   await toggle.waitFor()
   expect(await toggle.getAttribute('aria-checked')).toBe('false')
   const panel = page.locator('[data-inspector-panel]')
@@ -44,9 +43,6 @@ it('opens bottom DevTools after the Developer Tools bundle is enabled on an alre
 
   await toggle.click()
   await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
-  // Enabling a More-page bundle also pins it to the main list.
-  await plugins.getByRole('button', { name: 'Back to plugins', exact: true }).click()
-  await plugins.locator('[data-plugin-group="extensions"]').getByRole('switch', { name: 'Enable Developer tools', exact: true }).waitFor()
   expect(await toggle.getAttribute('aria-checked')).toBe('true')
   await panel.waitFor({ state: 'attached', timeout: 20_000 }).catch((error: unknown) => {
     throw new Error(`Bottom panel did not mount; ${BOOTSTRAP_PATH} responses: ${JSON.stringify(bootstraps)}`, { cause: error })

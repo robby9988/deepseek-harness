@@ -36,8 +36,8 @@ const GROUP_OWNER = 'test-settings-group-owner'
 const ROW_OWNER = 'test-settings-group-rows'
 const CUSTOM_SLOT = 'settings.general.group.custom.item'
 const BUILTIN_IDS = ['general', 'display', 'interaction', 'notifications', 'data', 'updates']
-const ZH_LABELS = ['常规', '会话偏好', '交互与快捷键', '通知', '数据管理', '版本与更新']
-const EN_LABELS = ['Preferences', 'Chat experience', 'Interaction and shortcuts', 'Notifications', 'Data management', 'Version and updates']
+const ZH_LABELS = ['常规', '会话偏好', '交互与快捷键', '通知', '数据管理', '版本信息']
+const EN_LABELS = ['Preferences', 'Chat experience', 'Interaction and shortcuts', 'Notifications', 'Data management', 'Version']
 
 function CustomGroup({ renderSlot }: PropsRuntime<'settings.general.group'> & PropsRenderSlots<typeof CUSTOM_SLOT>) {
   return renderSlot(CUSTOM_SLOT, {})
@@ -147,7 +147,7 @@ it('assembles ordered localized groups, legacy and targeted rows, and restores c
   expect(within(screen.getByRole('region', { name: '常规' })).getByText('Legacy general preference')).toBeTruthy()
   expect(within(screen.getByRole('region', { name: '会话偏好' })).getByText('Targeted display preference')).toBeTruthy()
   expect(screen.getAllByRole('heading', { level: 3 }).map(row => row.textContent))
-    .toEqual(['常规', '扩展偏好', '会话偏好', '交互与快捷键', '通知', '数据管理', '版本与更新'])
+    .toEqual(['常规', '扩展偏好', '会话偏好', '交互与快捷键', '通知', '数据管理', '版本信息'])
 
   let removeShadow = () => {}
   act(() => {

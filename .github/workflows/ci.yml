@@ -7,9 +7,6 @@ permissions:
 
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
-  # CI runs must never report to the production telemetry endpoint baked
-  # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
-  DSH_TELEMETRY_DISABLED: '1'
 
 # Cancel a superseded pull-request run on a new push so a fresh head does not
 # queue a second full run behind a stale one (paid enterprise runners
@@ -19,63 +16,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  publisher-isolated:
-    strategy:
-      max-parallel: 1
-      fail-fast: false
-      matrix:
-        os: [linux, macos]
-    runs-on: >-
-      ${{ matrix.os == 'macos' && 'macos-latest'
-          || vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404'
-          || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
-          && github.event.pull_request.user.login != 'dependabot[bot]'
-          && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
-          || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-          path: publisher-isolated
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: '^24.22.3'
-      - name: Check preflights before dependency installation
-        working-directory: publisher-isolated
-        run: node apps/desktop-publisher/tests/preinstall.mjs
-      - uses: pnpm/action-setup@v5.0.0
-        with:
-          package_json_file: publisher-isolated/package.json
-          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Install only publisher production dependencies
-        working-directory: publisher-isolated
-        run: pnpm --filter @deepseek-ai/dsh-desktop-publisher --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
-      - name: Load publisher without Desktop or root development dependencies
-        working-directory: publisher-isolated/apps/desktop-publisher
-        run: node --import tsx tests/isolated-install.mjs
-
-
-  # Enterprise jobs isolate coverage, static analysis, and the build-backed
-  # tail. Coverage runs two file shards on separate runners and merges them on
-  # one small report runner. The build job
-  # owns the only Linux artifact build; the consumer job and the two web
-  # snapshot shards restore its output instead of rebuilding.
-  #
-  # FAILOVER (Linux): each Linux enterprise job resolves its pool through the
-  # DSH_CI_FAILOVER_LINUX repository variable. Unset (normal), the expressions
-  # pick the hosted enterprise pools below. Setting the variable to
-  # 'selfhosted' (repo Settings → Actions → Variables; writer-manageable
-  # repository state — not PR-editable, no merge required) retargets them
-  # all onto the in-house
-  # vm-backup pool and re-running the failed jobs is the entire switch —
-  # see .agents/notes/implemented/process/2026-07-26-ci-failover-runbook.md.
-  # Setting the variable to 'blacksmith' instead routes the same jobs onto
-  # Blacksmith's hosted runners sized per workload (see
-  # .agents/notes/implemented/process/2026-09-09-blacksmith-failover-leg.md). The
-  # in-house pool's readiness is re-proven on every master push by the
-  # serial-linux-selfhosted standby lane in ci-master.yml. Native Windows jobs
-  # and their separate DSH_CI_FAILOVER_WINDOWS switch live in ci-windows.yml.
   node-24:
     if: github.event_name == 'pull_request'
     runs-on: >-
@@ -421,6 +361,14 @@ jobs:
       # declarations, so this lane compiles them without bundling anything.
       - name: Compile package declarations
         run: pnpm run typecheck
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.10'
+      - name: Test production blame scoring
+        run: |
+          python3 -m pip install -r .github/review-ownership/requirements.txt
+          python3 -m unittest discover -s .github/review-ownership -p 'test_*.py'
 
       - name: Run lint and duplication
         run: pnpm run check:ci:lint:contracts-ready
@@ -1001,7 +949,6 @@ jobs:
         run: pnpm run check:ci:web-snapshot-prebuilt
 
   node-compat:
-    needs: publisher-isolated
     if: github.event_name == 'pull_request'
     # Under the selfhosted leg this job admits only repository-owned PR code
     # to the persistent shared VM; the blacksmith branch targets ephemeral
@@ -1115,8 +1062,7 @@ jobs:
   # `needs` or be needed by a listed job: a failed node-24-coverage shard skips
   # node-24-coverage-report, and a skipped need fails this verdict. `needs`
   # cannot cross workflow files: native Windows jobs report
-  # the separate "windows checks passed" verdict from ci-windows.yml, Python
-  # jobs report "python checks passed" from ci-python.yml, and Wine plus the
+  # the separate "windows checks passed" verdict from ci-windows.yml. Wine plus the
   # master-only runtime targets live in ci-master.yml.
   # An explicit status function runs the verdict after failed/skipped needs
   # without keeping a cancelled workflow alive for an obsolete verdict.
@@ -1137,7 +1083,7 @@ jobs:
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
-    needs: [publisher-isolated, node-24, node-24-coverage-report, node-24-lint, node-24-bench, node-24-build, node-24-consumers, node-24-web-snapshot, node-compat]
+    needs: [node-24, node-24-coverage-report, node-24-lint, node-24-bench, node-24-build, node-24-consumers, node-24-web-snapshot, node-compat]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     steps:
       - name: Fail if any needed job did not succeed

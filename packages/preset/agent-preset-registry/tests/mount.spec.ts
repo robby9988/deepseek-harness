@@ -128,7 +128,6 @@ it('mounts a profile-denied row disabled and the same row active once exempted',
   ctx.provide('profileContext', {
     name: 'test', dir: profileDir, patchPath: join(profileDir, 'cordis.patch.yml'), home: dir,
     cwd: dir, installAnchor: join(dir, 'package.json'), startedBundles: [], overlayPaths: [],
-    telemetryDisabledEnv: undefined,
   } satisfies ProfileContext)
   const row = { id: 'row', name: pathToFileURL(join(pluginDir, 'index.mjs')).href }
   const scopes: ReturnType<typeof createScope>[] = []
@@ -207,7 +206,7 @@ it('mounts a row that a bundle lists in its preset from the package that bundle 
     try {
       ctx.provide('profileContext', {
         name: 'web', dir: profileDir, patchPath: join(profileDir, 'cordis.patch.yml'), home, cwd: home, installAnchor,
-        startedBundles: ['base'], overlayPaths: [], telemetryDisabledEnv: undefined,
+        startedBundles: ['base'], overlayPaths: [],
       } satisfies ProfileContext)
       await ctx.plugin(PluginPackages, { resolution })
       await declare(ctx.extend({ baseUrl: pathToFileURL(profileDir).href + '/' }), preset)

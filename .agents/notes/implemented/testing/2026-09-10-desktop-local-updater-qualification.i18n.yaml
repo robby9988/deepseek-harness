@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-09-10-desktop-local-updater-qualification.md
 /agent-note-qualify-desktop-update-downloads-with-an-isolated-local-server:
-  en: 71382ca7e306c188
-  zh: ee13377b994ff06a
+  en: 20c9ad41748db1bb
+  zh: ddc1753fde0c7001
 /agent-note-qualify-desktop-update-downloads-with-an-isolated-local-server/problem:
   en: a621d24f1336bf19
   zh: 56dc14cda197b301
@@ -15,5 +15,5 @@
   en: f93809633864e337
   zh: 4bd2141c2a36e1ac
 /agent-note-qualify-desktop-update-downloads-with-an-isolated-local-server/consequences:
-  en: eeb58f3bd35349b8
-  zh: d9276458e6a57ae6
+  en: a36918c0bd7449e0
+  zh: 2bf499bc755d379f

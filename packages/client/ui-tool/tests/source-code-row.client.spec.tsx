@@ -18,14 +18,14 @@ import { SourceCodeRow, sourceCodeToolview } from '../src/client/tool/toolviews/
 afterEach(cleanup)
 
 const t: ToolTreeProps['t'] = makeTranslate(en, commonEn)
-const ARGS = '{"description":"Capture the window","code":"inspect(await win.getScreenshot())"}'
+const ARGS = JSON.stringify({ description: 'Read an image', code: "inspect(await tools.read_image({ file_path: 'chart.png' }))" })
 const screenshot: ImageAttachmentRef = {
   attachmentId: brandString<AttachmentId>(`sha256:${'c'.repeat(64)}`), mediaType: 'image/png', bytes: 90, width: 1, height: 1,
 }
 
 const settled = (over: Partial<ToolResultNode> = {}): ToolResultNode => ({
-  kind: 'tool-result', seq: 10, time: 2_000, callId: 'c1', name: 'cua_run_code',
-  args: PartialArguments.fromText(ARGS), call: { name: 'cua_run_code', argsRaw: ARGS }, callTime: 1_000,
+  kind: 'tool-result', seq: 10, time: 2_000, callId: 'c1', name: 'run_code',
+  args: PartialArguments.fromText(ARGS), call: { name: 'run_code', argsRaw: ARGS }, callTime: 1_000,
   content: [{ type: 'text', text: 'captured' }, { type: 'image', attachment: screenshot }],
   isError: false, subCalls: [], ...over,
 })
@@ -40,7 +40,7 @@ describe('SourceCodeRow', () => {
     const row = view.container.querySelector('[data-variant="code"] [data-disclosure-row]')!
     expect(row.textContent).toBe('Source code')
     fireEvent.click(row)
-    expect(view.container.textContent).toContain('inspect(await win.getScreenshot())')
+    expect(view.container.textContent).toContain("inspect(await tools.read_image({ file_path: 'chart.png' }))")
     expect(view.container.textContent).toContain(`captured\nsha256:${'c'.repeat(64)} (1x1px, 90 bytes)`)
   })
 
@@ -52,7 +52,7 @@ describe('SourceCodeRow', () => {
       .toBe('Source codeError: code run failed (exception): boom')
   })
 
-  it('registers both program tools and removes them on disposal', async () => {
+  it('registers the program tool and removes it on disposal', async () => {
     const runtime = await SlotTestRuntime.create()
     onTestFinished(() => runtime.dispose())
     const locale = new LocaleRuntime(runtime.ctx)
@@ -62,7 +62,7 @@ describe('SourceCodeRow', () => {
     const fiber = await runtime.mount(sourceCodeToolview)
     await runtime.root.declare({ 'tool.call.toolview': { kind: 'keyed', scope: 'session' } }, () => null)
     expect(runtime.slots.entries('tool.call.toolview').map(entry => [entry.options.key, entry.component])).toEqual([
-      ['run_code', SourceCodeRow], ['cua_run_code', SourceCodeRow],
+      ['run_code', SourceCodeRow],
     ])
     await fiber.dispose()
     expect(runtime.slots.entries('tool.call.toolview')).toHaveLength(0)

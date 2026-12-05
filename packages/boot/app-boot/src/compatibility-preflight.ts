@@ -13,6 +13,7 @@ import type {} from './profile-context.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
 import { readProfileCompatibility } from './profile-compatibility.ts'
 import { includeFilename } from './include-filename.ts'
+import { retireProfileEntries, retireProfilePatches } from './retired-features.ts'
 
 function readManifest(filename: string): object {
   return JSON.parse(readFileSync(filename, 'utf8')) as object
@@ -89,9 +90,9 @@ type DenialReporter = (row: EntryOptions, reason: string) => void
 function preflight(
   ctx: Context, entries: readonly EntryOptions[], parentURL: string | undefined, report: DenialReporter,
 ) {
-  const rows = structuredClone(entries) as EntryOptions[]
   const profile = ctx.get('profileContext')
-  if (profile === undefined) return { rows, blocked: false }
+  if (profile === undefined) return { rows: structuredClone(entries) as EntryOptions[], blocked: false }
+  const rows = retireProfileEntries(entries)
   if (parentURL === undefined) throw new Error('Profile compatibility preflight requires a resolution base')
   // A damaged permission file authorizes nothing, but it must not stop the profile from starting.
   const { exemptions, warnings } = readProfileCompatibility(profile.dir)
@@ -181,7 +182,7 @@ export function prepareProfilePatches(
   ctx: Context, patches: PatchOptions[], parentURL: string, binName = 'dsh',
 ): PatchOptions[] {
   if (ctx.get('profileContext') === undefined) return patches
-  const entries = applyEntryPatches([], structuredClone(patches), patchWarning(ctx)).data
+  const entries = applyEntryPatches([], retireProfilePatches(patches), patchWarning(ctx)).data
   const rows = prepareProfileEntries(ctx, entries, parentURL, binName)
   return rows.length === 0 ? [] : [{ insert: rows }]
 }

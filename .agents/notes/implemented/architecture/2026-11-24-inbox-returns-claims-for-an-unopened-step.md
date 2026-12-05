@@ -4,6 +4,8 @@ Status: implemented
 
 English | [中文](2026-11-24-inbox-returns-claims-for-an-unopened-step.zh.md)
 
+Scope update: [Standalone feature removal](../simplification/2026-12-05-standalone-feature-removal.md) supersedes the removed components described below. This note preserves their original rationale, tradeoffs, and compatibility rules; implementation links for deleted files and sections point to the pre-removal revision.
+
 ## Problem
 
 AgentLoop claims inbox input before prompt assembly and `agent/pre-step`. If either fails, the user stops the Agent, or the process exits before `step/start`, the batch has already left the inbox and no `user/message` records it. #5655 reports the user case: Stop during the compaction a second prompt triggered loses that prompt. #8700 and #8721 report the producer cases: subagent results, scheduled reminders, ACP prompts, and goal rounds disappear the same way. Every inbox producer shares one recovery owner, the inbox itself, because headless, ACP, SDK, and guest producers keep no copy of what they queued.
@@ -53,7 +55,7 @@ The Host checkpoint stores the full state under `stateVersion` 3; a version 1 or
 - [agent-loop/tests/inbox-settlement.spec.ts](../../../../packages/core/agent-loop/tests/inbox-settlement.spec.ts): a queue-keeping Stop and a failing pre-step return the whole batch without waking the Agent; a clearing Stop discards it; a failure after `step/start` leaves the batch settled; a refused return is reported and the turn still closes with the original failure; a fresh Agent records no return; a fork of a crashed parent keeps the parent's queue without restoring its claim.
 - [agent-loop/tests/cancel.spec.ts](../../../../packages/core/agent-loop/tests/cancel.spec.ts), [loop.spec.ts](../../../../packages/core/agent-loop/tests/loop.spec.ts), [interception.spec.ts](../../../../packages/core/agent-loop/tests/interception.spec.ts): the returned prompt sits ahead of later input and the next wake runs it first.
 - [agent-loop/tests/resume.spec.ts](../../../../packages/core/agent-loop/tests/resume.spec.ts): a resumed log whose interrupted turn claimed a prompt returns it before `agent/created`, once, ahead of input queued later.
-- [subagent tests](../../../../packages/subagent/subagent/tests) cover idle children staying resident with returned input. [ACP tests](../../../../packages/acp/acp/tests/turns.spec.ts) cover rejected prompts running on the next wake. [Headless](../../../../packages/bundle/headless/tests/terminal-failures.spec.ts) and [SDK](../../../../packages/sdk/server/tests/wait.spec.ts) tests cover next-wake handling of returned child results and SDK prompts. [SDK resume tests](../../../../packages/sdk/server/tests/resume.spec.ts) cover a stale goal round leaving the first prompt queued.
+- [subagent tests](../../../../packages/subagent/subagent/tests) cover idle children staying resident with returned input. [ACP tests](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/packages/acp/acp/tests/turns.spec.ts) cover rejected prompts running on the next wake. [Headless](../../../../packages/bundle/headless/tests/terminal-failures.spec.ts) and [SDK](../../../../packages/sdk/server/tests/wait.spec.ts) tests cover next-wake handling of returned child results and SDK prompts. [SDK resume tests](../../../../packages/sdk/server/tests/resume.spec.ts) cover a stale goal round leaving the first prompt queued.
 
 ## Consequences
 

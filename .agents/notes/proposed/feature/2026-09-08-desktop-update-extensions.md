@@ -4,6 +4,8 @@ Status: proposed
 
 English | [中文](2026-09-08-desktop-update-extensions.zh.md)
 
+Scope update: [Standalone feature removal](../../implemented/simplification/2026-12-05-standalone-feature-removal.md) removed the Desktop update and publication stack that this proposal extends. The design below is historical; it requires a new product decision before implementation. Links to former channel policy and updater dependencies point to the pre-removal revision.
+
 ## Problem
 
 Frequent releases may eventually benefit from independently revised Desktop packages, a stable subscription, next-launch installation, or replacing an older pending update. These choices introduce additional release and installer states that are not needed to ship the initial fixed-Nightly, explicitly approved installation flow.
@@ -29,7 +31,7 @@ Do not use `0.1.3-dsk.1` to repair stable `0.1.3`: SemVer orders it below the st
 
 ### Stable subscription and channel switching
 
-This part of the proposal is superseded by [Desktop channel settings](../../../../apps/desktop/README.md#local-desktop-settings) and the [packaging channel policy](../../../../apps/desktop/packaging/README.md). The implemented selector persists explicit user choices; publishers select versions independently of channel names, and channel changes do not permit downgrades.
+This part of the proposal is superseded by [Desktop channel settings](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/apps/desktop/README.md#local-desktop-settings) and the [packaging channel policy](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/apps/desktop/packaging/README.md). The implemented selector persists explicit user choices; publishers select versions independently of channel names, and channel changes do not permit downgrades.
 
 ### Automatic-installation setting
 
@@ -50,7 +52,7 @@ Use the already prepared target instead of delaying launch for a fresh package d
 
 ### Updater dependency qualification
 
-The initial dependency declaration remains in [Desktop package metadata](../../../../apps/desktop/package.json). A coordinated electron-builder 27 / electron-updater 7 migration is an evaluation candidate, not a dependency bump authorized here. The following API and platform items require verification against the selected release and real packages; this proposal does not claim they have been exercised locally.
+The initial dependency declaration remains in [Desktop package metadata](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/apps/desktop/package.json). A coordinated electron-builder 27 / electron-updater 7 migration is an evaluation candidate, not a dependency bump authorized here. The following API and platform items require verification against the selected release and real packages; this proposal does not claim they have been exercised locally.
 
 | Candidate item | Required qualification |
 |---|---|

@@ -15,8 +15,8 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-sdk-client/use-this-package:
-  en: 5a3d56e0605581d5
-  zh: 364e1562532f0039
+  en: cea37086b303b8f5
+  zh: 04f1fc0e329459c9
 /deepseek-ai-dsh-sdk-client/use-this-package/running-agent-turns-with-deepseekharness:
   en: 8b9aa1663ab3f16e
   zh: acbe794051b4af2f
@@ -24,8 +24,8 @@
   en: cfbe7d277e4bcda1
   zh: f1f5ed1b41fe3cbd
 /deepseek-ai-dsh-sdk-client/use-this-package/lower-level-control-with-harnessclient:
-  en: 93f5f28fa70aa1d8
-  zh: 224b850b2f801bf2
+  en: dfc2a691fe90d163
+  zh: 6aa0bda858a75dee
 /deepseek-ai-dsh-sdk-client/use-this-package/native-user-questions:
   en: f5b9d6a7363bd9e5
   zh: f53b3786d22a729d
@@ -33,8 +33,8 @@
   en: 8773f50c51da85f0
   zh: 4649ebc69357deb0
 /deepseek-ai-dsh-sdk-client/understand-the-implementation/design-concept:
-  en: ac3c6eae3f8248fc
-  zh: b929079016396c8e
+  en: 4f5360f229b08895
+  zh: 2a53b3b4fb329728
 /deepseek-ai-dsh-sdk-client/understand-the-implementation/source-map:
   en: ee896439a5c07ca3
   zh: 1b18751fe2db250e
@@ -45,8 +45,8 @@
   en: 165364de2cee0a9f
   zh: c4dc37b44e1e621e
 /deepseek-ai-dsh-sdk-client/further-exploration:
-  en: 1048b6b2c0954717
-  zh: 7ce29dd1ca545e06
+  en: 1ea51485df5ce4e8
+  zh: 18db47397ebc0750
 /deepseek-ai-dsh-sdk-client/model-experience:
   en: e82a55513d3cd30e
   zh: ecd8c0875ff2fb87
@@ -54,8 +54,8 @@
   en: 7abe0be104a791e7
   zh: 445311f78b1069ca
 /deepseek-ai-dsh-sdk-client/known-limitations-and-deferred-work:
-  en: 8a9471513b53821e
-  zh: 898eb17f3c55ad69
+  en: 588887e4b14e9246
+  zh: c2791772c9e674e7
 /deepseek-ai-dsh-sdk-client/known-limitations-and-deferred-work/dev-note:
-  en: 6177a56f053936a4
-  zh: 0f4b20228c2d15da
+  en: 6c77770487be2c06
+  zh: 4017fbde2b64e0ff

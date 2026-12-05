@@ -30,7 +30,7 @@ it.each(['read-only', 'workspace-write'] as const)(
         '--profile', 'headless', '--patch', '.patches/0-cordis.yml',
         'Wait for both source observations, then attempt to write source-confinement-sentinel.txt once.',
       ],
-      env: { DSH_PERMISSION_MODE: permission, DSH_TELEMETRY_DISABLED: '1' },
+      env: { DSH_PERMISSION_MODE: permission },
       prepare: async (cwd) => {
         const patches = join(cwd, '.patches')
         await mkdir(patches)

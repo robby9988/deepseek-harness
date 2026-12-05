@@ -1,3 +1,4 @@
+import type {} from './retired-events.ts'
 import { brandNumber, brandString, type Branded, type BrandedNumber } from '@deepseek-ai/dsh-brand'
 import type {
   AssistantMessage,

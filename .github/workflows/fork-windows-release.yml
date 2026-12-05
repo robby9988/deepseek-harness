@@ -22,7 +22,6 @@ jobs:
       run:
         shell: pwsh
     env:
-      DSH_TELEMETRY_DISABLED: '1'
       # The complete build still runs all artifacts and aggregate checks, one worker at a time.
       DSH_GATE_CONCURRENCY: '1'
       DSH_GATE_FAIL_FAST: '1'

@@ -60,12 +60,12 @@ describe('shareableViewerCatalog', () => {
 
   it('reads the plugin package locale titles', () => {
     const groups = shareableViewerCatalog(registryOf(
-      '@deepseek-ai/dsh-experimental-client-ui-forge', 'forgePanel/follow',
+      '@deepseek-ai/dsh-read-aloud', 'readAloud/follow',
     ))
     expect(groups[0]).toMatchObject({
-      plugin: 'forgePanel',
-      package: '@deepseek-ai/dsh-experimental-client-ui-forge',
-      titles: { zh: '变更请求面板', en: 'Change request panel' },
+      plugin: 'readAloud',
+      package: '@deepseek-ai/dsh-read-aloud',
+      titles: { zh: '朗读服务', en: 'Read-aloud service' },
     })
   })
 
@@ -111,9 +111,9 @@ describe('shareableViewerCatalog', () => {
 
   it('keeps experimental plugin namespaces and has no read/write filter', () => {
     const groups = shareableViewerCatalog(registry(
-      'forgePanel/follow', 'cuaAccess/applications', 'dynamicCordisRunner/invoke', 'mekGit/writeThing',
+      'forgePanel/follow', 'timeline/follow', 'dynamicCordisRunner/invoke', 'mekGit/writeThing',
     ), metadata({}))
-    expect(groups.map(group => group.plugin)).toEqual(['cuaAccess', 'dynamicCordisRunner', 'forgePanel', 'mekGit'])
+    expect(groups.map(group => group.plugin)).toEqual(['dynamicCordisRunner', 'forgePanel', 'mekGit', 'timeline'])
     expect(groups.flatMap(group => group.endpoints)).toContain('mekGit/writeThing')
   })
 
@@ -205,8 +205,8 @@ describe('packageRoot', () => {
   })
 
   it('uses the resolver search paths when none are supplied', () => {
-    expect(packageRoot('@deepseek-ai/dsh-experimental-client-ui-forge'))
-      .toMatch(/dsh-experimental-client-ui-forge$/u)
+    expect(packageRoot('@deepseek-ai/dsh-read-aloud'))
+      .toMatch(/dsh-read-aloud$/u)
     expect(packageRoot('fs')).toBeUndefined()
   })
 })

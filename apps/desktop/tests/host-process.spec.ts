@@ -68,10 +68,6 @@ process.on('message', message => {
       ...(message.address === 'denied' ? { error: 'File read denied' } : {}) })
     return
   }
-  if (message.type === 'update-tasks') {
-    process.send({ type: 'update-tasks', requestId: message.requestId, active: message.action === 'lock' })
-    return
-  }
   if (message.type === 'quit-inspection') {
     // Ids divisible by three never answer; the others report scheduled work for odd ids.
     if (message.requestId % 3 === 0) return
@@ -190,7 +186,7 @@ ${HTTP_HOST}`)
       })
       hosts.push(second)
       await second.start()
-      expect(await second.updateTasks('inspect')).toBe(false)
+      expect(await second.inspectQuit()).toEqual({ activeTasks: false, scheduledTasks: true })
       await second.stop()
       expect(failure).not.toHaveBeenCalled()
       expect(warning).toHaveBeenCalledWith('desktop plugin operation diagnostic sink failed')
@@ -263,23 +259,13 @@ ${HTTP_HOST}`)
     await expect(refused.start()).rejects.toThrow('channel refused the Host')
   })
 
-  it('correlates task inspections and admission changes over private IPC', async () => {
-    const host = hostProcess(projectWithHost())
-    await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
-    await host.start()
-    expect(await Promise.all([host.updateTasks('inspect'), host.updateTasks('lock'), host.updateTasks('unlock')]))
-      .toEqual([false, true, false])
-    await host.stop(true)
-    await expect(host.updateTasks('inspect')).rejects.toThrow('Host is unavailable')
-  })
-
-  it('correlates quit inspections with task requests and fails an unanswered one at its own deadline', async () => {
+  it('correlates concurrent quit inspections and fails an unanswered one at its own deadline', async () => {
     const host = hostProcess(projectWithHost())
     await expect(host.inspectQuit()).rejects.toThrow('desktop quit: Host is unavailable')
     await host.start()
-    // Request ids 1 and 2: the fixture answers by id parity, so both control kinds share one id space.
-    expect(await Promise.all([host.inspectQuit(), host.updateTasks('inspect')]))
-      .toEqual([{ activeTasks: false, scheduledTasks: true }, false])
+    // The fixture answers concurrent request ids 1 and 2 by id parity.
+    expect(await Promise.all([host.inspectQuit(), host.inspectQuit()]))
+      .toEqual([{ activeTasks: false, scheduledTasks: true }, { activeTasks: false, scheduledTasks: false }])
     const started = Date.now()
     await expect(host.inspectQuit()).rejects.toThrow('desktop quit: inspection timed out')
     expect(Date.now() - started).toBeGreaterThanOrEqual(QUIT_INSPECTION_DEADLINE_MS - 50)
@@ -289,7 +275,7 @@ ${HTTP_HOST}`)
   it.each([
     'process.exit(17)',
     'process.exit(0)',
-  ])('refuses installation when exit lacks successful teardown acknowledgement: %s', async (exit) => {
+  ])('rejects required graceful shutdown without successful teardown acknowledgement: %s', async (exit) => {
     const host = hostProcess(projectWithHost(`
       process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
       process.on('message', message => {

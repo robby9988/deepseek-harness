@@ -9,6 +9,7 @@ import { FileLockError, withFileLock, writeFileAtomic } from '../src/index.ts'
 
 const state = vi.hoisted(() => ({
   afterClaim: undefined as ((claim: string) => Promise<void>) | undefined,
+  afterRead: undefined as ((path: string) => Promise<void>) | undefined,
   claimFailure: undefined as string | undefined,
   claimRemovalFails: false,
   lockRemovalFails: false,
@@ -22,6 +23,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...actual,
+    readFile: (async (...args: Parameters<typeof actual.readFile>) => {
+      const data = await actual.readFile(...args)
+      await state.afterRead?.(String(args[0]))
+      return data
+    }) as typeof actual.readFile,
     rename: (async (...args: Parameters<typeof actual.rename>) => {
       state.renameAttempts += 1
       const code = state.renameFailures.shift()
@@ -65,6 +71,7 @@ afterEach(async () => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   state.afterClaim = undefined
+  state.afterRead = undefined
   state.claimFailure = undefined
   state.claimRemovalFails = false
   state.lockRemovalFails = false
@@ -509,6 +516,28 @@ describe('withFileLock', () => {
     release()
     await holder
     expect(await patient).toBe('patient')
+  })
+
+  it('keeps a takeover claim acquired by a live successor after reading its exited owner', async () => {
+    const deadClaimantPid = EXITED_PID - 1
+    probeExited([EXITED_PID, deadClaimantPid])
+    const target = join(await scratch(), 'document')
+    const lockPath = `${target}.lock`
+    const held = record(EXITED_PID)
+    const claimPath = `${lockPath}.takeover-${createHash('sha256').update(held).digest('hex').slice(0, 16)}`
+    await writeFile(lockPath, held)
+    await writeFile(claimPath, record(deadClaimantPid))
+    state.afterRead = async (path) => {
+      if (path !== claimPath) return
+      state.afterRead = undefined
+      await writeFile(claimPath, record(process.pid))
+    }
+    const operation = vi.fn(async () => {})
+
+    await expect(withFileLock(target, operation, { waitMs: 50 })).rejects.toBeInstanceOf(FileLockError)
+    expect(operation).not.toHaveBeenCalled()
+    expect(await readFile(claimPath, 'utf8')).toBe(record(process.pid))
+    expect(await readFile(lockPath, 'utf8')).toBe(held)
   })
 
   it('recovers when a previous takeover claimant exited before removing the dead lock', async () => {

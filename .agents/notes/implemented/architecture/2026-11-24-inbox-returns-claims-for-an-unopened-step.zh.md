@@ -4,6 +4,8 @@ Status: implemented
 
 [English](2026-11-24-inbox-returns-claims-for-an-unopened-step.md) | 中文
 
+范围更新：[独立版本功能删除](../simplification/2026-12-05-standalone-feature-removal.zh.md)已取代下文涉及已移除组件的实现决定。本文保留原有动机、取舍与兼容性规则；已删除文件和章节的实现链接指向删除前版本。
+
 ## 问题
 
 AgentLoop 在提示词组装和 `agent/pre-step` 之前领取 inbox 输入。如果其中任一环节失败、用户停止 Agent，或者进程在 `step/start` 之前退出，这批消息已经离开 inbox，也没有 `user/message` 记录它。#5655 报告的是用户场景：第二条提示触发压缩时按 Stop，那条提示就丢了。#8700 和 #8721 报告的是投递方场景：子 Agent 结果、定时提醒、ACP 提示和 goal 回合以同样的方式消失。所有 inbox 投递方共用一个恢复责任方，也就是 inbox 本身，因为 headless、ACP、SDK 和访客投递方都不保留自己排入的输入副本。
@@ -53,7 +55,7 @@ Host 检查点以 `stateVersion` 3 保存完整状态；版本 1 或 2 的行从
 - [agent-loop/tests/inbox-settlement.spec.ts](../../../../packages/core/agent-loop/tests/inbox-settlement.spec.ts)：保留队列的 Stop 和失败的 pre-step 放回整批且不唤醒 Agent；清空队列的 Stop 丢弃它；`step/start` 之后失败时整批保持落定；拒绝放回时报告该失败，轮次仍以原始失败关闭；新建 Agent 不记录放回；fork 崩溃的父会话时保留父会话的队列而不放回其领取。
 - [agent-loop/tests/cancel.spec.ts](../../../../packages/core/agent-loop/tests/cancel.spec.ts)、[loop.spec.ts](../../../../packages/core/agent-loop/tests/loop.spec.ts)、[interception.spec.ts](../../../../packages/core/agent-loop/tests/interception.spec.ts)：放回的提示排在后来输入之前，下次唤醒先运行它。
 - [agent-loop/tests/resume.spec.ts](../../../../packages/core/agent-loop/tests/resume.spec.ts)：被中断轮次领取了提示的恢复日志在 `agent/created` 之前放回它一次，排在之后排队的输入前面。
-- [子 Agent 测试](../../../../packages/subagent/subagent/tests) 覆盖空闲子级携带放回输入继续驻留。[ACP 测试](../../../../packages/acp/acp/tests/turns.spec.ts) 覆盖返回失败的提示在下次唤醒时运行。[Headless](../../../../packages/bundle/headless/tests/terminal-failures.spec.ts) 和 [SDK](../../../../packages/sdk/server/tests/wait.spec.ts) 测试覆盖下次唤醒处理放回的子 Agent 结果和 SDK 提示。[SDK 恢复测试](../../../../packages/sdk/server/tests/resume.spec.ts) 覆盖首条提示因过时的 goal 回合而继续排队。
+- [子 Agent 测试](../../../../packages/subagent/subagent/tests) 覆盖空闲子级携带放回输入继续驻留。[ACP 测试](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/packages/acp/acp/tests/turns.spec.ts) 覆盖返回失败的提示在下次唤醒时运行。[Headless](../../../../packages/bundle/headless/tests/terminal-failures.spec.ts) 和 [SDK](../../../../packages/sdk/server/tests/wait.spec.ts) 测试覆盖下次唤醒处理放回的子 Agent 结果和 SDK 提示。[SDK 恢复测试](../../../../packages/sdk/server/tests/resume.spec.ts) 覆盖首条提示因过时的 goal 回合而继续排队。
 
 ## 影响
 

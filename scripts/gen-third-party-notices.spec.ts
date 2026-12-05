@@ -7,13 +7,11 @@ import {
   CLAUDE_AGENT_SDK_PACKAGE,
   assertRuntimeLicenses,
   claudeDistributionFromManifest,
-  collectPythonDependencies,
   collectBundledPythonDependencies,
   isOwnerAuthorizedRuntime,
   isPermissive,
   type Manifest,
   manifestPatterns,
-  parsePyprojectRequirements,
   parseVendoredRows,
   render,
   tierExternalDeps,
@@ -34,10 +32,13 @@ describe('THIRD_PARTY_NOTICES.md', () => {
   }, async () => {
     const generated = await render()
     expect(generated).toContain('It depends on the third-party software listed below.')
-    expect(generated).toContain('| [`cross-spawn`](https://github.com/moxystudio/node-cross-spawn) | MIT |')
+    expect(generated).toContain('| [`undici`](https://github.com/nodejs/undici) | MIT |')
     expect(generated).not.toContain('https://github.com/git@')
     expect(generated).toContain(`| [\`numpy\`](https://github.com/numpy/numpy) | ${primaryRuntimeLock.pythonPackages.numpy} | BSD-3-Clause |`)
+    expect(generated).toContain('## Bundled Python distributions')
     expect(generated).toContain('## LibreOffice conversion kit')
+    expect(generated).not.toContain('## Python SDK dependencies')
+    expect(generated).not.toContain('python/sdk/uv.lock')
     expect(generated).toContain('Recipients must have access to those corresponding sources and notices.')
     expect(generated.split('## Development-only npm dependencies')[0]).toContain('| [`chrome-devtools-frontend`]')
     expect(generated.split('## Development-only npm dependencies')[0]).toContain('| [`@botiverse/oar`]')
@@ -278,93 +279,6 @@ describe('parseVendoredRows', () => {
 
     expect(onDisk.length).toBeGreaterThan(0)
     expect([...onDisk].sort()).toEqual([...parsed].sort())
-  })
-})
-
-describe('parsePyprojectRequirements', () => {
-  it('reads the committed manifests', () => {
-    expect(parsePyprojectRequirements(readFileSync(resolve(root, 'python/sdk/pyproject.toml'), 'utf8'))).toContain('pydantic')
-  })
-
-  it('locates requirement arrays by TOML table, so author-named groups are not missed', () => {
-    expect(parsePyprojectRequirements([
-      '[build-system]',
-      'requires = ["hatchling>=1.24.0"]',
-      '',
-      '[project]',
-      'name = "not-a-requirement"',
-      'dependencies = ["pydantic>=2.12"]',
-      '',
-      '[project.optional-dependencies]',
-      'cli = ["click"]',
-      '',
-      '[dependency-groups]',
-      'docs = ["sphinx>=7"]',
-      '',
-      '[tool.hatch.build.targets.wheel]',
-      'packages = ["src/deepseek_harness"]',
-      '',
-      '[tool.pytest.ini_options]',
-      'testpaths = ["tests"]',
-    ].join('\n'))).toEqual(['hatchling', 'pydantic', 'click', 'sphinx'])
-  })
-
-  it('does not truncate an array at a bracket inside extras', () => {
-    expect(parsePyprojectRequirements('[project]\ndependencies = ["httpx[http2]", "requests"]\n'))
-      .toEqual(['httpx', 'requests'])
-  })
-
-  it('reads names whether or not requirements carry versions, extras, or markers', () => {
-    expect(parsePyprojectRequirements("[project]\ndependencies = [\"pydantic>=2.12\", \"requests\", \"httpx[http2]\", \"tomli ; python_version < '3.11'\", \"hatchling >= 1.24.0\"]\n"))
-      .toEqual(['pydantic', 'requests', 'httpx', 'tomli', 'hatchling'])
-  })
-
-  it('reads single-quoted TOML literals and rejects an unreadable requirement', () => {
-    expect(parsePyprojectRequirements("[project]\ndependencies = ['requests', \"pydantic>=2\"]\n")).toEqual(['requests', 'pydantic'])
-    expect(() => parsePyprojectRequirements('[project]\ndependencies = ["!!broken"]\n')).toThrow(/cannot read a distribution name/)
-  })
-
-  it('reads a multi-line array', () => {
-    expect(parsePyprojectRequirements('[project]\ndependencies = [\n  "pydantic>=2.12",\n  "typing-extensions",\n]\n'))
-      .toEqual(['pydantic', 'typing-extensions'])
-  })
-
-  it('obeys TOML comments, quoted keys, and escaped strings', () => {
-    expect(parsePyprojectRequirements([
-      '[project] # a legal header comment',
-      'dependencies = [',
-      '  "pydantic", # ] does not close the array',
-      '  # "old-package" is not a dependency',
-      '  "tomli; python_version < \'3.11\'",',
-      ']',
-      '',
-      '[dependency-groups]',
-      '"test.docs" = ["pytest"]',
-    ].join('\n'))).toEqual(['pydantic', 'tomli', 'pytest'])
-  })
-
-  it('accepts dependency-group includes and rejects unsupported requirement forms', () => {
-    expect(parsePyprojectRequirements('[dependency-groups]\nbase = ["pytest"]\nall = [{ include-group = "base" }]\n'))
-      .toEqual(['pytest'])
-    expect(() => parsePyprojectRequirements('[project]\ndependencies = "pytest"\n')).toThrow(/must be an array/)
-    expect(() => parsePyprojectRequirements('[dependency-groups]\ntest = [{ unknown = "pytest" }]\n')).toThrow(/unsupported requirement entry/)
-  })
-})
-
-describe('collectPythonDependencies', () => {
-  it('labels shared Python metadata in the Python-project context', () => {
-    const dependencies = collectPythonDependencies(['[project]\ndependencies = ["numpy", "pandas", "six", "tzdata"]\n'])
-    expect(dependencies.map(({ role }) => role)).toEqual(Array(4).fill('Python project dependency'))
-  })
-
-  it('excludes normalized local project names without exempting a third-party prefix', () => {
-    const pyprojects = [
-      '[project]\nname = "deepseek-harness-runtime-bin"\ndependencies = ["pydantic"]\n',
-      '[project]\nname = "deepseek-harness-sdk"\ndependencies = ["DeepSeek.Harness_Runtime-Bin", "deepseek-unrelated"]\n',
-    ]
-    expect(() => collectPythonDependencies(pyprojects)).toThrow(
-      'python dependency deepseek-unrelated is missing from PYTHON_METADATA',
-    )
   })
 })
 

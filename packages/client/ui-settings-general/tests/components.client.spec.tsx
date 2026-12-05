@@ -14,9 +14,6 @@ import {
 import { CloseLabel, HeaderContent, TriggerContent } from '../src/client/chrome.tsx'
 import type { TriggerContentProps } from '../src/client/chrome.tsx'
 import { SettingsDocumentAction } from '../src/client/SettingsDocumentAction.tsx'
-import { DesktopChannelRow, DesktopChannelToast } from '../src/client/DesktopChannelRow.tsx'
-import { DesktopChannelSource } from '../src/client/desktop-channel-source.ts'
-import type { DesktopChannelChangeResult, DesktopChannelState } from '../src/types.ts'
 import { DeveloperToolsRow } from '../src/client/DeveloperToolsRow.tsx'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
@@ -33,9 +30,7 @@ function derivedDocumentStore(remote: object) {
 }
 import { en, zh } from '../src/client/locales.ts'
 import { CurrentVersionRow } from '../src/client/CurrentVersionRow.tsx'
-import { DesktopUpdateBadge } from '../src/client/DesktopUpdateIndicator.tsx'
 import { HostReleasePrompt, type HostReleasePromptProps } from '../src/client/HostReleasePrompt.tsx'
-import type { DesktopUpdateView } from '../src/types.ts'
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs() })
 
@@ -55,43 +50,6 @@ const kit = {
   useContextMenu: contextMenuHook(),
   ...responsiveHooks(), ...themeHooks(),
 }
-
-describe('Desktop collapsed update badge', () => {
-  it('shows update and retry status and yields to connection feedback', () => {
-    let state: DesktopUpdateView = { failed: false, opening: false }
-    let connection: 'connected' | 'connecting' | 'disconnected' = 'connected'
-    const props = { ...kit, t,
-      useDesktopUpdate: (select => select(state)) as Parameters<typeof DesktopUpdateBadge>[0]['useDesktopUpdate'],
-      useConnectionState: (select => select(connection)) as Parameters<typeof DesktopUpdateBadge>[0]['useConnectionState'],
-    }
-    const view = render(<DesktopUpdateBadge {...props} />)
-    expect(screen.queryByRole('img')).toBeNull()
-    state = { ...state, presentation: { phase: 'available', version: '1.0.1' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
-    expect(screen.getByRole('img', { name: 'Update' })).toBeTruthy()
-    expect(screen.queryByRole('button')).toBeNull()
-    state = { ...state, failed: true }
-    view.rerender(<DesktopUpdateBadge {...props} />)
-    expect(screen.getByRole('img', { name: en['desktop.update.retry'] })).toBeTruthy()
-    state = { failed: true, opening: false }
-    view.rerender(<DesktopUpdateBadge {...props} />)
-    expect(screen.getByRole('img', { name: en['desktop.update.retry'] })).toBeTruthy()
-    state = { failed: false, opening: false, presentation: { phase: 'error', failure: 'install' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
-    expect(screen.getByRole('img', { name: en['desktop.update.retry'] })).toBeTruthy()
-    state = { failed: false, opening: false, presentation: { phase: 'idle', configurationError: 'format' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
-    expect(screen.getByRole('img', { name: en['desktop.channel.unavailable'] })).toBeTruthy()
-    state = { ...state, presentation: { phase: 'idle' } }
-    view.rerender(<DesktopUpdateBadge {...props} />)
-    expect(screen.queryByRole('img')).toBeNull()
-    for (const value of ['connecting', 'disconnected'] as const) {
-      connection = value
-      view.rerender(<DesktopUpdateBadge {...props} />)
-      expect(screen.queryByRole('img')).toBeNull()
-    }
-  })
-})
 
 it('toggles developer tools using the accepted setting and disables duplicate writes', async () => {
   const state = createSnapshotStore(false)
@@ -307,10 +265,6 @@ it('reports a failed developer-tool write and allows retry', async () => {
 })
 
 describe('current version', () => {
-  const inactiveUseChannel = bindSnapshotSelector(
-    createSnapshotStore<import('../src/client/desktop-channel-source.ts').DesktopChannelSnapshot>({ failed: false }),
-  )
-
   it.each([
     ['Current version: 1.2.3-rc.4', en],
     ['当前版本：1.2.3-rc.4', zh],
@@ -321,59 +275,17 @@ describe('current version', () => {
       for (const [name, value] of Object.entries(params ?? {})) text = text.replace(`{${name}}`, String(value))
       return text
     }
-    render(<CurrentVersionRow {...kit} t={translate} useChannel={inactiveUseChannel} />)
+    render(<CurrentVersionRow {...kit} t={translate} />)
     expect(screen.getByText(expected)).toBeTruthy()
     expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('omits the row when a partial build has no version metadata', () => {
     vi.stubEnv('DSH_CLIENT_VERSION', undefined)
-    const view = render(<CurrentVersionRow {...kit} t={t} useChannel={inactiveUseChannel} />)
+    const view = render(<CurrentVersionRow {...kit} t={t} />)
     expect(view.container.textContent).toBe('')
   })
 
-  it('unlocks the development channel after 5 clicks and confirmation while keeping Cancel focused first', async () => {
-    vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3-rc.4')
-    const store = createSnapshotStore<import('../src/client/desktop-channel-source.ts').DesktopChannelSnapshot>({
-      failed: false,
-      state: { channel: 'stable', unlocked: false, changing: false },
-    })
-    const unlock = vi.fn(async () => {
-      store.set({
-        failed: false,
-        state: { channel: 'nightly', unlocked: true, changing: false },
-      })
-    })
-    const useChannel = bindSnapshotSelector(store)
-    render(
-      <>
-        <DesktopChannelRow {...kit} t={t} useChannel={useChannel} select={vi.fn(async () => {})} />
-        <CurrentVersionRow {...kit} t={t} useChannel={useChannel} unlock={unlock} />
-      </>,
-    )
-    expect(screen.queryByRole('group', { name: 'Update channel' })).toBeNull()
-    const versionRow = screen.getByText(en['general.currentVersion'])
-    for (let i = 0; i < 4; i++) fireEvent.click(versionRow)
-    expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
-
-    fireEvent.click(versionRow)
-    const modal = screen.getByRole('dialog', { name: en['desktop.channel.unlock.title'] })
-    expect(modal.textContent).toContain(en['desktop.channel.unlock.description'])
-    expect(document.activeElement?.textContent).toBe('Cancel')
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
-    expect(unlock).not.toHaveBeenCalled()
-
-    for (let i = 0; i < 5; i++) fireEvent.click(versionRow)
-    expect(screen.getByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to development' }))
-    await waitFor(() => { expect(unlock).toHaveBeenCalledOnce() })
-    expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Update channel' }).textContent).toBe('Development')
-
-    for (let i = 0; i < 5; i++) fireEvent.click(versionRow)
-    expect(screen.queryByRole('dialog', { name: en['desktop.channel.unlock.title'] })).toBeNull()
-  })
 })
 
 describe('Host release change confirmation', () => {
@@ -436,120 +348,4 @@ describe('Host release change confirmation', () => {
     prompt({ page: { version: '0.2.1' }, previous: { version: '0.2.1' }, host: undefined })
     expect(screen.getByRole('dialog').textContent).toContain('Service0.2.1UnknownPage0.2.1Unknown')
   })
-})
-
-
-it('hides the channel row while locked, shows load errors, and waits for an explicit selection to settle', async () => {
-  let state: { state?: DesktopChannelState; failed: boolean; pending?: 'stable' } = { failed: false }
-  const pending = Promise.withResolvers<undefined>()
-  const select = vi.fn(() => pending.promise)
-  const props = { ...kit, t, select, useChannel: bindSnapshotSelector(createSnapshotStore(state)) }
-  const view = render(<DesktopChannelRow {...props} />)
-  expect(screen.queryByRole('button', { name: 'Update channel' })).toBeNull()
-  state = { failed: false, state: { channel: 'stable', unlocked: false, changing: false } }
-  view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
-  expect(screen.queryByRole('button', { name: 'Update channel' })).toBeNull()
-  state = { failed: true }
-  view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
-  expect(screen.getByRole('alert').textContent).toBe(en['desktop.channel.readError'])
-  expect(screen.getByRole('button', { name: 'Update channel' }).hasAttribute('disabled')).toBe(true)
-  state = { failed: false, state: { channel: null, unlocked: false, changing: false, error: 'format' } }
-  view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
-  const control = screen.getByRole('button', { name: 'Update channel' })
-  expect(control.textContent).toContain('Configuration unavailable')
-  fireEvent.click(control)
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Stable' }))
-  expect(select).toHaveBeenCalledWith('stable')
-  state = { ...state, pending: 'stable' }
-  view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
-  expect(control.textContent).toBe('Stable')
-  expect(control.getAttribute('aria-busy')).toBe('true')
-  pending.resolve(undefined)
-  state = { failed: false, state: { channel: 'stable', unlocked: true, changing: false } }
-  view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
-  expect(control.textContent).toBe('Stable')
-  fireEvent.click(control)
-  fireEvent.keyDown(document, { key: 'Escape' })
-  await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
-  fireEvent.click(control)
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Development' }))
-  await waitFor(() => { expect(select).toHaveBeenLastCalledWith('nightly') })
-  state = { failed: false, state: { channel: 'nightly', unlocked: true, changing: true } }
-  view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
-  expect(control.hasAttribute('disabled')).toBe(true)
-  state = { ...state, state: { ...state.state!, changing: false } }
-  view.rerender(<DesktopChannelRow {...props} useChannel={bindSnapshotSelector(createSnapshotStore(state))} />)
-  await waitFor(() => { expect(control.textContent).toBe('Development') })
-})
-
-it('keeps the failure toast after Settings unmounts and rolls back the remounted selector', async () => {
-  const state: DesktopChannelState = { channel: 'nightly', unlocked: true, changing: false }
-  const reply = Promise.withResolvers<DesktopChannelChangeResult>()
-  const source = new DesktopChannelSource({ get: async () => state, set: () => reply.promise, subscribe: () => () => {} })
-  const useChannel = bindSnapshotSelector(source.store)
-  const select = (channel: 'nightly' | 'stable') => source.select(channel)
-  const row = render(<DesktopChannelRow {...kit} t={t} useChannel={useChannel} select={select} />)
-  const toast = render(<DesktopChannelToast openConfiguration={() => {}} {...kit} t={t} useChannel={useChannel}
-    dismiss={(sequence) => { source.dismissNotice(sequence) }} />)
-  try {
-    await waitFor(() => { expect(screen.getByRole('button', { name: 'Update channel' }).textContent).toBe('Development') })
-    fireEvent.click(screen.getByRole('button', { name: 'Update channel' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Stable' }))
-    expect(screen.getByRole('button', { name: 'Update channel' }).textContent).toBe('Stable')
-    expect(screen.getByRole('button', { name: 'Update channel' }).getAttribute('aria-busy')).toBe('true')
-    row.unmount()
-    reply.resolve({ kind: 'failed', state, reason: 'permission' })
-    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('Could not save: permission denied') })
-    render(<DesktopChannelRow {...kit} t={t} useChannel={useChannel} select={select} />)
-    expect(screen.getByRole('button', { name: 'Update channel' }).textContent).toBe('Development')
-  } finally { source.dispose(); toast.unmount() }
-})
-
-it('dismisses a successful channel toast after its display lifetime', async () => {
-  vi.useFakeTimers()
-  const dismiss = vi.fn()
-  const store = createSnapshotStore<import('../src/client/desktop-channel-source.ts').DesktopChannelSnapshot>({
-    failed: false, notice: { sequence: 7, outcome: 'applied' },
-  })
-  const view = render(<DesktopChannelToast openConfiguration={() => {}} {...kit} t={t}
-    useChannel={bindSnapshotSelector(store)} dismiss={dismiss} />)
-  try {
-    expect(screen.getByRole('alert').textContent).toBe('Update channel changed')
-    await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
-    expect(dismiss).toHaveBeenCalledWith(7)
-  } finally { view.unmount(); vi.useRealTimers() }
-})
-
-
-it('keeps the settings-file notification for ten seconds with a details action', async () => {
-  vi.useFakeTimers()
-  const dismiss = vi.fn()
-  const openConfiguration = vi.fn()
-  const store = createSnapshotStore<import('../src/client/desktop-channel-source.ts').DesktopChannelSnapshot>({
-    failed: false, notice: { sequence: 8, outcome: 'configuration' },
-  })
-  const view = render(<DesktopChannelToast {...kit} t={t} useChannel={bindSnapshotSelector(store)}
-    dismiss={dismiss} openConfiguration={openConfiguration} />)
-  try {
-    expect(screen.getByRole('alert').querySelector('svg')).not.toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'View details' }))
-    expect(openConfiguration).toHaveBeenCalledOnce()
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
-    expect(dismiss).not.toHaveBeenCalled()
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-    expect(dismiss).toHaveBeenCalledWith(8)
-  } finally { view.unmount(); vi.useRealTimers() }
-})
-
-it('uses the concise Chinese configuration error for the settings notification', () => {
-  expect(zh['desktop.channel.result.configuration']).toBe('配置文件异常，更新已暂停')
-})
-
-it('labels uncertain settings saves without claiming they were not written', () => {
-  expect(zh['desktop.channel.result.uncertain']).toBe('设置保存异常')
-})
-
-it('does not describe a saved selection that failed to apply as unsaved', () => {
-  expect(zh['desktop.channel.result.apply']).toBe('设置保存异常')
-  expect(en['desktop.channel.result.apply']).toBe('Settings save error')
 })

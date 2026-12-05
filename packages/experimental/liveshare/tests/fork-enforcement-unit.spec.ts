@@ -132,7 +132,6 @@ describe('confined fork tools', () => {
     const read = deploymentTool('read')
     const h = harness({ read, registerThrows: 'read' })
     expect(installForkEnforcement(h.target as never, h.failure)).toBeUndefined()
-    // oxlint-disable-next-line typescript/no-unsafe-assignment -- typed test doubles and mock calls.
     expect(h.failure.registration).toMatchObject({ tool: 'read', error: expect.any(Error) })
   })
 
@@ -542,7 +541,7 @@ describe('source-session sandbox', () => {
 
     const guard = h.guardFunction() as (execution: { readonly name: string }) => ForkToolDenial | undefined
     for (const name of sharedToolNames('view')) expect(guard({ name })).toBeUndefined()
-    for (const name of ['write', 'edit', 'bash', 'pwsh', 'cua', 'plugin_manager', 'schedule_create', 'ghost']) {
+    for (const name of ['write', 'edit', 'bash', 'pwsh', 'plugin_manager', 'schedule_create', 'ghost']) {
       expect(guard({ name })).toEqual(denial('may not use', 'FORK_TOOL_NOT_PERMITTED'))
       expect(h.installed.has(name)).toBe(false)
     }

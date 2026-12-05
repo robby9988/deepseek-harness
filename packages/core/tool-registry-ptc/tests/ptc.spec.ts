@@ -1968,7 +1968,6 @@ describe('the run_code dispatch bridge', () => {
   it.each([
     { name: 'read_image', count: 0, message: 'Image-producing tools must return exactly one image' },
     { name: 'read_image', count: 2, message: 'Image-producing tools must return exactly one image' },
-    { name: 'cua', count: 2, message: 'Image-producing tools must return exactly one image' },
     { name: 'read_image', count: 1, message: 'Image storage must expose a readable path in the program filesystem' },
   ])('rejects $name with $count images when its program image is unavailable', async ({ name, count, message }) => {
     const { ctx, runtime } = await setup({ mode: 'ptc' })
@@ -2063,27 +2062,28 @@ describe('the run_code dispatch bridge', () => {
     expect(result.content).toEqual([{ type: 'text', text: failed ? 'Error: wrapper failure' : 'replaced' }])
   })
 
-  it('returns CUA text observations as program values', async () => {
+  it('returns text observations as program values', async () => {
     const { ctx, runtime } = await setup({ mode: 'ptc' })
     onTestFinished(() => ctx.fiber.dispose())
     ctx.tools.register(defineContentToolFixture({
-      name: 'cua', description: 'Return a text observation.', parameters: {},
-      execute: () => Promise.resolve([{ type: 'text', text: 'Window selected' }]),
+      name: 'observe', description: 'Return a text observation.', parameters: {},
+      execute: () => Promise.resolve([{ type: 'text', text: 'Observation ready' }]),
     }))
     runtime.behavior = async (request) => {
-      const result = await request.bindings[0]!.functions.cua!({})
+      const result = await request.bindings[0]!.functions.observe!({})
       expect(result).toBeInstanceOf(PtcInspectableValue)
       if (!(result instanceof PtcInspectableValue)) throw new Error('Expected rendered binding value')
-      expect(result.text).toBe('Window selected')
+      expect(result.text).toBe('Observation ready')
       return printed(result.value)
     }
 
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(false)
-    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify([{ type: 'text', text: 'Window selected' }], null, 2) }])
+    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify([{ type: 'text', text: 'Observation ready' }], null, 2) }])
   })
 
-  it.each(['read_image', 'cua'])('reports the policy notice when %s image output is removed', async (name) => {
+  it('reports the policy notice when read_image output is removed', async () => {
+    const name = 'read_image'
     const { ctx, runtime } = await setup({ mode: 'ptc' })
     ctx.tools.register(defineContentToolFixture({
       name, description: 'Return image content.', parameters: {},
@@ -2402,7 +2402,6 @@ describe('the run_code dispatch bridge', () => {
       runtime.behavior = () => {
         controller.abort(new Error('caller cancelled'))
         // The cancellation case rejects with the signal's own reason.
-        // oxlint-disable-next-line typescript/prefer-promise-reject-errors
         return Promise.reject(rejection(controller.signal.reason))
       }
       return (await runCode(ctx, 'return 1', { signal: controller.signal })).error

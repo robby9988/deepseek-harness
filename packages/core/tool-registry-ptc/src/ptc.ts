@@ -476,7 +476,7 @@ export function createRunCodeTransport(
         const binding = (schema: ToolSchema): PtcBindingFunction => async (rawArgs: unknown): Promise<PtcJsonValue> => {
           const { name } = schema
           // FIXME: Let image-producing tools declare their program result adaptation.
-          const usesProgramImage = name === 'read_image' || name === 'cua'
+          const usesProgramImage = name === 'read_image'
           if (runOver()) {
             throw new Error(`${toolName} run is over (${String(runController.signal.reason)}); ${name} not dispatched`)
           }

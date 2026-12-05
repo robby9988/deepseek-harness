@@ -36,7 +36,6 @@ export const sourceCodeToolview = {
   apply(ctx: Context): void {
     ctx.slots.inject('tool.call.toolview', function* () {
       yield ctx.slots.register({ name: 'tool.call.toolview', key: 'run_code', locale: NS }, SourceCodeRow)
-      yield ctx.slots.register({ name: 'tool.call.toolview', key: 'cua_run_code', locale: NS }, SourceCodeRow)
     })
   },
 }

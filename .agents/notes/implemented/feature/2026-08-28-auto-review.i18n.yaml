@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-08-28-auto-review.md
 /agent-note-experimental-auto-review-before-each-tool-call:
-  en: 66cfb9da0816f4f2
-  zh: 79f66b9713964a5e
+  en: d9549e4844695ad3
+  zh: 6e21949964d12f7d
 /agent-note-experimental-auto-review-before-each-tool-call/problem:
   en: 492ba2355360d81a
   zh: 825c0e7ab1cf4beb
@@ -15,8 +15,8 @@
   en: a232db39c4ba21c9
   zh: 4b6d63bbe2fb02cd
 /agent-note-experimental-auto-review-before-each-tool-call/decision/one-complete-reviewer-request:
-  en: 45ac7b4e759b29ad
-  zh: 5374cc89e587f076
+  en: da025413adb727b5
+  zh: d996b7ff9e7dee63
 /agent-note-experimental-auto-review-before-each-tool-call/decision/result-and-cancellation:
   en: 647fe68c52b907e0
   zh: 267a739bad44ad65

@@ -4,13 +4,15 @@ Status: implemented
 
 [English](2026-10-08-desktop-shell-configuration.md) | 中文
 
+范围更新：[独立版本功能删除](../simplification/2026-12-05-standalone-feature-removal.zh.md)已取代下文涉及已移除组件的实现决定。本文保留原有动机、取舍与兼容性规则；已删除文件和章节的实现链接指向删除前版本。
+
 ## Problem
 
 Desktop 更新和原生恢复可以在 Host 启动前或不可用时运行。依赖 Host 配置会使这些功能无法在需要时解析偏好。统一设置页面不能决定每项偏好由哪个进程负责。
 
 ## Decision
 
-Electron 主进程负责 `userData/desktop/settings.json`，不依赖 Host 启动或 Cordis 求值。文档 `"version": "1"`、测试鉴权弹窗开关以及更新渠道偏好与解锁标记均使用此文件；`"version": "1"` 迁移与默认 `stable` 锁定见[渠道收敛与解耦发布决策](2026-11-25-desktop-channel-convergence-and-decoupled-publishing.zh.md)，字段校验与运行时行为见 [Desktop 参考文档](../../../../apps/desktop/README.zh.md#local-desktop-settings)。
+Electron 主进程负责 `userData/desktop/settings.json`，不依赖 Host 启动或 Cordis 求值。文档 `"version": "1"`、测试鉴权弹窗开关以及更新渠道偏好与解锁标记均使用此文件；`"version": "1"` 迁移与默认 `stable` 锁定见[渠道收敛与解耦发布决策](2026-11-25-desktop-channel-convergence-and-decoupled-publishing.zh.md)，字段校验与运行时行为见 [Desktop 参考文档](https://github.com/robby9988/deepseek-harness/blob/v0.2.3-alpha.3.20261204.2.1/apps/desktop/README.md#local-desktop-settings)。
 
 配置归属按运行依赖划分：由 Electron 负责且需要在 Host 启动前或不可用时读取配置的功能，使用壳层配置。Host 插件设置，包括 Web/Desktop 共用偏好，继续使用 Cordis。仅仅展示在 Desktop 中，不构成归属壳层的理由。统一设置界面可以使用不同的存储归属。
 

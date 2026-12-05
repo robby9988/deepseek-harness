@@ -1,38 +1,15 @@
-/**
- * Resolve the version one build publishes, which is not always the version the
- * repository declares.
- *
- * Desktop CI version mode `build-number` uses UTC date, workflow run number and attempt as
- * `.YYYYMMDD.run.attempt`; these identify unpublished builds, not release sequences.
- *
- * A production release publishes the version in the manifests, aligned with the
- * `dsh` npm package. A test build publishes a version that appends a date and a
- * sequence number, so one test feed can carry several builds of a single
- * product version: `0.1.6-alpha.1.20260916.1` from a prerelease base and
- * `0.1.6-test.20260916.1` from a stable one, as the release versions table in
- * `apps/desktop/packaging/README.md#release-versions` gives them. Passing that version here keeps it out
- * of the manifests, so the tracked version stays the product's while the build
- * version reaches electron-builder, the update feed, and the upload validation
- * as one input.
- *
- * `electron-updater` compares feed versions with `semver.gt` against the
- * installed `app.getVersion()`, so validation uses the same library. Sequence
- * numbers order builds within a feed under either form. The forms differ only
- * against the base itself: builds extending a prerelease outrank it, while
- * `0.1.6-test.1` ranks below `0.1.6`, which is why the stable form belongs to a
- * test feed that never serves the production release.
- */
+/** Validate local Desktop build versions while keeping repository product manifests unchanged. */
 
 import { parse } from 'semver'
 
-/** Environment variable that carries the build version through one packaging and upload run. */
+/** Environment variable that carries the build version through one packaging run. */
 export const DESKTOP_BUILD_VERSION_ENV = 'DSH_DESKTOP_BUILD_VERSION'
 
 /** Prerelease field that opens a test build's suffix on a stable product version. */
 const STABLE_TEST_FIELD = 'test'
 
 /**
- * Parse a version the updater would accept.
+ * Parse a strict semantic version.
  * @param {string} version - Version to read.
  * @param {string} label - Description used in failures.
  * @returns {import('semver').SemVer} The parsed version.
@@ -41,7 +18,7 @@ function parseVersion(version, label) {
   const parsed = parse(version, { loose: false })
   if (parsed === null) throw new Error(`desktop build version: ${label} ${version} is not a version`)
   if (parsed.build.length > 0) {
-    // Build metadata does not participate in precedence, so two builds would compare equal to the updater.
+    // Build metadata does not participate in precedence, so two distinct builds would compare equal.
     throw new Error(`desktop build version: ${label} ${version} cannot carry build metadata`)
   }
   return parsed

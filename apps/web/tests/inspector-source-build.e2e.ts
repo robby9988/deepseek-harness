@@ -10,7 +10,7 @@ it.each([
 ])('loads English DevTools under a prefix with browser locale $locale and saved preference $preference', async (copy) => {
   const scaffold = await launchWebScaffold({
     publicMount: { prefix: 'nested/devtools-test/' },
-    profile: { packages: [{ dir: fileURLToPath(new URL('../../../packages/experimental/inspector-profile', import.meta.url)), enabled: true }], hmr: false },
+    profile: { packages: [{ dir: fileURLToPath(new URL('./fixtures/plugins/inspector', import.meta.url)), enabled: true }], hmr: false },
     extraOverlayPath: [
       fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
       fileURLToPath(new URL('./fixtures/shared-inspector.patch.yml', import.meta.url)),

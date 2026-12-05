@@ -11,9 +11,9 @@ afterEach(() => { vi.resetAllMocks() })
 const signingIdentity = 'Example Company (TEAMID1234)'
 const teamId = 'TEAMID1234'
 const environment = {
-  DSH_DESKTOP_APP_ID: 'com.example.desktop', DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
-  DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
-  DOWNLOAD_PROD_ORIGIN: 'https://updates.example.com',
+  DSH_DESKTOP_APP_ID: 'com.example.desktop',
+
+
   DSH_DESKTOP_MACOS_SIGNING_IDENTITY: signingIdentity, DSH_DESKTOP_MACOS_TEAM_ID: teamId,
   DSH_DESKTOP_MACOS_SKIP_NOTARIZATION: '1',
 }

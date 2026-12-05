@@ -250,9 +250,9 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
  * `continued` only by returning the pending result a timed wait produces (or,
  * for PTC, a pending dispatch) or by resume repair recording
  * `TOOL_OUTCOME_UNKNOWN` for a call the process never finished. Plan review
- * (`plan-review`) and the CUA approvals (`approval`) reach `ctx.userQuestions.ask`
- * without a `wait` and without a `timeout`, so their result is a settled
- * answer, an abort, or a failure, never a pending result, and they stay out
+ * (`plan-review`) reaches `ctx.userQuestions.ask`
+ * without a `wait` and without a `timeout`, so its result is a settled
+ * answer, an abort, or a failure, never a pending result, and it stays out
  * of the projection. A future approval surface must keep asking without
  * `wait`/`timeout`, or it must gain its own owner-only gate; giving it a timed
  * form makes an approval answerable by a share viewer.

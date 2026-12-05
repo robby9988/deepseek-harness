@@ -27,9 +27,6 @@ permissions:
 
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
-  # CI runs must never report to the production telemetry endpoint baked
-  # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
-  DSH_TELEMETRY_DISABLED: '1'
 
 jobs:
   ssh-helper:
@@ -38,17 +35,6 @@ jobs:
     uses: ./.github/workflows/build-exe-for-ssh-helper.yml
     with:
       targets: node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64
-
-  # These native runtime carriers are post-merge checks; release keeps all targets.
-  python-runtime:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    name: python runtime / macOS and Linux ARM64
-    uses: ./.github/workflows/build-exe-for-python-sdk.yml
-    with:
-      targets: node24-linux-arm64,node24-macos-arm64,node24-macos-x64
-      ci: true
-    secrets:
-      DEEPSEEK_API_KEY_EXTERNAL: ${{ secrets.DEEPSEEK_API_KEY_EXTERNAL }}
 
   # Wine runs on master pushes or an explicit suite=wine dispatch, independently of native standbys.
   windows:

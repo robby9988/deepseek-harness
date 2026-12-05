@@ -54,7 +54,6 @@ import { expandOwningTurnProcess, hideSessionPanel, newEnglishPage, REPO_ROOT, s
 
 const DIST_ROOT = fileURLToPath(new URL('../dist', import.meta.url))
 /** Optional bundles that compose a profile of their own; the Web plugin page hides them, the Host inventory still reports them. */
-const STANDALONE_PROFILE_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-cua-mcp']
 
 /** Where the client looks for the image: the runtime's own name, beside the page. */
 const IMAGE_FILE = join(DIST_ROOT, 'preview', IMAGE_FILE_NAME)
@@ -68,12 +67,6 @@ const SNAPSHOT_MODE = webSnapshotMode()
 const PROFILE = 'web'
 
 /** Optional bundle whose patch layer disables a base row and inserts its replacement. */
-const SESSION_TITLES_BUNDLE = '@deepseek-ai/dsh-experimental-session-titles-bundle'
-const BASE_TITLE_MODULE = '@deepseek-ai/dsh-session-title-first-prompt-llm'
-const BUNDLE_TITLE_MODULE = '@deepseek-ai/dsh-session-title-all-prompts-llm'
-const INSPECTOR_BUNDLE = '@deepseek-ai/dsh-experimental-inspector-profile'
-const INSPECTOR_MODULE = '@deepseek-ai/dsh-experimental-inspector'
-const SESSION_INSPECTOR_MODULE = '@deepseek-ai/dsh-experimental-session-inspector'
 
 /** Package whose terminal chunk the page requests through `require.async`. */
 const TERMINAL_PACKAGE = '@deepseek-ai/dsh-client-ui-sidebar-terminal'
@@ -575,7 +568,6 @@ async function bootPreview(site: Site, manifest: ImageManifest, browser: Browser
 
     await requestLazyChunk(page, site, manifest)
     await toggleOptionalBundles(page)
-    await openSessionInspector(page)
     expect(pageErrors.map(error => error.message)).toEqual([])
     expect(consoleErrors.filter(line =>
       /watchFile|failed to watch|node-addon-system\.probe|sandbox backend is usable|SANDBOX_UNAVAILABLE|cannot be nested|config reload at/i
@@ -623,8 +615,7 @@ async function requestLazyChunk(page: Page, site: Site, manifest: ImageManifest)
 /**
  * Open the Plugins page, prove every optional bundle and installed plugin reads
  * its metadata, then switch each layerable optional bundle on and off. Both changes
- * apply live; the session-titles layer applies after the base layers, and the
- * Inspector bundle runs Session Inspector without the NodeJS Inspector Worker.
+ * apply live and restore the original plugin rows.
  * @param page - Booted preview page.
  */
 async function toggleOptionalBundles(page: Page): Promise<void> {
@@ -649,8 +640,7 @@ async function toggleOptionalBundles(page: Page): Promise<void> {
   expect(mask.url).toMatch(/^blob:/u)
   expect(mask.unresolved).toBe(false)
   expect(mask.width).toBeGreaterThan(0)
-  const standalone = STANDALONE_PROFILE_BUNDLES
-  const result = await page.evaluate(async ({ standalone }) => {
+  const result = await page.evaluate(async () => {
     type Result<T> = { result: { ok: true; value: T } | { ok: false; error: { message: string } } }
     const transport = (globalThis as typeof globalThis & {
       __DSH_TRANSPORT__?: { fetch(input: string, init: RequestInit): Promise<Response> }
@@ -692,13 +682,10 @@ async function toggleOptionalBundles(page: Page): Promise<void> {
       inactive: string[]
       restored: boolean
     }> = []
-    // The packed worker composition cannot mount the Liveshare declaration row and its share host in
-    // the same patch batch without racing the declaration service; the ordinary Web scaffold covers
-    // that bundle's enable/disable path (plugin-manager.e2e.ts), so the packed toggle list skips it. A bundle that
-    // composes a profile of its own is reported by the Host inventory but never layered over the Web profile, so the
-    // toggle list skips it too.
+    // Liveshare's declaration and Host rows require separate patch phases in the packed Worker.
+    // Its live enable/disable path is covered by the ordinary Web scaffold.
     for (const entry of bundles.filter(candidate => candidate.optional
-      && candidate.name !== '@deepseek-ai/dsh-experimental-liveshare' && !standalone.includes(candidate.name))) {
+      && candidate.name !== '@deepseek-ai/dsh-experimental-liveshare')) {
       const enable = await remote<{ application: string; error?: unknown }>('pluginManager/setBundleEnabled', { name: entry.name, enabled: true })
       const plugins = await remote<Plugin[]>('pluginManager/listPlugins', {})
       const disable = await remote<{ application: string }>('pluginManager/setBundleEnabled', { name: entry.name, enabled: false })
@@ -724,88 +711,20 @@ async function toggleOptionalBundles(page: Page): Promise<void> {
         .map(row => ({ moduleName: row.moduleName, error: row.meta?.error })),
       toggles,
     }
-  }, { standalone })
+  })
   expect(result.optional.map(entry => entry.name).sort()).toEqual([...OPTIONAL_BUNDLES].sort())
-  // The Host inventory reports the standalone bundle with its metadata, switched off; no toggle targets it.
-  expect(result.toggles.map(toggle => toggle.name).filter(name => standalone.includes(name))).toEqual([])
   expect(result.optional.filter(entry => entry.enabled || entry.availability !== 'installation')).toEqual([])
-  expect(result.optional.filter(entry => entry.error !== null)).toEqual([
-    expect.objectContaining({ name: '@deepseek-ai/dsh-cua-bundle', error: { code: 'unsupported-platform', platforms: ['darwin', 'win32'] } }),
-  ])
+  expect(result.optional.filter(entry => entry.error !== null)).toEqual([])
   // Metadata resolves through the Worker's Node internal modules: every optional bundle shows its title and icon.
   expect(result.optional.filter(entry => entry.metaError !== null || entry.title !== 'object' || entry.icon !== 'string')).toEqual([])
   expect(result.inventoryErrors).toEqual([])
   console.info(`preview boot: optional bundle toggles ${JSON.stringify(result.toggles.map(({ name, enable, disable, error }) => ({ name, enable, disable, error })))}`)
-  expect(result.toggles.find(toggle => toggle.name === '@deepseek-ai/dsh-cua-bundle')).toMatchObject({
-    enable: 'failed', disable: 'applied', error: { code: 'unsupported-platform' },
-    changed: 0, inactive: [], restored: true,
-  })
-  // Computer Use refuses enablement on this non-macOS worker Host, as asserted above, so the generic check omits it.
-  const supported = result.toggles.filter(toggle => toggle.name !== '@deepseek-ai/dsh-cua-bundle')
+  const supported = result.toggles
   expect(supported.filter(toggle => toggle.enable !== 'applied' || toggle.disable !== 'applied')
     .map(({ name, enable, disable }) => ({ name, enable, disable }))).toEqual([])
   // Each bundle changes Loader rows, every enabled row it changes runs, and switching it off restores the prior rows.
   expect(supported.filter(toggle => toggle.changed === 0 || toggle.inactive.length > 0 || !toggle.restored)
     .map(({ name, changed, inactive, restored }) => ({ name, changed, inactive, restored }))).toEqual([])
-  const pluginsWith = (bundle: string): Array<{ moduleName: string; enabled: boolean; fiberPhase: string | null }> =>
-    result.toggles.find(toggle => toggle.name === bundle)?.plugins ?? []
-  // The bundle layer applies after the base layers: its disable of the base title row takes effect.
-  expect(pluginsWith(SESSION_TITLES_BUNDLE).filter(plugin => plugin.moduleName === BASE_TITLE_MODULE).map(plugin => plugin.enabled))
-    .toEqual([false])
-  expect(pluginsWith(SESSION_TITLES_BUNDLE).filter(plugin => plugin.moduleName === BUNDLE_TITLE_MODULE).map(plugin => plugin.enabled))
-    .toEqual([true])
-  // Session Inspector runs; NodeJS Inspector starts without its Worker on this platform.
-  const inspectorRows = pluginsWith(INSPECTOR_BUNDLE)
-    .filter(plugin => plugin.moduleName === SESSION_INSPECTOR_MODULE || plugin.moduleName === INSPECTOR_MODULE)
-    .map(({ moduleName, enabled, fiberPhase }) => ({ moduleName, enabled, fiberPhase }))
-  expect(inspectorRows.sort((a, b) => a.moduleName.localeCompare(b.moduleName)))
-    .toEqual([
-      { moduleName: INSPECTOR_MODULE, enabled: true, fiberPhase: 'active' },
-      { moduleName: SESSION_INSPECTOR_MODULE, enabled: true, fiberPhase: 'active' },
-    ])
-}
-
-/**
- * Switch one bundle through the page's tunnel.
- * @param page - Booted preview page.
- * @param bundle - Bundle package name.
- * @param enabled - Requested state.
- * @returns The plugin manager's application result.
- */
-async function setBundle(page: Page, bundle: string, enabled: boolean): Promise<string> {
-  return await page.evaluate(async ({ name, enabled }) => {
-    const transport = (globalThis as typeof globalThis & {
-      __DSH_TRANSPORT__?: { fetch(input: string, init: RequestInit): Promise<Response> }
-    }).__DSH_TRANSPORT__
-    if (transport === undefined) throw new Error('preview transport is absent after boot')
-    const answered = await transport.fetch('/api/pluginManager/setBundleEnabled', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        type: 'client-request', rpcId: 'preview-set-bundle', method: 'pluginManager/setBundleEnabled', payload: { args: { name, enabled } },
-      }),
-    })
-    type Answer = { result: { ok: true; value: { application: string } } | { ok: false; error: { message: string } } }
-    const body = await answered.json() as Answer
-    if (!body.result.ok) throw new Error(`setBundleEnabled failed: ${body.result.error.message}`)
-    return body.result.value.application
-  }, { name: bundle, enabled })
-}
-
-/**
- * Enable the Inspector bundle and open Session Inspector from the right sidebar: the page learns of the new Client
- * plugin through the tunnel's event stream, without a reload.
- * @param page - Booted preview page.
- */
-async function openSessionInspector(page: Page): Promise<void> {
-  expect(await setBundle(page, INSPECTOR_BUNDLE, true)).toBe('applied')
-  await page.getByRole('tree', { name: 'Sessions' }).getByRole('treeitem').filter({ hasText: SHOWCASE_TITLE }).click()
-  await page.getByText(SHOWCASE_TAIL, { exact: true }).waitFor({ timeout: 30_000 })
-  // The showcase opens with a file tab in the right sidebar; a new tab shows the guide entries.
-  await page.getByRole('button', { name: 'New tab', exact: true }).click()
-  await page.locator('[data-sidebar-right-guide-entry="session-inspector-log"]').click({ timeout: 30_000 })
-  await page.getByRole('table', { name: 'Raw log', exact: true }).waitFor({ timeout: 15_000 })
-  expect(await setBundle(page, INSPECTOR_BUNDLE, false)).toBe('applied')
 }
 
 /** Verify the chooser can boot the untouched base image and reach first-run UI. */

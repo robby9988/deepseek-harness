@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/bug-fix/2026-10-21-subagent-end-turn-guidance.md
 /agent-note-subagent-end-turn-guidance-stays-in-the-delegation-paragraph:
-  en: bfafb6d348cf2d21
-  zh: 191bedbfa12b6329
+  en: cdea8689107c22c8
+  zh: becee69ccf7cff33
 /agent-note-subagent-end-turn-guidance-stays-in-the-delegation-paragraph/problem:
   en: 36ff1fff46915956
   zh: 198c8ca7efaeb5b6
 /agent-note-subagent-end-turn-guidance-stays-in-the-delegation-paragraph/decision:
-  en: 47b44ed9313c2ccf
-  zh: 7ad254f8ef88351d
+  en: 630dc60404cce799
+  zh: b4e18db25ad8cacc
 /agent-note-subagent-end-turn-guidance-stays-in-the-delegation-paragraph/alternatives-considered:
   en: 3153c1e7563a3357
   zh: 9841db2b0156075b

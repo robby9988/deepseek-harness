@@ -380,7 +380,7 @@ describe('fork child tool execution', () => {
 
   it('refuses every capability the shared surface does not name', async () => {
     let ran = 0
-    for (const name of ['bash', 'pwsh', 'cua', 'plugin_manager', 'schedule_create', 'ghost']) {
+    for (const name of ['bash', 'pwsh', 'plugin_manager', 'schedule_create', 'ghost']) {
       ctx.tools.register(defineTool({
         name,
         description: `a deployment ${name} fixture`,
@@ -391,7 +391,7 @@ describe('fork child tool execution', () => {
     }
     expect(installLimit()).toBeDefined()
 
-    for (const name of ['bash', 'pwsh', 'cua', 'plugin_manager', 'schedule_create', 'ghost']) {
+    for (const name of ['bash', 'pwsh', 'plugin_manager', 'schedule_create', 'ghost']) {
       const result = await call(name, {})
       expect(result.isError).toBe(true)
       expect(text(result)).toContain(`may not use ${name}`)

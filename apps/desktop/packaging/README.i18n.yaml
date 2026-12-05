@@ -3,56 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/desktop/packaging/README.md
 /:
-  en: 9bc7767fc1bced33
-  zh: 4f6198337a573cf4
+  en: d66f9caa8c603d8f
+  zh: 892f5827558bca5c
 /desktop-packaging:
   en: b35e10c88ade04fe
   zh: a2d09add03407b91
-/desktop-packaging/summary:
-  en: e98e516b9e1bd0f4
-  zh: 1a2abd7d89ef78a1
-/desktop-packaging/table-of-contents:
-  en: a6203dc2e690c7e1
-  zh: 07b516549b8e3328
-/desktop-packaging/choose-a-build-path:
-  en: 0b35c7471c09b27a
-  zh: cc4a382b99fc3210
+/desktop-packaging/windows-x64-standalone-build:
+  en: 21a6ab7d8f463ba4
+  zh: d84d4a4bff687850
 /desktop-packaging/release-versions:
-  en: 12dcd94e8d332b08
-  zh: ba304a623902c9be
-/desktop-packaging/configuration-and-local-builds:
-  en: 63e4036a0f5d08f5
-  zh: 7e26b074f55d7323
-/desktop-packaging/windows-actions-packaging:
-  en: b39449c2f945cab9
-  zh: a742ba9efa282be8
-/desktop-packaging/macos-self-hosted-packaging:
-  en: b7c6668f451d2e16
-  zh: d3125c2bb6cf8e7b
-/desktop-packaging/unsigned-windows-test-installer:
-  en: 04c7263f65822946
-  zh: 2b6cc1053a0c0220
-/desktop-packaging/local-macos-dmg-without-release-signing:
-  en: 1146bbc11be43960
-  zh: 7c13543a0513c059
-/desktop-packaging/macos-release-signing-and-diagnostics:
-  en: a0b4aa1080ecf6fb
-  zh: 37d4b8934f89bee8
-/desktop-packaging/directory-builds-and-preparation:
-  en: 5860c306375ddd63
-  zh: a76e3cdbbe25c79e
-/desktop-packaging/local-official-bundles-from-a-loopback-registry:
-  en: b42f103358d0dfd7
-  zh: a534164ad9eb00da
-/desktop-packaging/runtime-file-selection-and-installation-checks:
-  en: 268cb7868641cf6e
-  zh: ff9a2abcd0370628
-/desktop-packaging/desktop-runtime-preparation:
-  en: 84be38ab3136fff7
-  zh: bb4ed12ee0e1dfa0
-/desktop-packaging/installation-and-release-verification:
-  en: 641d23eb85707224
-  zh: 361c3732a0421c74
-/desktop-packaging/dev-note:
-  en: 691194744993dfaa
-  zh: e5798faf99546ff8
+  en: 453d8c7fe2b6a5ca
+  zh: 0df2daad2a2b4898
+/desktop-packaging/local-platform-configuration:
+  en: 7419fdbab5904732
+  zh: cd577c7cdc652c2f
+/desktop-packaging/runtime-ownership-and-validation:
+  en: 86ec55d4b7cd7169
+  zh: b37e5e8d8574d388
+/desktop-packaging/manual-installation-verification:
+  en: a97e00a4f2a1ab76
+  zh: eadda0137e21e03f
