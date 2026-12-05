@@ -68,7 +68,7 @@ Host 会快照每个已构建插件入口 bundle，并把每个调度阶段的�
 2. 它通过同一个条目所有者创建每个 graph row，优先处理必需包、immediate 包及其包级 `inject` 与 `external` 元数据的传递闭包。Import modules row 会返回记忆化的 bootstrap exports，其 `apply()` 将该树的 `Loader.internal` 提供为 `ctx.modules`。渲染组装仍是普通 host graph row `dsh-client-ui-renderer`；内核拥有具有作用域的挂载 effect，而不添加另一条组装 entry。
 3. 模块请求决定同步 factory 可用性；Cordis 服务注入决定就绪状态。每个已配置 entry 都会启动，因此包元数据未列出的服务提供方仍可激活必需消费者。`ready` 在图中存在的必需 entry 全部激活后兑现；不含必需名称时则在完整名册稳定后兑现。
 4. `settled` = 每个 entry 已创建 + `loader.await()` 完全停稳 + 启动审计。审计在初始串行条目操作内运行，先于排队的图更新或热替换。它诊断导入失败、激活错误与缺失服务。必需项失败会拒绝启动；可选项失败输出一条控制台警告，并写入页面插件诊断（[启动策略](2026-09-09-consumer-owned-startup-strictness.zh.md)）。
-5. 不依赖框架的 loading 页经 `internal/status` 投影真实 fiber 状态，直到 `ready`。内核随后调用 `ctx.uiRenderer.mount(container)`，无关 entry 继续激活。之后的必需项失败会释放该挂载并恢复失败呈现；可选项失败保留应用。释放会取消就绪等待，并等待其拥有的条目及传输工作结束，防止延迟挂载。
+5. 不依赖框架的 loading 页经 `internal/status` 投影真实 fiber 状态，直到 `ready`。内核随后调用 `ctx.uiRenderer.mount(container)`，无关 entry 继续激活。如果完整初始名册审计发现必需 entry 未激活，内核会释放该挂载并恢复失败呈现；可选项失败保留应用。初始名册稳定后，图更新继续遵循既有 Loader/HMR 生命周期。释放会取消就绪等待，并等待其拥有的条目及传输工作结束，防止延迟挂载。
 
 样式元信息及 renderer 所有权遵循[模块元信息决定](2026-11-05-client-module-metadata.zh.md)；模块加载保存生产函数而不求值。
 

@@ -39,7 +39,7 @@ Boot runs in two stages: the module stage adopts the parser-loaded bootstrap bat
 
 ### The boot page
 
-The boot page uses plain DOM and local CSS, so bundle and plugin-activation failures remain visible: it shows one spinner node whose CSS arc grows as entries activate. The spinner and its animation phase persist until the application replaces the boot page. A required import or activation failure is reported as soon as it is known; the complete-roster audit also diagnoses missing services. An optional failure produces one console warning and appears in the Plugins page after initial settlement without stopping the application. If a required entry becomes inactive before that audit, the kernel releases the application mount and restores the boot page for failure reporting. The console retains original import errors.
+The boot page uses plain DOM and local CSS, so bundle and plugin-activation failures remain visible: it shows one spinner node whose CSS arc grows as entries activate. The spinner and its animation phase persist until the application replaces the boot page. Before required readiness, a known required import or activation failure is reported immediately; the initial complete-roster audit also diagnoses missing services. An optional failure produces one console warning and appears in the Plugins page after initial settlement without stopping the application. If that initial audit finds a required entry inactive, the kernel releases the application mount and restores the boot page for failure reporting. The console retains original import errors.
 
 <a id="the-shared-module-table"></a>
 ### The shared module table
