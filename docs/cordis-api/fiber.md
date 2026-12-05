@@ -16,6 +16,11 @@ A fiber is one loaded plugin instance: its lifecycle state, validated config, an
  * when the fiber unloads, whichever comes first. Calling the disposer twice
  * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
  * already disposed, and `TypeError` if `execute` returns an invalid shape.
+ * Cleanup continues after failures and awaits each asynchronous disposer.
+ * Direct disposal throws the single failure unchanged, or an `AggregateError`
+ * containing multiple failures in cleanup order. Fiber unload logs failures.
+ * Setup failures remain unchanged; rollback failures are logged with the
+ * setup failure as their cause after all collected cleanup completes.
  *
  * @param execute — the effect body; see {@link Effect} for accepted shapes.
  * @param label — effect label shown in `getEffects()` diagnostics.
@@ -27,14 +32,14 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 Register a cleanup-aware effect on this fiber.
 
-`execute` runs immediately; the disposers it produces are collected and run (in reverse order) either when the returned disposer is called or when the fiber unloads, whichever comes first. Calling the disposer twice is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed, and `TypeError` if `execute` returns an invalid shape.
+`execute` runs immediately; the disposers it produces are collected and run (in reverse order) either when the returned disposer is called or when the fiber unloads, whichever comes first. Calling the disposer twice is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed, and `TypeError` if `execute` returns an invalid shape. Cleanup continues after failures and awaits each asynchronous disposer. Direct disposal throws the single failure unchanged, or an `AggregateError` containing multiple failures in cleanup order. Fiber unload logs failures. Setup failures remain unchanged; rollback failures are logged with the setup failure as their cause after all collected cleanup completes.
 
 - `execute` — the effect body; see `Effect` for accepted shapes.
 - `label` — effect label shown in `getEffects()` diagnostics.
 
 **Returns** a disposer that tears the effect down and settles once done.
 
-[Source](../../vendor/cordis/src/fiber.ts#L443)
+[Source](../../vendor/cordis/src/fiber.ts#L448)
 
 ### ctx.fiber
 
@@ -183,6 +188,11 @@ Throw if the fiber has already been disposed.
  * when the fiber unloads, whichever comes first. Calling the disposer twice
  * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
  * already disposed, and `TypeError` if `execute` returns an invalid shape.
+ * Cleanup continues after failures and awaits each asynchronous disposer.
+ * Direct disposal throws the single failure unchanged, or an `AggregateError`
+ * containing multiple failures in cleanup order. Fiber unload logs failures.
+ * Setup failures remain unchanged; rollback failures are logged with the
+ * setup failure as their cause after all collected cleanup completes.
  *
  * @param execute — the effect body; see {@link Effect} for accepted shapes.
  * @param label — effect label shown in `getEffects()` diagnostics.
@@ -194,14 +204,14 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 Register a cleanup-aware effect on this fiber.
 
-`execute` runs immediately; the disposers it produces are collected and run (in reverse order) either when the returned disposer is called or when the fiber unloads, whichever comes first. Calling the disposer twice is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed, and `TypeError` if `execute` returns an invalid shape.
+`execute` runs immediately; the disposers it produces are collected and run (in reverse order) either when the returned disposer is called or when the fiber unloads, whichever comes first. Calling the disposer twice is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed, and `TypeError` if `execute` returns an invalid shape. Cleanup continues after failures and awaits each asynchronous disposer. Direct disposal throws the single failure unchanged, or an `AggregateError` containing multiple failures in cleanup order. Fiber unload logs failures. Setup failures remain unchanged; rollback failures are logged with the setup failure as their cause after all collected cleanup completes.
 
 - `execute` — the effect body; see `Effect` for accepted shapes.
 - `label` — effect label shown in `getEffects()` diagnostics.
 
 **Returns** a disposer that tears the effect down and settles once done.
 
-[Source](../../vendor/cordis/src/fiber.ts#L443)
+[Source](../../vendor/cordis/src/fiber.ts#L448)
 
 ### fiber.getEffects()
 
@@ -218,7 +228,7 @@ Return metadata for currently registered effects.
 
 **Returns** one `EffectMeta` tree per labeled live effect.
 
-[Source](../../vendor/cordis/src/fiber.ts#L596)
+[Source](../../vendor/cordis/src/fiber.ts#L624)
 
 ### fiber.rawConfig
 
@@ -229,7 +239,7 @@ get rawConfig(): unknown
 
 Raw input retained for the next activation, without evaluating expressions or validating it.
 
-[Source](../../vendor/cordis/src/fiber.ts#L671)
+[Source](../../vendor/cordis/src/fiber.ts#L699)
 
 ### fiber.effectiveConfig
 
@@ -244,7 +254,7 @@ get effectiveConfig(): unknown
 
 The object passed to plugin activation or the latest successful update that retained the instance. Candidate resolution does not publish it; volatile updates retain its references. Undefined before activation and readable after unload; callers requiring a live instance check `state`.
 
-[Source](../../vendor/cordis/src/fiber.ts#L686)
+[Source](../../vendor/cordis/src/fiber.ts#L714)
 
 ### fiber.resolveConfig(config)
 
@@ -266,7 +276,7 @@ Evaluate and validate a candidate using this fiber's `internal/config` hooks and
 
 **Returns** The candidate's resolved config, retaining the schema's result identity.
 
-[Source](../../vendor/cordis/src/fiber.ts#L698)
+[Source](../../vendor/cordis/src/fiber.ts#L726)
 
 ### fiber.await()
 
@@ -284,7 +294,7 @@ Wait for current lifecycle work and rethrow startup errors.
 
 **Returns** this fiber, once it has settled into a stable state.
 
-[Source](../../vendor/cordis/src/fiber.ts#L776)
+[Source](../../vendor/cordis/src/fiber.ts#L804)
 
 ### fiber.restart()
 
@@ -302,7 +312,7 @@ Dispose and immediately reload this plugin with its current config.
 
 **Returns** a promise resolving once the reload settled.
 
-[Source](../../vendor/cordis/src/fiber.ts#L790)
+[Source](../../vendor/cordis/src/fiber.ts#L818)
 
 ### fiber.update(config, noSave?)
 
@@ -324,7 +334,7 @@ Resolve a candidate, retain its raw config and apply it through the update water
 
 **Returns** The awaited update/restart result, or undefined when a synchronous listener handles it.
 
-[Source](../../vendor/cordis/src/fiber.ts#L805)
+[Source](../../vendor/cordis/src/fiber.ts#L833)
 
 ## Effect
 

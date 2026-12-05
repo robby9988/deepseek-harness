@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/cordis-effect-cleanup/guide.md
+/:
+  en: f188e0a7e05976c6
+  zh: 0d25f6f4667976fa
+/cordis-effect-cleanup-failures:
+  en: 6d047d6eaf35aa89
+  zh: 34d31abe7d89ca73
+/cordis-effect-cleanup-failures/change:
+  en: aa4c2f333bd9c443
+  zh: 74f740559d6b648f
+/cordis-effect-cleanup-failures/migration:
+  en: 719ecfdc383851f1
+  zh: 945c03276980f2bf
