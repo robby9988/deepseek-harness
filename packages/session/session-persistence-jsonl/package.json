@@ -20,11 +20,21 @@
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
-    "./locale/*.json": "./locale/*.json"
+    "./locale/*.json": "./locale/*.json",
+    "./win32": {
+      "types": "./lib/types/win32.d.ts",
+      "default": "./lib/win32.js"
+    },
+    "./lease": {
+      "types": "./lib/types/lease.d.ts",
+      "default": "./lib/lease.js"
+    }
   },
   "files": [
     "locale/*.json",
     "lib/index.js",
+    "lib/lease.js",
+    "lib/win32.js",
     "lib/worker.cjs",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
