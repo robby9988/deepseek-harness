@@ -78,7 +78,9 @@ describe('repository build steps', () => {
   it.each(['complete', 'check', 'typecheck'] as const)('gives Host compilers and both aggregate checks an 8 GiB heap in %s scope', (scope) => {
     const gates = buildGates(root, scope)
     for (const gate of gates.filter(gate => gate.id === 'host-src' || gate.id === 'host-check' || gate.id === 'client-check')) {
-      expect(gate.args[0]).toBe('--max-old-space-size=8192')
+      expect(gate.args).toContain(resolve(root, 'scripts/with-typert-artifacts.ts'))
+      expect(gate.args[gate.args.indexOf('--') + 1]).toBe(process.execPath)
+      expect(gate.args[gate.args.indexOf('--') + 2]).toBe('--max-old-space-size=8192')
     }
     for (const gate of gates.filter(gate => gate.id === 'client-src')) {
       expect(gate.args.some(arg => arg.startsWith('--max-old-space-size'))).toBe(false)

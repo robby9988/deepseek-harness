@@ -114,6 +114,7 @@ function hostHeapArgs(face: 'host' | 'client'): string[] {
 
 /**
  * Compile one aggregate's project references with the serial TypeScript builder.
+ * Require a completed Typert generation before starting and verify that it remains unchanged afterward.
  * @param root - Repository root containing the aggregate tsconfig.
  * @param face - Independent compiler face whose package projects are emitted.
  * @param mode - Check package types by default; benchmark emission defers diagnostics to required full builds.
@@ -127,6 +128,23 @@ export function compileReferencedProjects(
   runStep(root, compilerStep(root, face, mode, []))
 }
 
+/**
+ * Wrap an artifact consumer with checks that its Typert generation stays complete and unchanged.
+ * @param command - executable run without a shell in the consumer's working directory.
+ * @param args - arguments passed unchanged to the executable.
+ * @returns the Node invocation that checks metadata before and after the child exits.
+ */
+export function withTypertArtifactsCommand(command: string, args: readonly string[]): { command: string; args: string[] } {
+  return {
+    command: process.execPath,
+    args: [
+      '--import', import.meta.resolve('tsx/esm'),
+      fileURLToPath(new URL('with-typert-artifacts.ts', import.meta.url)),
+      '--', command, ...args,
+    ],
+  }
+}
+
 function compilerStep(
   root: string,
   face: 'host' | 'client',
@@ -137,8 +155,7 @@ function compilerStep(
     id: face === 'host' ? 'host-src' : 'client-src',
     label: `${face} compiler`,
     displayCommand: `tsc -b${mode === 'benchmark-emit' ? ' --noCheck' : ''} <tsconfig.${face}.json references>`,
-    command: process.execPath,
-    args: referencedProjectsCompilerArgs(root, face, mode),
+    ...withTypertArtifactsCommand(process.execPath, referencedProjectsCompilerArgs(root, face, mode)),
     needs,
   }
 }
@@ -160,7 +177,7 @@ function typertStep(): LibraryStep {
 
 function pnpmStep(id: LibraryStepId, label: string, args: readonly string[], needs: readonly LibraryStepId[]): LibraryStep {
   const [command, ...prefix] = pnpmCommand()
-  return { id, label, displayCommand: `pnpm ${args.join(' ')}`, command, args: [...prefix, ...args], needs }
+  return { id, label, displayCommand: `pnpm ${args.join(' ')}`, ...withTypertArtifactsCommand(command, [...prefix, ...args]), needs }
 }
 
 /**
