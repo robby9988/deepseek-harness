@@ -1,0 +1,121 @@
+diff --git a/packages/host/webserver/package.json b/packages/host/webserver/package.json
+index 646ce743b..8aeae5a11 100644
+--- a/packages/host/webserver/package.json
++++ b/packages/host/webserver/package.json
+@@ -35,10 +35,10 @@
+     "@deepseek-ai/cordis": "workspace:~"
+   },
+   "dependencies": {
++    "@deepseek-ai/dsh-util-lite-deps": "workspace:*",
+     "@deepseek-ai/schemastery": "workspace:~",
+     "compression": "^1.8.1",
+-    "ipaddr.js": "^2.5.0",
+-    "negotiator": "^1.1.0"
++    "ipaddr.js": "^2.5.0"
+   },
+   "devDependencies": {
+     "@deepseek-ai/cordis": "workspace:~",
+diff --git a/packages/host/webserver/src/index.ts b/packages/host/webserver/src/index.ts
+index 3ed162f3b..72672d3b4 100644
+--- a/packages/host/webserver/src/index.ts
++++ b/packages/host/webserver/src/index.ts
+@@ -23,7 +23,7 @@ import z from '@deepseek-ai/schemastery'
+ import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
+ import compressionMiddleware from 'compression'
+ import ipaddr from 'ipaddr.js'
+-import Negotiator from 'negotiator'
++import { selectEncoding } from '@deepseek-ai/dsh-util-lite-deps'
+ import { renderIndexInjections, type IndexInjection } from './injections.ts'
+ 
+ export { renderIndexInjections } from './injections.ts'
+@@ -331,7 +331,7 @@ function createGzipMiddleware(config: ResolvedConfig): NodeMiddleware {
+       next()
+       return
+     }
+-    const encoding = new Negotiator(req).encoding(['gzip', 'identity'])
++    const encoding = selectEncoding(req.headers['accept-encoding'], ['gzip', 'identity'])
+     const gzipRequest = Object.create(req) as IncomingMessage
+     Object.defineProperty(gzipRequest, 'headers', {
+       value: { ...req.headers, 'accept-encoding': encoding === 'gzip' ? 'gzip' : 'identity' },
+diff --git a/packages/host/webserver/tsconfig.json b/packages/host/webserver/tsconfig.json
+index 28f025d8f..480b65cb1 100644
+--- a/packages/host/webserver/tsconfig.json
++++ b/packages/host/webserver/tsconfig.json
+@@ -16,6 +16,9 @@
+     },
+     {
+       "path": "../../typert/protocol"
++    },
++    {
++      "path": "../../util/lite-deps"
+     }
+   ]
+ }
+diff --git a/packages/session/session-persistence-jsonl/package.json b/packages/session/session-persistence-jsonl/package.json
+index 1e0fa4924..2dafa0243 100644
+--- a/packages/session/session-persistence-jsonl/package.json
++++ b/packages/session/session-persistence-jsonl/package.json
+@@ -43,10 +43,10 @@
+     "@deepseek-ai/dsh-session-format": "workspace:*",
+     "@deepseek-ai/dsh-session-format-catalog": "workspace:*",
+     "@deepseek-ai/dsh-session-format-v3-to-v4": "workspace:*",
++    "@deepseek-ai/dsh-util-lite-deps": "workspace:*",
+     "@deepseek-ai/node-addon-system": "workspace:~",
+     "@deepseek-ai/schemastery": "workspace:~",
+-    "koffi": "3.1.1",
+-    "p-limit": "7.3.3"
++    "koffi": "3.1.1"
+   },
+   "devDependencies": {
+     "@deepseek-ai/dsh-session": "workspace:*",
+diff --git a/packages/session/session-persistence-jsonl/src/index.ts b/packages/session/session-persistence-jsonl/src/index.ts
+index 63c533188..444c88015 100644
+--- a/packages/session/session-persistence-jsonl/src/index.ts
++++ b/packages/session/session-persistence-jsonl/src/index.ts
+@@ -19,7 +19,7 @@ import { dirname, join, resolve } from 'node:path'
+ import { performance } from 'node:perf_hooks'
+ import { scheduler } from 'node:timers/promises'
+ import { createHash, randomBytes } from 'node:crypto'
+-import pLimit, { type LimitFunction } from 'p-limit'
++import { pLimit, type LimitFunction } from '@deepseek-ai/dsh-util-lite-deps'
+ import {
+   SessionPersistence, SessionFormatUnsupportedError,
+   SessionPersistenceCorruptionError,
+diff --git a/packages/session/session-persistence-jsonl/tsconfig.json b/packages/session/session-persistence-jsonl/tsconfig.json
+index 045d1dd03..085a36f53 100644
+--- a/packages/session/session-persistence-jsonl/tsconfig.json
++++ b/packages/session/session-persistence-jsonl/tsconfig.json
+@@ -40,6 +40,9 @@
+     },
+     {
+       "path": "../session-format-v3-to-v4"
++    },
++    {
++      "path": "../../util/lite-deps"
+     }
+   ]
+ }
+diff --git a/tsconfig.base.json b/tsconfig.base.json
+index 22e4ea463..5a01a2cc9 100644
+--- a/tsconfig.base.json
++++ b/tsconfig.base.json
+@@ -500,6 +500,7 @@
+       // so these aliases stay hand-written like dsh-util-crypto above.
+       "@deepseek-ai/dsh-util-time": ["./packages/util/time/src"],
+       "@deepseek-ai/dsh-util-file-drag": ["./packages/util/file-drag/src"],
++      "@deepseek-ai/dsh-util-lite-deps": ["./packages/util/lite-deps/src"],
+       "@deepseek-ai/dsh-util-ripgrep": ["./packages/util/ripgrep/src"],
+       // session-log-export lives under session-query/, so the generated aliases map only its
+       // bare name; the browser half needs this explicit subpath for source-mode dynamic imports.
+diff --git a/tsconfig.host.json b/tsconfig.host.json
+index 6a1ae500a..95c2deec9 100644
+--- a/tsconfig.host.json
++++ b/tsconfig.host.json
+@@ -454,6 +454,7 @@
+     { "path": "./packages/util/values" },
+     { "path": "./packages/util/workspace-path" },
+     { "path": "./packages/util/file-drag" },
++    { "path": "./packages/util/lite-deps" },
+     { "path": "./packages/util/code-language" },
+     { "path": "./packages/util/output-retention" },
+     { "path": "./packages/util/atomic-write" },
