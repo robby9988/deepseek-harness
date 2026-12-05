@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-title-llm` executes one prepared auxiliary title request under consistent execution controls. Each provider supplies its own system instruction, user input, source-message attribution, reasoning selection, and output interpretation. This package resolves the route, caps the input, output, and end-to-end duration, keeps caller cancellation effective throughout streaming, records the exact model-visible request, and assembles the stream. Invalid or late operational results reject before a title can be replaced.
+`dsh-session-title-llm` executes one prepared auxiliary title request under consistent execution controls. Providers supply the prepared instruction, input, message attribution, reasoning selection, and output interpretation; the exported provider helpers supply the first-prompt policy. This package resolves the route, caps the input, output, and end-to-end duration, keeps caller cancellation effective throughout streaming, records the exact model-visible request, and assembles the stream. Invalid or late operational results reject before a title can be replaced.
 
 ## Table of Contents
 
@@ -29,9 +29,9 @@ As a deployment, configure this policy through the [first-prompt](../session-tit
 
 ### Executing a provider request
 
-A provider plugin registers directly on `ctx.sessionTitle` and, inside its `generate(request)`, passes `{ system, input, messageSeqs, selectReasoningEffort }` to `executeSessionTitleLlm`. The provider owns the system instruction, input framing, its reasoning selection, and output interpretation; the function owns route preparation, bounds, cancellation, request logging, and stream assembly. A second registration on the service throws.
+A provider plugin registers directly on `ctx.sessionTitle` and, inside its `generate(request)`, passes `{ system, input, messageSeqs, selectReasoningEffort }` to `executeSessionTitleLlm`. The provider selects its instruction, input framing, reasoning effort, and output interpretation, optionally using the exported provider helpers; the executor owns route preparation, bounds, cancellation, request logging, and stream assembly. A second registration on the service throws.
 
-Every request carries `currentTitle`, the latest accepted title snapshot the service captured for the call, including an accepted fallback. A provider decides whether to use it: the all-prompts provider anchors only a provider-sourced title, including one inherited from a different provider, and treats fallback, user, and absent titles as initial generation. The first-prompt provider ignores `currentTitle`.
+Every request carries `currentTitle`, the latest accepted title snapshot the service captured for the call, including an accepted fallback. The first-prompt provider ignores `currentTitle`.
 
 ### Route and failure contract
 
@@ -62,13 +62,14 @@ This section explains the generation path; the observable behavior is fully cove
 
 ### Design concept
 
-One small shared execution policy so operational behavior cannot drift: execution-control validation, route resolution, budget enforcement, cancellation, request logging, and stream assembly live here. Prompt wording, title-length targets, reasoning selection, and output interpretation stay with each provider.
+One small shared execution policy so operational behavior cannot drift: execution-control validation, route resolution, budget enforcement, cancellation, request logging, and stream assembly live here. The first-prompt provider delegates its prompt, target validation, lowest reasoning-effort selection, and response parsing to the exported helpers in `provider.ts`; its selected message remains provider-owned.
 
 ### Source map
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Config schema and validation, route resolution, request bounds, dispatch, logging, and stream assembly |
+| [`src/provider.ts`](src/provider.ts) | First-prompt target validation, prompt framing, reasoning selection, and title parsing |
 
 ### Request flow
 
