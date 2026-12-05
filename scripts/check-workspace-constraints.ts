@@ -248,9 +248,9 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-llm-pi-ai': ['lib/provider-row.js'],
   // A server row is a separate Loader entry of the manager package.
   '@deepseek-ai/dsh-mcp-manager': ['lib/server-row.js'],
-  // The JSONL backend resolves its private verification Worker relative to
-  // import.meta.url; it is shipped without a public package subpath.
-  '@deepseek-ai/dsh-session-persistence-jsonl': ['lib/worker.cjs'],
+  // JSONL exports the shared session lease and Windows helpers beside its
+  // path-loaded private verification Worker.
+  '@deepseek-ai/dsh-session-persistence-jsonl': ['lib/lease.js', 'lib/win32.js', 'lib/worker.cjs'],
   // The plugin market parses fetched indexes in a private Worker resolved
   // relative to import.meta.url; it is shipped without a public package subpath.
   '@deepseek-ai/dsh-plugin-market': ['lib/worker.cjs'],

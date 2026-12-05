@@ -638,6 +638,23 @@ it('requires Office skill bodies and helpers in the published payload', () => {
   } })).toEqual([expect.stringContaining('package.json files must be')])
 })
 
+it('requires shared session lock helpers and the JSONL verifier while rejecting unrelated payloads', () => {
+  const dir = 'packages/session/session-persistence-jsonl'
+  const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
+  expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
+  const files = manifest.files!
+  const omittedPayloads = ['lib/lease.js', 'lib/win32.js', 'lib/worker.cjs']
+    .map(omitted => files.filter(file => file !== omitted))
+  for (const invalidFiles of [
+    ...omittedPayloads,
+    files.map(file => file === 'lib/lease.js' ? 'lib/*.js' : file),
+    [...files, 'lib/unrelated.js'],
+  ]) {
+    expect(checkWorkspaceManifest({ dir, manifest: { ...manifest, files: invalidFiles } }))
+      .toEqual([expect.stringContaining('package.json files must be')])
+  }
+})
+
 it('requires the local speech worker and locked runtime in the published payload', () => {
   const dir = 'packages/experimental/speech-to-text-sensevoice'
   const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
