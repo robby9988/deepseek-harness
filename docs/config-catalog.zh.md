@@ -470,7 +470,7 @@ export type Config = LocalConfig
 ## `@deepseek-ai/dsh-cli-account`
 
 - `inject`: `subprocess` · `systemPrompt`
-- `source`: [`packages/connector/cli-account/src/index.ts:33`](../packages/connector/cli-account/src/index.ts)
+- `source`: [`packages/connector/cli-account/src/index.ts:34`](../packages/connector/cli-account/src/index.ts)
 
 ```ts config-catalog
 /** Settings that apply to every registered CLI. */
