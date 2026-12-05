@@ -15,7 +15,9 @@ const sessionId = z.string().transform(SessionId)
 const offset = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
 const header = z.unknown().transform(decodeHeader)
 // Append admission validates envelopes; the existing backend owns payload and read-vocabulary validation.
-const transportEvent = z.unknown().transform(value => decodeEnvelope(value) as SessionEvent)
+// Explicit schema types preserve the augmentable SessionEvent alias in emitted declarations.
+const transportEvent: z.ZodType<SessionEvent> = z.unknown().transform(value => decodeEnvelope(value) as SessionEvent)
+const storedEvent: z.ZodType<SessionEvent> = z.unknown().transform(decodeEvent)
 const events = z.array(transportEvent).readonly()
 const access = z.enum(['read', 'write'])
 
@@ -100,7 +102,7 @@ export const workerResults = {
   open: workerHandleSchema,
   stat: snapshot.optional(),
   list: z.array(snapshot),
-  read: z.object({ eventState: z.literal('detached'), events: z.array(z.unknown().transform(decodeEvent)).readonly() }).strict(),
+  read: z.object({ eventState: z.literal('detached'), events: z.array(storedEvent).readonly() }).strict(),
   append: z.undefined(), receive: z.undefined(), flush: z.undefined(),
   'stop-imports': z.undefined(),
   'drain-handle': z.undefined(), 'flush-handle': z.undefined(), 'close-handle': z.undefined(),

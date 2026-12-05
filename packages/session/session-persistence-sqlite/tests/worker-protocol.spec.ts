@@ -1,9 +1,32 @@
 /** Validate both directions of the private SQLite transport before publishing results. @module */
-import { expect, it } from 'vitest'
+import { expect, expectTypeOf, it } from 'vitest'
+import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { workerConfigSchema, workerHandleSchema, workerInputSchema, workerOperationSchema, workerOutputSchema, workerResults } from '../src/worker-protocol.ts'
+import type { WorkerHandle, WorkerOperation, WorkerResult } from '../src/worker-protocol.ts'
 import { meta, oneTurnLog } from '../../session-persistence/tests/contract.ts'
 
+declare module '@deepseek-ai/dsh-session/types' {
+  interface SessionEventMap {
+    'test/sqlite-worker-protocol': { value: string }
+  }
+}
+
 const handle = '49accaf0-6979-4fbc-8120-bc719c38b39a'
+
+it('keeps consumer event augmentations in operation and result declarations', () => {
+  expectTypeOf<Extract<WorkerOperation, { method: 'append' }>['events']>().toEqualTypeOf<readonly SessionEvent[]>()
+  expectTypeOf<Extract<WorkerOperation, { method: 'receive' }>['events']>().toEqualTypeOf<readonly SessionEvent[]>()
+  expectTypeOf<NonNullable<Extract<WorkerOperation, { method: 'create' }>['parentSource']>['events']>()
+    .toEqualTypeOf<readonly SessionEvent[]>()
+  expectTypeOf<WorkerResult<'read'>['events']>().toEqualTypeOf<readonly SessionEvent[]>()
+  expectTypeOf<WorkerResult<'create'>>().toEqualTypeOf<WorkerHandle>()
+  const event: SessionEvent<'test/sqlite-worker-protocol'> = {
+    type: 'test/sqlite-worker-protocol', seq: SessionSeq(0), time: 1, data: { value: 'consumer event' }, ignorable: true,
+  }
+  expect(workerOperationSchema.parse({ method: 'append', handle, events: [event] }))
+    .toEqual({ method: 'append', handle, events: [event] })
+  expect(workerResults.read.parse({ eventState: 'detached', events: [event] }).events).toEqual([event])
+})
 
 it('normalizes absent configuration options without inventing explicit undefined keys', () => {
   expect(workerConfigSchema.parse({ root: '/store' })).toEqual({ root: '/store' })
