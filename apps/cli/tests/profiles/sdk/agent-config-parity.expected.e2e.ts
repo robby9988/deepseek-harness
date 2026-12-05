@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
 import { expect, it, type TestContext } from 'vitest'
 import { parseEntryYaml, stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { CODING_PERSONA } from '../../fixtures/coding-persona.ts'
 import { profileEnvironment } from './fixtures/profile-environment.ts'
 import { assertParity, compareEntries, type ParityDifference } from './parity.ts'
 
@@ -68,13 +69,19 @@ function presetRows(rows: readonly Row[]): Map<string, unknown> {
 
 /**
  * The SDK rows by id. A preset `persona` row and the SDK `system-prompt.personaPrefix` render the same persona section,
- * so the SDK prefix also compares as that row.
+ * so the SDK prefix compares as that row. The host-row comparison omits this separately compared field.
  */
 function sdkRows(rows: readonly Row[]): Map<string, unknown> {
   const all = leaves(rows)
   const prefix = (all.get('system-prompt') as { config?: { personaPrefix?: unknown } } | undefined)?.config?.personaPrefix
   if (prefix !== undefined) all.set('persona', { name: '@deepseek-ai/dsh-persona', disabled: false, config: { prefix } })
   return all
+}
+
+/** The persona row owns prefix parity; preserve every other system-prompt setting. */
+function withoutPersonaPrefix(row: unknown): unknown {
+  const { config, ...rest } = row as { config?: Record<string, unknown> }
+  return { ...rest, config: Object.fromEntries(Object.entries(config ?? {}).filter(([key]) => key !== 'personaPrefix')) }
 }
 
 /**
@@ -93,8 +100,9 @@ function pairRows(sdk: ReadonlyMap<string, unknown>, web: readonly Row[]): [Map<
   for (const [id, row] of sdk) {
     if (preset.has(id)) continue
     if (host.has(id)) {
-      compared.set(id, row)
-      desktop.set(id, host.get(id))
+      const projectedPersona = id === 'system-prompt' && sdk.has('persona') && preset.has('persona')
+      compared.set(id, projectedPersona ? withoutPersonaPrefix(row) : row)
+      desktop.set(id, projectedPersona ? withoutPersonaPrefix(host.get(id)) : host.get(id))
     } else if ((row as { disabled: unknown }).disabled !== true) compared.set(id, row)
   }
   return [compared, desktop]
@@ -131,6 +139,24 @@ it('compares the SDK rows with the Desktop standard composition', async (test) =
   const differences = await fixture(test)
   assertParity(['config'], await differences())
 })
+
+it('detects an SDK persona-prefix change in the effective persona row', async (test) => {
+  const differences = await fixture(test)
+  const changed = await differences([{ id: 'system-prompt', config: { personaPrefix: 'A different coding persona.' } }])
+  expect(changed.filter(row => row.key.startsWith('persona:') || row.key.startsWith('system-prompt:')))
+    .toEqual([{ kind: 'config', key: 'persona:/config/prefix' }])
+  expect(() => { assertParity(['config'], changed) }).toThrow('config persona:/config/prefix (differs)')
+})
+
+for (const field of ['includeHarnessIdentity', 'includeRuntimeContext'] as const) {
+  it(`still detects a system-prompt ${field} policy change`, async (test) => {
+    const differences = await fixture(test)
+    const changed = await differences([{ id: 'system-prompt', config: { personaPrefix: `${CODING_PERSONA}\n`, [field]: false } }])
+    expect(changed.filter(row => row.key.startsWith('persona:') || row.key.startsWith('system-prompt:')))
+      .toEqual([{ kind: 'config', key: `system-prompt:/config/${field}` }])
+    expect(() => { assertParity(['config'], changed) }).toThrow(`config system-prompt:/config/${field} (differs)`)
+  })
+}
 
 it('detects a one-sided agent row change', async (test) => {
   const differences = await fixture(test)
