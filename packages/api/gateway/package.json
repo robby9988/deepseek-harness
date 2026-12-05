@@ -32,7 +32,7 @@
     "./package.json": "./package.json",
     "./stream-protocol": {
       "types": "./lib/types/stream-protocol.d.ts",
-      "default": "./lib/types/stream-protocol.js"
+      "default": "./lib/stream-protocol.js"
     },
     "./locale/*.json": "./locale/*.json"
   },
@@ -63,7 +63,6 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@deepseek-ai/dsh-deque": "workspace:*",
     "@deepseek-ai/dsh-timeout": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "ws": "^8.21.3",
