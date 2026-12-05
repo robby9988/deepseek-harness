@@ -5,7 +5,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { Deque } from '@deepseek-ai/dsh-deque'
+import { Deque } from '@deepseek-ai/dsh-util-values'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { FsObservation, FsTarget } from '@deepseek-ai/dsh-fs'
 import { workspaceDescent } from './descent.ts'

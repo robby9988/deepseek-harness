@@ -9,7 +9,7 @@ import type {
   TypertRemoteEventOutcome,
   TypertRemoteEventSource,
 } from '@deepseek-ai/dsh-api-gateway'
-import { Deque } from '@deepseek-ai/dsh-deque'
+import { Deque } from '@deepseek-ai/dsh-util-values'
 import { carrierKeyOf } from '@deepseek-ai/dsh-scope'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { API_REMOTE_FORWARDED_EVENTS } from './remote-events.ts'

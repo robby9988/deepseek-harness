@@ -55,13 +55,13 @@ while (frames.size > 0) {
 <details>
 <summary>实现细节——点击展开</summary>
 
-双端队列把条目存入环形数组。移除条目会立即清空对应槽位；按几何级数扩容并在四分之一满时缩容，使复制工作保持摊销常数时间，并防止头游标保留持续增长的空闲存储。
+此入口重新导出 [`dsh-util-values`](../values/README.zh.md) 的 `Deque`。双端队列把条目存入环形数组。移除条目会立即清空对应槽位；按几何级数扩容并在四分之一满时缩容，使复制工作保持摊销常数时间，并防止头游标保留持续增长的空闲存储。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 环形双端队列操作与后备存储生命周期 |
+| [`src/index.ts`](src/index.ts) | 重新导出共享的双端队列实现 |
 | [`tests/deque.spec.ts`](tests/deque.spec.ts) | FIFO、前插、环绕、扩容、压缩（compaction）、清空和复用覆盖 |
 | [`benchmarks/drain.ts`](benchmarks/drain.ts) | 随队列规模增长的可复现 backlog 排空计时 |
 

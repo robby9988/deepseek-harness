@@ -55,13 +55,13 @@ The methods do not impose a queue limit or translate consumer failures. See [`sr
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The deque stores entries in a circular array. Removing an entry clears that slot immediately, while geometric growth and quarter-full shrinking keep copying work amortized constant time and prevent a head cursor from retaining indefinitely growing vacant storage.
+This entry re-exports `Deque` from [`dsh-util-values`](../values/README.md). The deque stores entries in a circular array. Removing an entry clears that slot immediately, while geometric growth and quarter-full shrinking keep copying work amortized constant time and prevent a head cursor from retaining indefinitely growing vacant storage.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Circular deque operations and backing-storage lifecycle |
+| [`src/index.ts`](src/index.ts) | Re-export of the shared deque implementation |
 | [`tests/deque.spec.ts`](tests/deque.spec.ts) | FIFO, front insertion, wrapping, growth, compaction, clearing, and reuse coverage |
 | [`benchmarks/drain.ts`](benchmarks/drain.ts) | Reproducible backlog-drain timing across increasing queue sizes |
 
