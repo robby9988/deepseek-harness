@@ -43,6 +43,9 @@
     },
     {
       "path": "../../util/values"
+    },
+    {
+      "path": "../../util/lite-deps"
     }
   ]
 }

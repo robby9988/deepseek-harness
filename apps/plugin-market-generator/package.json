@@ -10,8 +10,8 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh-plugin-market-index": "workspace:*",
+    "@deepseek-ai/dsh-util-lite-deps": "workspace:*",
     "commander": "^15.0.0",
-    "hosted-git-info": "^9.0.3",
     "resolve.exports": "^2.0.3",
     "semver": "^7.8.5",
     "tar": "^7.5.22",
@@ -19,7 +19,6 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-package-manifest": "workspace:*",
-    "@types/hosted-git-info": "^3.0.5",
     "@types/semver": "^7.8.0",
     "tsx": "^4.22.4"
   }

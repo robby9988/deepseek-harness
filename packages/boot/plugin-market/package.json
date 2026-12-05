@@ -62,10 +62,10 @@
     "@deepseek-ai/dsh-plugin-detail": "workspace:*",
     "@deepseek-ai/dsh-plugin-market-index": "workspace:*",
     "@deepseek-ai/dsh-timeout": "workspace:*",
+    "@deepseek-ai/dsh-util-lite-deps": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "execa": "^10.0.1",
-    "hosted-git-info": "^9.0.3",
     "minisearch": "^7.2.0",
     "semver": "^7.8.5",
     "zod": "4.6.6"
@@ -102,7 +102,6 @@
     "@deepseek-ai/dsh-tool-testkit": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
-    "@types/hosted-git-info": "^3.0.5",
     "@types/semver": "^7.8.0",
     "@deepseek-ai/dsh-session-projection": "workspace:*"
   }
