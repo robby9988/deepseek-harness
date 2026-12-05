@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { typertPlugin } from '../packages/typert/generator/src/tsdown-plugin.ts'
 import { WorkspaceTypertGenerator } from '../packages/typert/generator/src/workspace.ts'
+import { assertWorkspaceArtifacts } from '../packages/typert/generator/src/artifact-files.ts'
 import { main } from './generate-typert.ts'
 import { removeFixtureSafely } from './test-fixture-cleanup.ts'
 import { WORKSPACE_TYPERT_FACES } from './typert-faces.ts'
@@ -159,7 +160,7 @@ describe('bundle-free Typert pass', { timeout: 60_000 }, () => {
     expect(existsSync(join(pkg, 'lib/typert.host.js'))).toBe(false)
   })
 
-  it('reports a failed write as a possibly mixed generation', () => {
+  it('reports a failed write and rejects consumption until a complete generation succeeds', () => {
     const { root, pkg } = workspace()
     writeFileSync(join(pkg, 'lib'), 'not a directory\n')
     const output = captureConsole()
@@ -167,9 +168,14 @@ describe('bundle-free Typert pass', { timeout: 60_000 }, () => {
     expect(main([], root)).toBe(1)
 
     const report = output.error()
-    expect(report).toContain('generate-typert: writing Typert artifacts failed; packages written before the failure have new lib/typert.* files and the rest keep their previous files')
+    expect(report).toContain('generate-typert: writing Typert artifacts failed; dependent builds must not consume an incomplete generation')
     expect(report).toMatch(/\n {2}Error: E(?:EXIST|NOTDIR)/)
-    expect(report).toContain('until a run succeeds, lib/typert.* files may come from two generations.')
+    expect(report).toContain('artifact consumers require a completed, verified generation.')
+    expect(() => assertWorkspaceArtifacts(root)).toThrow('no readable completed generation')
+    expect(existsSync(join(root, '.dsh-build/typert-artifacts.lock'))).toBe(false)
+    rmSync(join(pkg, 'lib'))
+    expect(main([], root)).toBe(0)
+    expect(assertWorkspaceArtifacts(root)).not.toBe('')
   })
 
   it('fails outside a workspace without writing', () => {

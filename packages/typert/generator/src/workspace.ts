@@ -3,13 +3,15 @@
  * @module @deepseek-ai/dsh-typert-generator/workspace
  */
 
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { TypertAnalysisError, WorkspaceAnalyzer, WorkspaceCaches } from './analyzer.ts'
 import type { DiscoveredTypertPackage } from './analyzer.ts'
 import { FaceModelEmitter } from './emitter.ts'
 import type { ModelEmitResult } from './emitter.ts'
 import type { TypertFace } from './model.ts'
+
+export { findWorkspaceRoot } from './workspace-root.ts'
 
 /** One emitted artifact paired with its source package root. */
 export interface WorkspaceEmitResult extends ModelEmitResult {
@@ -173,25 +175,6 @@ export class WorkspaceTypertGenerator {
       }
     }
   }
-}
-
-/**
- * Find the workspace root that Typert generation runs against: the nearest
- * directory at or above `start` that holds both `tsconfig.host.json` and
- * `packages/`. The analyzer registers projects under `<root>/packages`, so a
- * package's own `tsconfig.host.json` face leaf does not qualify.
- * @param start - directory to search from, such as a bundle output or a working directory.
- * @returns the absolute workspace root.
- * @throws If no ancestor of `start` qualifies.
- */
-export function findWorkspaceRoot(start: string): string {
-  let current = resolve(start)
-  while (!existsSync(join(current, 'tsconfig.host.json')) || !existsSync(join(current, 'packages'))) {
-    const parent = dirname(current)
-    if (parent === current) throw new Error(`typert-generator: cannot find workspace root above ${start}`)
-    current = parent
-  }
-  return current
 }
 
 /**

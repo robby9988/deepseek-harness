@@ -21,8 +21,8 @@ import type { WorkspaceEmitResult } from '../packages/typert/generator/src/works
 import { WORKSPACE_TYPERT_FACES } from './typert-faces.ts'
 
 /**
- * Stage at which one pass failed. `locate` and `generate` change no file; `write` leaves the
- * packages written before the failure with new files and the rest with their previous files.
+ * Stage at which one pass failed. `locate` and `generate` change no artifact file;
+ * `write` cannot certify a complete generation after its first artifact mutation.
  */
 export type TypertGenerationStage = 'locate' | 'generate' | 'write'
 
@@ -43,13 +43,13 @@ export class TypertGenerationError extends Error {
 const STAGE_SUMMARIES: Readonly<Record<TypertGenerationStage, string>> = {
   locate: 'no directory at or above the working directory holds tsconfig.host.json and packages/; no artifact file changed',
   generate: 'Typert analysis or emission failed; no artifact file changed',
-  write: 'writing Typert artifacts failed; packages written before the failure have new lib/typert.* files and the rest keep their previous files',
+  write: 'writing Typert artifacts failed; dependent builds must not consume an incomplete generation',
 }
 
 const STAGE_ACTIONS: Readonly<Record<TypertGenerationStage, string>> = {
   locate: 'Run the command from the repository root or a directory below it.',
   generate: 'Fix the source, package.json, or tsconfig paths named above, then rerun this command or pnpm run typecheck.',
-  write: 'Fix the file-system error above, then rerun this command; until a run succeeds, lib/typert.* files may come from two generations.',
+  write: 'Resolve the reported write or lock failure, then rerun this command; artifact consumers require a completed, verified generation.',
 }
 
 // Host package compilation owns TypeScript diagnostics, as it does for the

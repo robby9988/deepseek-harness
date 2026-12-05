@@ -9,7 +9,8 @@ const FORMAT_VERSION = 1
 const MAX_GIT_OUTPUT = 64 * 1024 * 1024
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: true })
 
-interface ChangeScopeReport {
+/** Versioned committed and worktree paths collected without changing repository state. */
+export interface ChangeScopeReport {
   formatVersion: typeof FORMAT_VERSION
   repositoryRoot: string
   input: {
@@ -193,9 +194,7 @@ function stripGitLineTerminator(output: string): string {
 }
 
 function collectReport(options: ChangeScopeOptions, cwd: string): ChangeScopeReport {
-  const root = stripGitLineTerminator(
-    requireGit(cwd, ['rev-parse', '--show-toplevel'], 'cannot locate a Git worktree'),
-  )
+  const root = resolveChangeScopeRoot(cwd)
   const baseSha = resolveCommit(root, 'base', options.base)
   const headSha = resolveCommit(root, 'head', options.head)
   const mergeBaseSha = resolveMergeBase(root, baseSha, headSha)
@@ -225,15 +224,35 @@ function collectReport(options: ChangeScopeOptions, cwd: string): ChangeScopeRep
 }
 
 /**
+ * Resolve the Git worktree root without refreshing the index or running filesystem monitors.
+ * @param cwd - Directory inside the worktree.
+ * @returns Absolute repository root with significant trailing spaces preserved.
+ */
+export function resolveChangeScopeRoot(cwd: string): string {
+  return stripGitLineTerminator(
+    requireGit(cwd, ['rev-parse', '--show-toplevel'], 'cannot locate a Git worktree'),
+  )
+}
+
+/**
  * Validate arguments and render one complete versioned report.
  * @param args - Command-line arguments after the script path.
  * @param cwd - Directory whose containing Git worktree is inspected.
  * @returns JSON report with a trailing newline.
  */
 export function renderChangeScope(args: string[], cwd: string): string {
-  const options = parseOptions(args)
-  const report = collectReport(options, cwd)
+  const report = collectChangeScope(args, cwd)
   return `${JSON.stringify(report, null, 2)}\n`
+}
+
+/**
+ * Validate explicit refs and collect the same paths as the change-scope CLI.
+ * @param args - Required --base and optional --head arguments; head defaults to HEAD.
+ * @param cwd - Directory whose containing Git worktree is inspected.
+ * @returns Structured version-one report; dirty paths always describe the current worktree.
+ */
+export function collectChangeScope(args: string[], cwd: string): ChangeScopeReport {
+  return collectReport(parseOptions(args), cwd)
 }
 
 const entryPath = process.argv[1]

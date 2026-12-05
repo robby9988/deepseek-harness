@@ -3,8 +3,9 @@
  *
  * `--scope artifacts` emits every artifact and binds the client outputs to their public environment;
  * `--scope check` type-checks only the Host and Client aggregate programs against the package
- * declarations already on disk; the default runs both step sets as one dependency graph, so the
- * aggregate checks overlap the remaining artifact steps. `--scope typecheck` (`pnpm run typecheck`)
+ * declarations already on disk after verifying the completed Typert generation. The default runs both
+ * step sets as one dependency graph, so aggregate checks overlap the remaining artifact steps.
+ * `--scope typecheck` (`pnpm run typecheck`)
  * generates Typert declarations before package compilation, then type-checks every package project
  * and both aggregate programs without bundling.
  */
@@ -20,7 +21,7 @@ import {
   resolveClientBuildEnvironment,
   writeClientBuildRecord,
 } from './client-build-environment.ts'
-import { aggregateBuildArgs, aggregateCheckArgs, contractSteps, libraryBuildSteps } from './compile-referenced-projects.ts'
+import { aggregateBuildArgs, aggregateCheckArgs, contractSteps, libraryBuildSteps, withTypertArtifactsCommand } from './compile-referenced-projects.ts'
 import type { LibraryStep } from './compile-referenced-projects.ts'
 import { pnpmCommand } from './release/process.ts'
 import { defaultParallelism, describeDefaultParallelism } from './parallelism.ts'
@@ -75,8 +76,9 @@ export function parseBuildArguments(args: readonly string[]): BuildArguments {
  * Desktop, and Client artifacts before Web. Native output also precedes Host compilation.
  * The typecheck scope generates Typert before compiling Host and Client packages; it writes no
  * bundle. In complete and typecheck scopes each aggregate check waits only for its own face's
- * package compilation; alone, the
- * checks have no predecessors and read whatever declarations already exist. The typecheck scope
+ * package compilation; alone, the checks have no predecessors and require a completed Typert
+ * generation alongside existing package declarations. Every compiler and library bundler verifies
+ * that generation before and after running; this does not infer freshness from source edits. The typecheck scope
  * checks aggregates in build mode, which skips a program whose tsbuildinfo is current; the other
  * scopes use project mode, which compiles no reference.
  * @param root - Repository root containing the compiler and bundle configurations.
@@ -110,8 +112,7 @@ export function buildGates(
         id: `${face}-check`,
         label: `${face} aggregate check`,
         displayCommand: `tsc ${scope === 'typecheck' ? '-b' : '-p'} tsconfig.${face}.json`,
-        command: process.execPath,
-        args: scope === 'typecheck' ? aggregateBuildArgs(face) : aggregateCheckArgs(face),
+        ...withTypertArtifactsCommand(process.execPath, scope === 'typecheck' ? aggregateBuildArgs(face) : aggregateCheckArgs(face)),
         needs: scope === 'check' ? [] : [`${face}-src`],
         env,
       })
