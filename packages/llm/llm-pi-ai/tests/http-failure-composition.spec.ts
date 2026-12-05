@@ -171,9 +171,10 @@ describe('pi-ai HTTP failure recovery through Loader and Session persistence', (
     expect(server.requests[1]).toEqual(server.requests[0])
     const retries = agent.session.snapshotEvents().filter(event => event.type === 'llm/retry')
     expect(retries).toHaveLength(1)
+    const failureMessage: unknown = expect.stringContaining(message)
     expect(retries[0]?.data).toMatchObject({
       retry: 1, delayMs: 1,
-      failure: { code: 'SERVER', status, requestId: 'gateway-request', message: expect.stringContaining(message) },
+      failure: { code: 'SERVER', status, requestId: 'gateway-request', message: failureMessage },
     })
     expect(agent.session.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
     expect(agent.session.deriveMessages().at(-1)).toMatchObject({ role: 'assistant', content: [{ type: 'text', text: 'hello' }] })

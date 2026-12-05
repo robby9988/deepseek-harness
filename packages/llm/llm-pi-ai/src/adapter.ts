@@ -482,7 +482,7 @@ export class PiAiAdapter extends LlmAdapter {
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
       })
       const iterator = toStreamChunks(
-        events, model.contextWindow, options.signal, model.id, digest, httpCapture.failure,
+        events, model.contextWindow, options.signal, model.id, digest, () => httpCapture.failure(),
       )[Symbol.asyncIterator]()
       let exhausted = false
       try {

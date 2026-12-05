@@ -207,7 +207,8 @@ it('requires one signing preflight before building, then records only the comple
   }
   expect(writeFileSync).toHaveBeenCalledOnce()
   const record: unknown = JSON.parse(vi.mocked(writeFileSync).mock.calls[0]![1] as string)
-  expect(record).toEqual({ schemaVersion: 1, target: 'win-x64', version: expect.any(String) })
+  const version: unknown = expect.any(String)
+  expect(record).toEqual({ schemaVersion: 1, target: 'win-x64', version })
 })
 
 it('initializes shared storage only after acquiring the preflight stage lock', async () => {

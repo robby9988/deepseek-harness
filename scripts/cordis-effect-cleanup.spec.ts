@@ -15,14 +15,14 @@ function root() {
 
 function barrier() {
   const gate = Promise.withResolvers<undefined>()
-  onTestFinished(() => gate.resolve(undefined))
+  onTestFinished(() => { gate.resolve(undefined) })
   return gate
 }
 
 function rollbackReports(ctx: Context) {
   return ctx.logger.buffer
     .filter(message => message.type === 'error')
-    .map(message => message.args[0])
+    .map((message): unknown => message.args[0])
     .filter((error): error is AggregateError => error instanceof AggregateError)
 }
 
@@ -62,13 +62,9 @@ describe('Cordis composed effect cleanup', () => {
       yield () => { throw second }
     })
 
-    try {
-      dispose()
-      expect.fail('cleanup must report its failures')
-    } catch (error) {
-      expect(error).toBeInstanceOf(AggregateError)
-      expect((error as AggregateError).errors).toEqual([second, first])
-    }
+    const error = thrownBy(dispose)
+    expect(error).toBeInstanceOf(AggregateError)
+    expect((error as AggregateError).errors).toEqual([second, first])
     expect(dispose()).toBeUndefined()
   })
 
@@ -299,11 +295,16 @@ describe('Cordis composed effect cleanup', () => {
     const sockets = new Set<Socket>()
     server.on('connection', socket => sockets.add(socket))
     onTestFinished(async () => {
-      await Promise.all([...sockets].map(socket => socket.closed ? undefined : new Promise<void>((resolve) => {
-        socket.once('close', () => resolve())
+      await Promise.all([...sockets].filter(socket => !socket.closed).map(socket => new Promise<void>((resolve) => {
+        socket.once('close', () => { resolve() })
         socket.destroy()
       })))
-      if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+      if (server.listening) await new Promise<void>((resolve, reject) => {
+        server.close((error) => {
+          if (error) reject(error)
+          else resolve()
+        })
+      })
     })
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
@@ -326,7 +327,12 @@ describe('Cordis composed effect cleanup', () => {
       owner.effect(function* () {
         yield owner.on(event, listener, { global: true })
         yield async () => {
-          const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+          const closed = new Promise<void>((resolve, reject) => {
+            server.close((error) => {
+              if (error) reject(error)
+              else resolve()
+            })
+          })
           client.end()
           await Promise.all([...closing, closed])
           session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
