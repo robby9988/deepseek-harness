@@ -54,7 +54,7 @@ export const Config: z<Config> = z.object({
   skillsDir: z.string().min(1),
   releaseUrls: z.array(z.transform(z.string().pattern(/^https:\/\/[^\s?#@]+$/), parsedUrl)).min(1).default([
     'https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli/releases/download',
-    'https://gitee.com/dingtalk-real-AI/dingtalk-workspace-cli/releases/download',
+    'https://gitee.com/dingtalk-real-ai/dingtalk-workspace-cli/releases/download',
   ]),
   releaseTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(300_000),
 })
