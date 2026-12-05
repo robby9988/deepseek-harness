@@ -1,9 +1,9 @@
 /** SQLite Session persistence and event storage. @module */
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { JsonlCompressionSchema, JsonlSessionPersistence } from '@deepseek-ai/dsh-session-persistence-jsonl'
+import { JsonlCompressionSchema } from '@deepseek-ai/dsh-session-persistence-jsonl'
 import type { Config as JsonlConfigOptions } from '@deepseek-ai/dsh-session-persistence-jsonl'
-import { SqliteSessionPersistence } from './persistence.ts'
+import { WorkerSessionPersistence } from './worker-persistence.ts'
 import type { Recovery } from './sqlite.ts'
 
 /** Loader label for the SQLite Session persistence provider. */
@@ -40,8 +40,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     service = ctx.plugin({
       name: 'session-persistence-sqlite-service',
       apply(serviceCtx: Context) {
-        const legacy = new JsonlSessionPersistence(serviceCtx.isolate('sessionPersistence'), config)
-        new SqliteSessionPersistence(serviceCtx, resources.ctx, config, legacy)
+        new WorkerSessionPersistence(serviceCtx, resources.ctx, config)
       },
     })
     yield service.dispose

@@ -28,7 +28,7 @@ async function writeLegacy(fixture: Fixture, compression: JsonlCompression, head
 
 describe('JSONL import through the SQLite provider', () => {
   it('runs the released version migration before importing historical JSONL', async () => {
-    const fixture = await persistenceFixture()
+    const fixture = await persistenceFixture('inline')
     const header = meta('released-v3', '/workspace')
     const bytes = Buffer.from([
       JSON.stringify({ type: 'session', ...header, version: 3, delegationDepth: 0 }),
@@ -55,7 +55,7 @@ describe('JSONL import through the SQLite provider', () => {
   })
 
   it('imports the complete prefix of a torn JSONL tail without adding semantic repair events', async () => {
-    const fixture = await persistenceFixture()
+    const fixture = await persistenceFixture('inline')
     const legacy = await writeLegacy(fixture, 'none', meta('torn-tail'), oneTurnLog().slice(0, 3))
     await appendFile(legacy.path, '{"type":"assistant/message"')
     const bytes = await readFile(legacy.path)
@@ -67,7 +67,7 @@ describe('JSONL import through the SQLite provider', () => {
   })
 
   it.each(['none', 'zstd'] as const)('imports %s history into one root segment and preserves logical inheritance and source bytes', async (compression) => {
-    const fixture = await persistenceFixture()
+    const fixture = await persistenceFixture('inline')
     const header: SessionHeader = { ...meta('seeded-legacy', '/workspace'), isSeeded: true, parentSession: meta('parent').id, delegationDepth: 0 }
     const original = oneTurnLog()
     const events: SessionEvent[] = [
@@ -98,7 +98,7 @@ describe('JSONL import through the SQLite provider', () => {
   })
 
   it('continues writing in SQLite after reopening and leaves the imported JSONL unchanged', async () => {
-    const fixture = await persistenceFixture()
+    const fixture = await persistenceFixture('inline')
     const legacy = await writeLegacy(fixture, 'none')
     const first = await fixture.mount('sqlite')
     const writer = await first.persistence.open(legacy.header.id, 'write')
@@ -117,7 +117,7 @@ describe('JSONL import through the SQLite provider', () => {
   })
 
   it('imports once when two readers open the same legacy Session simultaneously', async () => {
-    const fixture = await persistenceFixture()
+    const fixture = await persistenceFixture('inline')
     const legacy = await writeLegacy(fixture, 'none')
     const { persistence } = await fixture.mount('sqlite')
     const prepare = vi.spyOn(JsonlSessionPersistence.prototype, 'prepare')
@@ -134,7 +134,7 @@ describe('JSONL import through the SQLite provider', () => {
   })
 
   it('allows another provider to read an imported Session while its writer retains ownership', async () => {
-    const fixture = await persistenceFixture()
+    const fixture = await persistenceFixture('inline')
     const legacy = await writeLegacy(fixture, 'none')
     const first = await fixture.mount('sqlite')
     const second = await fixture.mount('sqlite')
@@ -149,7 +149,7 @@ describe('JSONL import through the SQLite provider', () => {
   })
 
   it('waits for the active JSONL writer before importing its final committed prefix', async () => {
-    const fixture = await persistenceFixture()
+    const fixture = await persistenceFixture('inline')
     const jsonl = await fixture.mount('jsonl')
     const header = meta('active-legacy', '/workspace')
     const writer = await jsonl.persistence.create(header)
@@ -171,7 +171,7 @@ describe('JSONL import through the SQLite provider', () => {
   })
 
   it('cancels a read waiting for JSONL ownership and permits a later import', async () => {
-    const fixture = await persistenceFixture()
+    const fixture = await persistenceFixture('inline')
     const jsonl = await fixture.mount('jsonl')
     const header = meta('cancel-import')
     const writer = await jsonl.persistence.create(header)

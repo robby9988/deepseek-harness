@@ -12,6 +12,8 @@ The [event-row layout](2026-11-25-sqlite-event-rows-and-derived-tables.md) suppo
 
 A configurable background pass (`coldAfterDays`, 30 days by default; `0` disables) archives eligible Sessions as one Zstandard level-12 frame per logical JSONL log under `<database>.cold/`. SQLite retains event identities, envelopes (`codec` 254) and derived rows, recording the synced archive and clearing inline payloads in one transaction. Any `open()` (read or write) and any non-empty fork from an archived parent restores the payloads before returning, coalescing concurrent in-process openers and reusing the decoded events on write open. Existing JSONL generations are untouched. Shared fork history stays inline so a shared Segment neither duplicates payloads nor forces unrelated Sessions to rehydrate. As an explicit temporary design decision, worker-backed online compaction (`compactStorage()`, running `VACUUM` and `PRAGMA wal_checkpoint(TRUNCATE)` on a worker thread while local database writes queue asynchronously) is internal to `dsh-session-persistence-sqlite` rather than part of the public `SessionPersistence` service contract, because no other persistence backend requires `VACUUM`-style space reclamation and no shared external trigger contract exists.
 
+The [worker-isolation decision](2026-12-05-sqlite-worker-isolation.md) owns execution of the complete persistence provider. Compaction retains its separate one-shot connection and internal API; the archive format and durability rules remain owned here.
+
 ## Alternatives considered
 
 - **Change compression for hot rows.** Larger frames reduce storage but make an indexed point read decode neighboring events.

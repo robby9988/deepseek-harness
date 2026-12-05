@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/windows-job-native-owner/guide.md
+/:
+  en: 42034380992cdb26
+  zh: 8e5fb6c52ef53a47
+/windows-job-handles-move-to-a-native-owner:
+  en: d4fe4129bd9545f8
+  zh: bf16a198d46fb782
+/windows-job-handles-move-to-a-native-owner/change:
+  en: 3ddd09c104ab73fe
+  zh: 8cb6f64f442c9f46
+/windows-job-handles-move-to-a-native-owner/migration:
+  en: d696ed5f404f3971
+  zh: 6986569be7a9e631

@@ -20,7 +20,7 @@ Required id 为 `agent-loop`、`webserver`、`modules`、`connection`、`headles
 
 该策略适用于 [Web host 启动](../../../../packages/boot/app-boot/README.zh.md)，包括其 [client 插件名册](2026-07-23-client-plugin-loading-model.zh.md)。[按会话的 preset](2026-09-18-declarative-agent-presets.zh.md)持有独立的严格子树审计。
 
-浏览器启动审计以同一策略审计客户端插件树，使用 [`boot-client.ts`](../../../../packages/client/web/src/boot-client.ts) 中独立的全局名单：模块系统、Session 控制、渲染器、应用框架、Session 视图及其侧栏。浏览器 entry 以包名命名，因此名单写包名；启动图中不存在的名字不产生影响，两份名单互不推导。名单是最小致命集合：已列出 entry 所等待的 entry 同样会阻止启动。功能插件（包括凭据遮挡）保持可选。失败 entry 报告其激活错误。可选失败出现在一条控制台警告中；只有后续图同步调和之后，才会出现在「设置 → 插件 → 插件列表」。重命名名单中的包需要同步更新名单及其测试。
+浏览器启动审计以同一策略审计客户端插件树，使用 [`boot-client.ts`](../../../../packages/client/web/src/boot-client.ts) 中独立的全局名单：模块系统、Session 控制、渲染器、应用框架、Session 视图、状态及侧栏。浏览器 entry 以包名命名，因此名单写包名；启动图中不存在的名字不产生影响，两份名单互不推导。名单是最小致命集合：已列出 entry 所等待的 entry 同样会阻止启动。图中存在的必需 entry 全部激活后渲染器便挂载，无关 entry 继续激活；不含必需名称的自定义名册仍等待完整名册就绪。已确定的必需项导入或激活失败会立即拒绝就绪等待。最终审计仍位于初始条目操作内部，先于排队的图变化或热替换，并检查仍等待服务或已不再激活的必需 entry。功能插件（包括凭据遮挡）保持可选。可选失败会输出一条控制台警告，并在初始名册稳定后显示于「设置 → 插件 → 插件列表」，无需再等待一次图同步。重命名名单中的包需要同步更新名单及其测试。
 
 ## 考虑过的替代方案
 

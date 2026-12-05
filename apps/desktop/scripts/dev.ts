@@ -57,6 +57,7 @@ function workspaceNativePackages(): NativePackageBuild[] {
     .flatMap(group => readdirSync(join(packages, group.name), { withFileTypes: true }).filter(entry => entry.isDirectory())
       .map(entry => nativePackageBuildAt(join(packages, group.name, entry.name))))
     .filter(declaration => declaration !== undefined)
+    .filter(declaration => declaration.targets === undefined || declaration.targets.includes(`${process.platform}-${process.arch}`))
 }
 
 async function runPackageScript(script: string, cwd: string): Promise<void> {

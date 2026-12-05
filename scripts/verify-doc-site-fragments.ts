@@ -39,7 +39,7 @@ interface BuiltPage {
   file: string
   route: string
   ids: Set<string>
-  document: Document
+  links: string[]
 }
 
 function posixPath(path: string): string {
@@ -83,14 +83,24 @@ export function inspectSiteFragments(distRoot: string): SiteFragmentReport {
     throw new Error(`verify-doc-site-fragments: no HTML files found under ${distRoot}; run docs:build first.`)
   }
   const pages: BuiltPage[] = files.map((file) => {
-    const document = new JSDOM(readFileSync(resolve(distRoot, file), 'utf8')).window.document
-    const ids = new Set<string>()
-    for (const element of document.querySelectorAll<HTMLElement>('[id]')) ids.add(element.id)
-    for (const element of document.querySelectorAll<HTMLAnchorElement>('a[name]')) {
-      const name = element.getAttribute('name')
-      if (name !== null) ids.add(name)
+    const window = new JSDOM(readFileSync(resolve(distRoot, file), 'utf8')).window
+    try {
+      const ids = new Set<string>()
+      for (const element of window.document.querySelectorAll<HTMLElement>('[id]')) ids.add(element.id)
+      for (const element of window.document.querySelectorAll<HTMLAnchorElement>('a[name]')) {
+        const name = element.getAttribute('name')
+        if (name !== null) ids.add(name)
+      }
+      const links: string[] = []
+      for (const anchor of window.document.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+        const href = anchor.getAttribute('href')
+        if (href !== null && href.includes('#')) links.push(href)
+      }
+      return { file, route: routeFor(file), ids, links }
+    } finally {
+      // Cross-page checks need only strings; do not retain every page's DOM until the site finishes.
+      window.close()
     }
-    return { file, route: routeFor(file), ids, document }
   })
 
   const byRoute = new Map<string, BuiltPage>()
@@ -110,9 +120,7 @@ export function inspectSiteFragments(distRoot: string): SiteFragmentReport {
   const broken: BrokenSiteFragment[] = []
   let checked = 0
   for (const page of pages) {
-    for (const anchor of page.document.querySelectorAll<HTMLAnchorElement>('a[href]')) {
-      const href = anchor.getAttribute('href')
-      if (href === null || !href.includes('#')) continue
+    for (const href of page.links) {
       let targetUrl: URL
       try {
         targetUrl = new URL(href, `${origin}${page.route}`)

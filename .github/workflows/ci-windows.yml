@@ -47,6 +47,13 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - name: Prepare pinned Windows process toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup target add --toolchain 1.100.1 x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install (immutable)
         shell: pwsh
         # See 2026-08-30-windows-refs-store-block-clone-install for the
@@ -158,6 +165,13 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - name: Prepare pinned Windows process toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup target add --toolchain 1.100.1 x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install (immutable)
         shell: pwsh
         # See 2026-08-30-windows-refs-store-block-clone-install for the
@@ -214,6 +228,13 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - name: Prepare pinned Windows process toolchain
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup target add --toolchain 1.100.1 x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install (immutable)
         shell: pwsh
         # See 2026-08-30-windows-refs-store-block-clone-install for the
@@ -227,6 +248,9 @@ jobs:
           } else {
             pnpm install --frozen-lockfile
           }
+      - name: Build Windows process addon
+        shell: pwsh
+        run: pnpm run build:native-windows
       - name: Run Windows-specific native tests
         shell: pwsh
         run: >-
@@ -237,6 +261,8 @@ jobs:
           packages/workflow/workflow-ptc/tests/workflow-ptc.spec.ts
           packages/experimental/tool-ralph/tests/integration.spec.ts
           packages/subprocess/subprocess-local/tests/process-exit.spec.ts
+          packages/subprocess/subprocess-local/tests/native-windows.spec.ts
+          packages/subprocess/subprocess-local/tests/control.spec.ts
 
   # Stable required check for the Windows lanes, with the same semantics as
   # ci.yml's "all checks passed": every blocking job in THIS workflow is

@@ -1,0 +1,23 @@
+[package]
+name = "dsh_windows_job"
+version = "0.2.3-alpha.3"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Node-API owner of ordinary Windows child processes and kill-on-close Jobs"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "3", default-features = false, features = ["napi8", "dyn-symbols"] }
+napi-derive = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+
+[workspace]

@@ -110,6 +110,10 @@ SELECT seq, data ->> 'model' FROM session_events WHERE session_id = ? AND type =
 
 并发写者的编码批次一起进入队列时共用一个事务。每个批次有独立的保存点：批次自身的失败只拒绝该批次，其余批次照常提交；结束整个事务的错误则拒绝整组。路由发布在提交后进行，各批次独立完成或拒绝。提交或回滚结果未知时，提供者在重启前不可用。
 
+存储工作线程只在原有存储操作完成或失败后确认 append 与 flush。提供者卸载时停止等待中的旧历史导入，排空已接收操作，关闭存储，并等待工作线程退出。工作线程意外丢失时报告 `SESSION_STORAGE_UNKNOWN`：待确认写入可能已经提交，因此必须重启 Host 并重新打开 Session 后再重试。提供者不会自动启动替代工作线程。
+
+每个提供者的实时接收最多保留 4,096 个事件及 64 MiB 序列化事件 JSON，包含正在传输的批次。每个句柄最多有一个 256 事件批次通过工作线程端口传输。超过预算后，已接收事件仍会排空，但后续接收、flush、关闭和卸载均报告 `SESSION_STORAGE_FAILED`；溢出不会让不完整的历史获得成功的持久化检查点。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -118,19 +122,23 @@ SELECT seq, data ->> 'model' FROM session_events WHERE session_id = ? AND type =
 <details>
 <summary>实现内部细节——点击展开</summary>
 
-插件提供原有持久化服务，并在隔离的服务上下文中使用 JSONL 提供者读取旧历史。导入取得 Session 的文件租约，在数据库事务中提交元数据和事件，然后记录 SQLite 路由。write open 在交接过程中保持租约。
+Host 通过按需启动的 Node 工作线程提供原有持久化服务。工作线程持有 SQLite 连接、Session 句柄、原生租约、内置派生表、路由发布及用于读取旧历史的隔离 JSONL 读取器。实时 Session 事件和持久化检查点通过同一个经过校验的内部协议传递；返回的事件为独立副本。共享标志和取消消息把取消请求送达原有存储检查点；已经接收的同步事务始终先完成或失败，再向调用方返回结果。导入取得 Session 的文件租约，在数据库事务中提交元数据和事件，然后记录 SQLite 路由。write open 在交接过程中保持租约。
 
-SQLite 保存 Session 元数据、前驱关联的 Segment 元数据和事件。`sessions` 以 JSON 保存每个 header，其字段作为生成列；header 损坏时这些列为 NULL。`segments` 记录每个 Segment 的父 Segment 和 `base_seq`，即其第一个事件的 Session 序号，也就是它在父 Segment 中的切点。`segment_paths` 为每个 Segment 列出它自身和每个祖先，以及一个不含端点的序号上界，该成员中序号小于它的事件属于此 Segment 的历史；插入 Segment 时由触发器填充，因此读取和视图都不需要递归。`events` 每个事件一行，以 `(segment_id, seq)` 为键，其中 `seq` 是 Session 序号。Segment 的事件数等于其最后一行的序号加一。读取按该键选出每个 Segment 的范围，在 JavaScript 线程上解码各行，每处理一组事件让出一次；缺失的行、未知的 codec、无法解码的字节或无效的事件都会以存储损坏拒绝读取。触发器拒绝删除事件和改动 Segment 的祖先关系，仅允许在内联存储和冷存储之间移动事件内容。视图 `segment_extents`、`session_heads` 和 `session_segments` 属于提供者内部：前两个供它的语句读取每个 Segment 的事件数，以及每个 Session 的 `head_segment_id` 所指的 Segment；每个 `session_*` 视图出于同样的原因连接 `session_segments`。
+SQLite 保存 Session 元数据、前驱关联的 Segment 元数据和事件。`sessions` 以 JSON 保存每个 header，其字段作为生成列；header 损坏时这些列为 NULL。`segments` 记录每个 Segment 的父 Segment 和 `base_seq`，即其第一个事件的 Session 序号，也就是它在父 Segment 中的切点。`segment_paths` 为每个 Segment 列出它自身和每个祖先，以及一个不含端点的序号上界，该成员中序号小于它的事件属于此 Segment 的历史；插入 Segment 时由触发器填充，因此读取和视图都不需要递归。`events` 每个事件一行，以 `(segment_id, seq)` 为键，其中 `seq` 是 Session 序号。Segment 的事件数等于其最后一行的序号加一。读取按该键选出每个 Segment 的范围，在存储工作线程中解码各行，每处理一组事件让出一次；缺失的行、未知的 codec、无法解码的字节或无效的事件都会以存储损坏拒绝读取。触发器拒绝删除事件和改动 Segment 的祖先关系，仅允许在内联存储和冷存储之间移动事件内容。视图 `segment_extents`、`session_heads` 和 `session_segments` 属于提供者内部：前两个供它的语句读取每个 Segment 的事件数，以及每个 Session 的 `head_segment_id` 所指的 Segment；每个 `session_*` 视图出于同样的原因连接 `session_segments`。
 
 派生表由事件填充，提供者自身从不读取。每个 `Derivation` 声明一张以 `(segment_id, seq)` 为键的表、它读取的事件类型，以及一个把事件映射为一行的纯函数；存储会添加 `session_<name>` 视图。`derivations` 记录每张表的版本，以及表落后时已处理到的 `event_no`。表缺失、表的已存版本与其 derivation 不同，或表被加入已有事件的存储（例如升级后的存储）时，会在打开后以有界事务删除并从事件重新填充。已存的表若在当前构建中没有对应的 derivation，会被保留并标记为从该处起落后，待其 derivation 恢复后补齐。derivation 抛出异常，或其表拒绝某一行时，会跳过该行，绝不会导致追加失败；每张表首次出现这类失败时记录一条指明该事件的警告。导致事务终止的失败则会使该次追加连同其事件一起失败。
 
-打开数据库时会依次执行 [migrations/](src/migrations/index.ts) 中的升级步骤：每一步在打开数据库的事务内把已存 schema 升级一个版本，因此某一步失败时文件保持不变。从版本 1 出发的一步把早先的帧布局改写为事件行，并保留 Segment 标识、祖先关系和继承计数；它按信封复制每个事件，因此当前构建不认识的事件类型也会被升级，待其 Session 被读取时再作判断。含有无法读取事件的帧会被记入日志并原样复制到 `frames_set_aside`；每个这样的事件由一行任何读取方都不解码的记录代替，帧的字节无法拆成事件时则由一行代替整帧，所以升级后读取失败的位置与升级前完全相同，其余 Session 照常升级。每一步改写数据库期间进程被阻塞，所以提供者会在该步开始前记录日志。某一步失败时，打开操作以 `SESSION_STORAGE_UPGRADE` 被拒绝，提供者在重启前不再重试。外来的数据库、比当前构建更新的版本，或缺少当前表的数据库会以 `SESSION_STORAGE_FORMAT` 被拒绝。
+打开数据库时会依次执行 [migrations/](src/migrations/index.ts) 中的升级步骤：每一步在打开数据库的事务内把已存 schema 升级一个版本，因此某一步失败时文件保持不变。从版本 1 出发的一步把早先的帧布局改写为事件行，并保留 Segment 标识、祖先关系和继承计数；它按信封复制每个事件，因此当前构建不认识的事件类型也会被升级，待其 Session 被读取时再作判断。含有无法读取事件的帧会被记入日志并原样复制到 `frames_set_aside`；每个这样的事件由一行任何读取方都不解码的记录代替，帧的字节无法拆成事件时则由一行代替整帧，所以升级后读取失败的位置与升级前完全相同，其余 Session 照常升级。每一步改写数据库期间存储工作线程被占用，所以提供者会在该步开始前记录日志。某一步失败时，打开操作以 `SESSION_STORAGE_UPGRADE` 被拒绝，提供者在重启前不再重试。外来的数据库、比当前构建更新的版本，或缺少当前表的数据库会以 `SESSION_STORAGE_FORMAT` 被拒绝。
 
 发布 schema 前先启用 WAL，防止并发读者阻碍首次模式切换。日志模式的锁竞争会在五秒 busy 等待预算内重试，此时尚未写入 schema 或 Session；持续的锁竞争及其他失败仍会报告。后端负责写入队列、实时事件缓冲、事务完成和句柄清理；调用方不直接访问 Segment。
 
 | 源码 | 职责 |
 |---|---|
-| [persistence.ts](src/persistence.ts) | 服务路由和 JSONL 的持久接管。 |
+| [worker-persistence.ts](src/worker-persistence.ts) | Host 服务、句柄引用和实时 Session 事件路由。 |
+| [worker-client.ts](src/worker-client.ts)、[worker-protocol.ts](src/worker-protocol.ts)、[worker-errors.ts](src/worker-errors.ts) | 请求校验、取消、错误传递和关闭确认。 |
+| [worker-runtime.ts](src/worker-runtime.ts) | 工作线程持有的句柄、操作和存储生命周期。 |
+| [worker-entry.ts](src/worker-entry.ts)、[worker.ts](src/worker.ts) | 源码与构建产物共用的入口选择，以及存储和压缩工作线程的启动。 |
+| [persistence.ts](src/persistence.ts) | 工作线程内的服务路由和 JSONL 持久接管。 |
 | [migration.ts](src/migration.ts) | 导入排序、所有权交接和取消。 |
 | [sqlite.ts](src/sqlite.ts) | 数据库、Segment 访问、句柄和持久化。 |
 | [schema.ts](src/schema.ts) | 当前的 schema 版本、应用 id，以及每个当前数据库都有的表。 |
@@ -139,7 +147,7 @@ SQLite 保存 Session 元数据、前驱关联的 Segment 元数据和事件。`
 | [migrations/](src/migrations/index.ts) | 打开数据库：创建、依次执行的升级步骤和拒绝；每种已停用的布局一个模块，它只读取自己的 `upgrade/` 文件和它所写版本的 schema 文件。 |
 | [row.ts](src/row.ts) | 事件行编码：信封列，以及以 JSON 文本或单个 Zstandard 帧存储的 `data`。 |
 | [cold.ts](src/cold.ts) | 整段 Session 的 Zstandard 12 级 JSONL 归档写入与校验读取。 |
-| [vacuum.ts](src/vacuum.ts)、[worker.ts](src/worker.ts) | 在独立线程连接上执行显式 `VACUUM` 与 WAL 截断。 |
+| [vacuum.ts](src/vacuum.ts) | 在独立线程连接上执行显式 `VACUUM` 与 WAL 截断。 |
 | [derive.ts](src/derive.ts) | 派生表：`Derivation` 接口、随事件写入，以及从事件重建。 |
 | [derivations.ts](src/derivations.ts) | 内置的 derivation 及其读取的事件成员。 |
 
@@ -153,6 +161,7 @@ SQLite 保存 Session 元数据、前驱关联的 Segment 元数据和事件。`
 - [Session 持久化](../session-persistence/README.zh.md) — 公共服务和句柄语义。
 - [JSONL 持久化](../session-persistence-jsonl/README.zh.md) — 物理代次和版本迁移。
 - [持久化子系统](../../../docs/subsystems/persistence.zh.md) — 恢复及面向调用方的 API。
+- [SQLite 工作线程隔离](../../../.agents/notes/implemented/architecture/2026-12-05-sqlite-worker-isolation.zh.md) — 执行所有权、失败处理和成本。
 
 -----
 
@@ -186,7 +195,9 @@ SQLite 保存 Session 元数据、前驱关联的 Segment 元数据和事件。`
 - 其他 SQL 客户端没有 Zstandard 函数时无法读取以 `codec` 1 存储的 `data`；其余各列、派生表和小事件仍可读取。
 - 派生表即内置的四张：没有设置可以关闭它们，也没有服务可供其他插件注册 `Derivation`。
 - 不同构建的进程不得同时写入同一个数据库。较新的构建升级 schema 之后，较早的构建会失败。持有某个 derivation 的构建打开数据库时会补齐对应的派生表；如果此时缺少该 derivation 的构建仍有进程在运行并在此后继续追加，这些事件的派生行会一直缺失，直到该表的版本变化。
-- 打开时如果遇到其他进程持有的写锁（例如正在进行的升级），所在进程会被阻塞五秒的 busy 超时，随后在所有平台上都以 `SESSION_STORAGE_LOCKED` 失败。SQLite 在进程退出时释放锁，所以超出超时的锁属于仍在运行的写者；替换它的文件会让该写者继续写入没有任何 Session 读取的字节。请关闭另一个进程后重新打开。
+- 打开时如果遇到其他进程持有的写锁（例如正在进行的升级），其存储工作线程会被占用，直到五秒的 busy 超时，随后在所有平台上都以 `SESSION_STORAGE_LOCKED` 失败。SQLite 在进程退出时释放锁，所以超出超时的锁属于仍在运行的写者；替换它的文件会让该写者继续写入没有任何 Session 读取的字节。请关闭另一个进程后重新打开。等待期间 Host 事件循环仍可处理其他工作。
+- 取消不能打断同步原生调用中的 SQLite。排队操作在原有检查点观察取消；已接收的写入先完成或失败，再返回确认。
+- 每个实际使用的提供者会增加一个工作线程 isolate，并带来启动时间和结构化克隆成本。工作线程在首次存储操作时启动，在提供者卸载时退出；仅挂载未使用的提供者不会启动工作线程。
 - 恢复是把损坏的数据库移到一旁而不是删除，所以每次恢复都会在存储根留下一份完整副本。不再需要其 Session 后，请删除 `*.unreadable-*` 文件。
 - Session 无法删除，因此 fork 之间共享的存储永远不会回收。
 - 恢复归档 Session 会在一个事务中提交全部内容，不会出现部分恢复。

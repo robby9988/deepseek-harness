@@ -206,7 +206,7 @@ it.each([
   } finally { execSpy.mockRestore(); prepareSpy.mockRestore() }
 })
 it('moves the routing records with a damaged database, so listing Sessions works after recovery', async () => {
-  const { root, mount } = await persistenceFixture()
+  const { root, mount } = await persistenceFixture('inline')
   const first = await mount('sqlite')
   // `create` on the provider commits the Session and publishes its routing record under `.segments`.
   const writer = await first.persistence.create({ version: SESSION_FORMAT_VERSION, id: SessionId('routed'), createdAt: 0, isSeeded: false })

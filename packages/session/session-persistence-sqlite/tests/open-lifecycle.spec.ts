@@ -7,7 +7,7 @@ import { persistenceFixture } from './fixtures/persistence.ts'
 import { meta, oneTurnLog } from '../../session-persistence/tests/contract.ts'
 
 it('releases both write leases when cancellation arrives after acquisition', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const { persistence } = await fixture.mount('sqlite')
   const header = meta('cancel-write-open')
   const writer = await persistence.create(header)
@@ -29,7 +29,7 @@ it('releases both write leases when cancellation arrives after acquisition', asy
 })
 
 it('returns no history when cancellation arrives during the write-open restore read', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const { persistence } = await fixture.mount('sqlite')
   const header = meta('cancel-restore-read')
   const writer = await persistence.create(header)
@@ -51,7 +51,7 @@ it('returns no history when cancellation arrives during the write-open restore r
 })
 
 it('releases acquired leases when the provider closes before admitting the write handle', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const { persistence, context } = await fixture.mount('sqlite')
   const header = meta('dispose-write-open')
   const writer = await persistence.create(header)

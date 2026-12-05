@@ -15,7 +15,7 @@ import {
   throwLastError,
   throwWin32,
 } from './ffi.ts'
-import type { CurrentTokenProcessBindings, NativePtr, Win32ProcessBindings } from './ffi.ts'
+import type { NativePtr, Win32ProcessBindings } from './ffi.ts'
 import { requireKoffi } from './koffi.ts'
 
 /**
@@ -52,21 +52,6 @@ export function quoteArg(argument: string): string {
  */
 export function buildCommandLine(program: string, args: readonly string[]): string {
   return [program, ...args].map(quoteArg).join(' ')
-}
-
-function compareWindowsEnvironmentKeys(
-  [left]: readonly [string, string],
-  [right]: readonly [string, string],
-): number {
-  const foldedLeft = left.toUpperCase()
-  const foldedRight = right.toUpperCase()
-  return foldedLeft < foldedRight ? -1 : foldedLeft > foldedRight ? 1 : 0
-}
-
-function encodeWindowsEnvironment(env: Readonly<Record<string, string>>): Buffer {
-  const entries = Object.entries(env).sort(compareWindowsEnvironmentKeys)
-  const strings = entries.map(([key, value]) => `${key}=${value}`)
-  return Buffer.from(`${strings.join('\0')}\0\0`, 'utf16le')
 }
 
 interface ProcessSpawnOptions {
@@ -397,26 +382,12 @@ function descriptorHandle(api: Win32ProcessBindings, fileDescriptor: number, lab
   return handle
 }
 
-function targetCarrierHandles(
-  api: CurrentTokenProcessBindings,
-  descriptors: CurrentTokenStdioFileDescriptors,
-): ProcessStandardHandles {
-  return {
-    stdin: descriptorHandle(api, descriptors.stdin, 'stdin'),
-    stdout: descriptorHandle(api, descriptors.stdout, 'stdout'),
-    stderr: descriptorHandle(api, descriptors.stderr, 'stderr'),
-    ...descriptors.control === undefined ? {} : {
-      control: { fileDescriptor: descriptors.control, handle: descriptorHandle(api, descriptors.control, 'control') },
-    },
-  }
-}
-
 /** Shared suspended-create, Job-assignment, and resume lifecycle. */
 function spawnJobProcess(
   api: Win32ProcessBindings,
   options: ProcessSpawnOptions,
   resolveStdio: () => ProcessStandardHandles,
-  createName: 'CreateProcessAsUserW' | 'CreateProcessW',
+  createName: 'CreateProcessAsUserW',
   create: (startupInfo: NativePtr, processInfo: NativePtr) => number,
 ): SpawnedJobProcess {
   const job = createKillOnCloseJob(api)
@@ -543,99 +514,4 @@ export function spawnInheritedJobProcess(
       startupInfo,
       processInfo,
     ))
-}
-
-/**
- * Spawn an ordinary process suspended with hidden initial windows, assign its Job, then resume it.
- * @param api - active binding table.
- * @param options - command, cwd, argv, and target carrier descriptors.
- * @returns caller-owned process and Job handles after successful resume.
- */
-export function spawnCurrentTokenJobProcess(
-  api: CurrentTokenProcessBindings,
-  options: CurrentTokenProcessSpawnOptions,
-): SpawnedJobProcess {
-  const commandLine = buildCommandLine(options.command, options.args)
-  const environment = encodeWindowsEnvironment(options.env)
-  return spawnJobProcess(api, options, () => targetCarrierHandles(api, options.stdio), 'CreateProcessW', (startupInfo, processInfo) =>
-    api.createProcessW(
-      options.applicationName,
-      commandLine,
-      null,
-      null,
-      1,
-      abi.CREATE_SUSPENDED | abi.CREATE_UNICODE_ENVIRONMENT,
-      environment,
-      options.cwd,
-      startupInfo,
-      processInfo,
-    ))
-}
-
-/**
- * Verify that an unnamed kill-on-close Job can be created and released now.
- * @param api - active binding table.
- */
-export function probeCurrentTokenJobSupport(api: CurrentTokenProcessBindings): void {
-  const job = createKillOnCloseJob(api)
-  closeHandleChecked(api, job, 'current-token Job capability probe')
-}
-
-/**
- * Poll one process handle without blocking the runner event loop.
- * @param api - active binding table.
- * @param process - caller-owned process handle.
- * @returns the direct exit code when signalled, or undefined while running.
- */
-export function pollProcessExit(api: Win32ProcessBindings, process: NativePtr): number | undefined {
-  const waitResult = api.waitForSingleObject(process, 0)
-  if (waitResult === abi.WAIT_TIMEOUT) return undefined
-  if (waitResult === 0xFFFFFFFF) throwLastError(api, 'WaitForSingleObject')
-  const exitCodeSlot = allocUint32()
-  try {
-    if (api.getExitCodeProcess(process, exitCodeSlot) === 0) throwLastError(api, 'GetExitCodeProcess')
-    return decodeUint32(exitCodeSlot)
-  } finally {
-    requireKoffi().free(exitCodeSlot)
-  }
-}
-
-/**
- * Return whether a Job has no active processes.
- * @param api - active binding table.
- * @param job - caller-owned Job handle.
- * @returns true once the Job reports zero active processes.
- */
-export function isJobEmpty(api: Win32ProcessBindings, job: NativePtr): boolean {
-  const information = Buffer.alloc(abi.JOBOBJECT_BASIC_ACCOUNTING_SIZE)
-  if (api.queryInformationJobObject(
-    job,
-    abi.JobObjectBasicAccountingInformation,
-    information,
-    information.length,
-    null,
-  ) === 0) {
-    throwLastError(api, 'QueryInformationJobObject', 'active process count')
-  }
-  return information.readUInt32LE(abi.JOBOBJECT_BASIC_ACCOUNTING_ACTIVE_PROCESSES_OFFSET) === 0
-}
-
-/**
- * Terminate every process in a Job.
- * @param api - active binding table.
- * @param job - caller-owned Job handle.
- * @param exitCode - direct Windows exit code assigned to members.
- */
-export function terminateJob(api: Win32ProcessBindings, job: NativePtr, exitCode: number): void {
-  if (api.terminateJobObject(job, exitCode) === 0) throwLastError(api, 'TerminateJobObject')
-}
-
-/**
- * Close a caller-owned handle and report a labelled Win32 failure.
- * @param api - active binding table.
- * @param handle - handle to close.
- * @param detail - lifecycle label for diagnostics.
- */
-export function closeHandleChecked(api: Win32ProcessBindings, handle: NativePtr, detail: string): void {
-  if (api.closeHandle(handle) === 0) throwLastError(api, 'CloseHandle', detail)
 }

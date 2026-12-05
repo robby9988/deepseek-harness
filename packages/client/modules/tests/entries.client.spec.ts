@@ -88,6 +88,60 @@ function visible(id: string, effects: { mounted: number; disposed: number; hits:
 }
 
 describe('client manifest entries', () => {
+  it.each(['queued', 'creating', 'diagnostics'] as const)('stops initial entry work when disposed during %s', async (stage) => {
+    const b = await bench(graph(row('a')), { a: () => ({ apply() {} }) }, false)
+    const observed = { created: vi.fn(), settled: vi.fn(async () => {}) }
+    let disposal: Promise<unknown> | undefined
+    let requested = false
+    const stop = (): void => {
+      requested = true
+      disposal = b.ctx.fiber.dispose()
+    }
+    const unsubscribe = b.modules.entries.state.subscribe(() => {
+      if (requested || stage === 'queued') return
+      const syncing = b.modules.entries.state.getSnapshot().syncing
+      if ((stage === 'creating') === syncing) stop()
+    })
+    try {
+      const starting = b.modules.entries.start(b.ctx.loader, b.modules.manifest, observed)
+      if (stage === 'queued') stop()
+      await starting
+      await disposal
+      expect(observed.settled).not.toHaveBeenCalled()
+      expect(observed.created).toHaveBeenCalledTimes(stage === 'diagnostics' ? 1 : 0)
+      expect(b.fetched).toHaveLength(stage === 'diagnostics' ? 1 : 0)
+    } finally {
+      unsubscribe()
+      await disposal
+    }
+  })
+
+  it('contains a startup observer failure and completes the owned activation audit', async () => {
+    const b = await bench(graph(row('a')), { a: () => ({ apply() {} }) }, false)
+    const failure = new Error('observer failed')
+    const error = vi.spyOn(b.ctx.logger, 'error').mockImplementation(() => {})
+    const audit = vi.fn(async () => {
+      expect(b.modules.entries.state.getSnapshot()).toEqual({ syncing: false, failures: [] })
+    })
+    await b.modules.entries.start(b.ctx.loader, b.modules.manifest, {
+      created: () => { throw failure }, settled: audit,
+    })
+    expect(error).toHaveBeenCalledWith(failure)
+    expect(audit).toHaveBeenCalledOnce()
+  })
+
+  it('keeps startup and later reloads within the calling child Context lifetime', async () => {
+    const b = await bench(graph(row('a')), { a: () => ({ apply() {} }) }, false)
+    const owner = b.ctx.plugin({ inject: ['loader'], apply: async (ctx: Context) => {
+      await b.modules.entries.start(ctx.loader, b.modules.manifest)
+    } })
+    await owner
+    expect(b.fetched).toEqual(['/batch'])
+    await owner.dispose()
+    await b.modules.entries.reload('a', 'r1')
+    expect(b.fetched).toEqual(['/batch'])
+  })
+
   it('hands each activation its own synced Config object and updates changed fields without remounting', async () => {
     interface Synced { size: SyncedConfigRef<number>; office: SyncedConfigRef<{ maxBytes: number }> }
     const received: Synced[] = []

@@ -1,12 +1,12 @@
 /** Build and verify native addons that runtime packages compile from shipped sources under `package.json` `dsh.native`, with the target build environment and object-file architecture checks. */
 /** One package's validated `dsh.native` declaration. */
-export interface NativePackageBuild { name: string; root: string; build: string; addons: string[] }
+export interface NativePackageBuild { name: string; root: string; build: string; addons: string[]; targets?: string[] }
 /** Check the object header against the requested platform and CPU. */
 export function matchingArchitecture(bytes: Buffer, target: { platform: string; arch: string }): boolean
 /** The validated `dsh.native` declaration of one package directory, or undefined when it declares none or is not a DeepSeek Harness package. */
 export function nativePackageBuildAt(root: string): NativePackageBuild | undefined
-/** Every installed package under a runtime root that declares `dsh.native`, including nested `node_modules`. */
-export function nativePackageBuilds(runtimeRoot: string): NativePackageBuild[]
+/** Every installed package under a runtime root that declares `dsh.native`, including nested `node_modules`; a target filters explicit target declarations. */
+export function nativePackageBuilds(runtimeRoot: string, target?: { platform: string; arch: string }): NativePackageBuild[]
 /** The `vcvarsall.bat` argument that targets `arch` from a `host` build machine. */
 export function vcvarsallTarget(host: string, arch: string): string
 /** Read the environment `set` printed after the build environment marker; throws when the marker is missing. */

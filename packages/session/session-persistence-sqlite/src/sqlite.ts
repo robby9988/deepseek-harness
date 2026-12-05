@@ -158,7 +158,7 @@ export interface SqliteStoreOptions {
   readonly report: (id: SessionId, error: unknown) => void
   /** Report a derived-table failure, the first of each kind and table; events are unaffected. */
   readonly reportDerivation: (failure: DerivationFailure) => void
-  /** Report a schema upgrade about to rewrite the database from one version to the next; the process blocks until it finishes. */
+  /** Report a schema upgrade about to rewrite the database; the calling thread blocks until it finishes. */
   readonly reportUpgrade: (from: number, to: number) => void
   /** Report stored data a schema upgrade could not carry over and set aside; the Session it belongs to reads as damaged. */
   readonly reportSetAside: (detail: string, error: unknown) => void
@@ -1549,12 +1549,22 @@ export class SqliteSessionHandle implements SessionHandle {
    * @returns admission completion; durability requires flush. Rejects once the close drain has finished.
    */
   receive(event: SessionEvent): Promise<void> {
+    return this.receiveBatch([event])
+  }
+
+  /**
+   * Admit a worker transport batch atomically before its existing live durability scheduling.
+   * @param events - ordered events copied before the existing durability buffer accepts them.
+   * @returns admission completion; the existing flush/close checkpoints own durability.
+   * @internal
+   */
+  receiveBatch(events: readonly SessionEvent[]): Promise<void> {
     // Provider failures retain their identity across Session event admission.
     try { this.checkStorage() } catch (error: unknown) { return Promise.reject(asError(error)) }
     try {
       if (this.closed) throw new SessionHandleClosedError(this.id, 'receive')
       this.primed = undefined
-      const batch = materializeAppendBatch([event])
+      const batch = materializeAppendBatch(events)
       this.buffer.append(batch, (error) => { this.store.reportFailure(this.id, error) })
       return Promise.resolve()
     } catch (error: unknown) {
