@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-upstream-skills'
 import { perform } from './account.ts'
 import { PROGRAM, resolveCliExecutable } from './directory.ts'
 import { dictionaries, type WecomTextKey } from './locales.ts'
-import { copy, operations, presentAccount, WECOM_PACKAGE } from './presentation.ts'
+import { operations, presentAccount, WECOM_PACKAGE } from './presentation.ts'
 import { ENTRY, WECOM_SKILLS } from './skills.ts'
 import type { WecomAccountState, WecomCommand, WecomOperationKind, WecomPhase } from './types.ts'
 
@@ -64,7 +64,6 @@ export function apply(ctx: Context, config: Config): void {
     perform,
     dictionaries,
     operations,
-    copy,
     present: presentAccount,
   })
 }

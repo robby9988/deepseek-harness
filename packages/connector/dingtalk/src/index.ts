@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-cli-account'
 import type {} from '@deepseek-ai/dsh-skill'
 import { createPerform } from './account.ts'
 import { dictionaries, type DingtalkTextKey } from './locales.ts'
-import { copy, DINGTALK_PACKAGE, operations, presentAccount } from './presentation.ts'
+import { DINGTALK_PACKAGE, operations, presentAccount } from './presentation.ts'
 import { DwsRelease, executableFileName, PROGRAM } from './release.ts'
 import type { DingtalkAccountState, DingtalkCommand, DingtalkOperationKind, DingtalkPhase } from './types.ts'
 /* jscpd:ignore-end */
@@ -89,7 +89,6 @@ export function apply(ctx: Context, config: Config): void {
     perform: createPerform(),
     dictionaries,
     operations,
-    copy,
     present: presentAccount,
   })
   // Watched: the first download publishes the root after the catalog may have been listed.

@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-upstream-skills'
 import { perform } from './account.ts'
 import { PROGRAM, resolveCliExecutable } from './directory.ts'
 import { dictionaries, type TencentMeetingTextKey } from './locales.ts'
-import { copy, operations, presentAccount, TENCENT_MEETING_PACKAGE } from './presentation.ts'
+import { operations, presentAccount, TENCENT_MEETING_PACKAGE } from './presentation.ts'
 import { ENTRY, TMEET_SKILLS } from './skills.ts'
 import type { TencentMeetingAccountState, TencentMeetingCommand, TencentMeetingOperationKind, TencentMeetingPhase } from './types.ts'
 
@@ -66,7 +66,6 @@ export function apply(ctx: Context, config: Config): void {
     perform,
     dictionaries,
     operations,
-    copy,
     present: presentAccount,
   })
 }

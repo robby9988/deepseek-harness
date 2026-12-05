@@ -5,7 +5,8 @@
  */
 
 import type {
-  ConnectorAccountCopy, ConnectorAccountDisplay, ConnectorAccountOperation, ConnectorAccountView,
+  ConnectorAccountButton, ConnectorAccountCommand, ConnectorAccountCopy, ConnectorAccountDisplay,
+  ConnectorAccountFailure, ConnectorAccountNote, ConnectorAccountOperation, ConnectorAccountView,
 } from '@deepseek-ai/dsh-client-ui-connector-account/types'
 import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
 import type { CliPathContext } from './context.ts'
@@ -43,6 +44,73 @@ export type CliAccountDictionaries<Key extends string> =
  * @returns the text in every language.
  */
 export type CliAccountText<Key extends string> = (key: Key, params?: Readonly<Record<string, string>>) => LocalizedText
+
+/** A start-operation command typed to the plugin's operation kinds. */
+export interface CliStartCommand<Kind extends string = string> {
+  readonly kind: 'start'
+  readonly operation: Kind
+}
+
+/**
+ * Shared presentation builders passed to `present` so CLI app plugins do not repeat standard Plugins page state
+ * shapes, buttons, and badges.
+ */
+export interface CliAccountPresenter<Kind extends string, Key extends string> {
+  /** Build a `start` command for one of the plugin's operation kinds. */
+  start(operation: Kind): CliStartCommand<Kind>
+  /** Build the ghost Cancel button using the standard `action.cancel` key. */
+  cancelButton(): ConnectorAccountButton
+  /** Build a button with a confirmation dialog whose confirm button reuses `label`. */
+  confirmButton(options: {
+    readonly label: Key
+    readonly command: ConnectorAccountCommand
+    readonly title: Key
+    readonly body: Key
+    readonly variant?: ConnectorAccountButton['variant'] | undefined
+  }): ConnectorAccountButton
+  /** Build a `checking` display for an idle `unchecked` state or a running `check` operation. */
+  checking(operation?: { readonly phase: string; readonly cancellable: boolean }): ConnectorAccountDisplay
+  /** Build a `connecting` display with optional primary open-link and ghost cancel buttons. */
+  connecting(options: {
+    readonly status: LocalizedText
+    readonly cancellable: boolean
+    readonly openLink?: boolean | undefined
+    readonly detail?: LocalizedText | undefined
+  }): ConnectorAccountDisplay
+  /** Build the display for a running check, sign-in, or sign-out operation using standard `step.*` keys. */
+  authOperation(operation: {
+    readonly kind: Kind
+    readonly phase: string
+    readonly cancellable: boolean
+    readonly authorizationUrl?: string | undefined
+  }): ConnectorAccountDisplay
+  /** Map an idle `unchecked`, `not-installed`, or `unverified` state to `checking` or `unavailable`. */
+  pendingOrUnavailable(
+    state: 'unchecked' | 'not-installed' | 'unverified',
+    options?: { readonly notes?: readonly ConnectorAccountNote[] | undefined; readonly failure?: ConnectorAccountFailure | undefined },
+  ): ConnectorAccountDisplay
+  /** Build an `unavailable` display with a Retry button targeting the registered `check` operation. */
+  unavailable(options: {
+    readonly missing: boolean
+    readonly notes?: readonly ConnectorAccountNote[] | undefined
+    readonly failure?: ConnectorAccountFailure | undefined
+  }): ConnectorAccountDisplay
+  /** Build a `disconnected` display with a primary connect action and matching activation command. */
+  disconnected(options: {
+    readonly action: Key
+    readonly command: CliStartCommand<Kind>
+    readonly detail: LocalizedText
+    readonly notes?: readonly ConnectorAccountNote[] | undefined
+    readonly failure?: ConnectorAccountFailure | undefined
+  }): ConnectorAccountDisplay
+  /** Build a `connected` display with the plugin's detail line and action buttons. */
+  connected(options: {
+    readonly detail: LocalizedText
+    readonly buttons: readonly ConnectorAccountButton[]
+    readonly notes?: readonly ConnectorAccountNote[] | undefined
+    readonly failure?: ConnectorAccountFailure | undefined
+  }): ConnectorAccountDisplay
+}
 
 /** What a plugin's operation may do while it runs. */
 export interface CliOperationControl<Account, Phase extends string, Command extends string> {
@@ -156,19 +224,25 @@ export interface CliAccountRegistration<
    */
   operations(text: CliAccountText<Key>): readonly ConnectorAccountOperation<Kind>[]
   /**
-   * Write the fixed text of the plugin's account section. Called once, during registration.
+   * Write the fixed text of the plugin's account section. Called once, during registration; when omitted, the Service
+   * reads `section.title`, `hint`, `activation.title`, `activation.body`, and `action.connect` from `dictionaries`.
    * @param text - writes a dictionary key in every language.
    * @returns the section's title, hint, and activation prompt.
    */
-  copy(text: CliAccountText<Key>): ConnectorAccountCopy
+  copy?(text: CliAccountText<Key>): ConnectorAccountCopy
   /**
    * Map the current view to what the account section shows; called on each change for each subscriber.
    * @param view - the account, the active operation, and the last result.
    * @param text - writes a dictionary key in every language.
+   * @param ui - shared display builders for standard account states and buttons.
    * @returns the display. For a failed operation that ran a command, write only the failure's `text`; the Service sets
    *   its `details` to that command and exit code.
    */
-  present(view: CliAccountView<Account, Kind, Phase, Command>, text: CliAccountText<Key>): ConnectorAccountDisplay
+  present(
+    view: CliAccountView<Account, Kind, Phase, Command>,
+    text: CliAccountText<Key>,
+    ui: CliAccountPresenter<Kind, Key>,
+  ): ConnectorAccountDisplay
 }
 
 /** A registered account, for the plugin's own reads and updates outside an operation. */
