@@ -58,20 +58,18 @@ function resolveAdditionalWritableRoots(roots: readonly string[] | undefined): r
   return Object.freeze([...new Set(roots)])
 }
 
-/** Render the policy without claiming which capabilities are mounted. */
+/** Render the policy as bare factual state without redundant rule prose. */
 function renderPolicyContext(policy: SandboxExecutionPolicy): string {
   switch (policy.mode) {
     case 'read-only':
-      return 'Current DSH file policy: read-only. Any available operation enforced by the DSH file sandbox cannot modify files in the standing mode. Do not refuse a required modification from this policy alone: try an available tool normally and follow any denial and escalation guidance it returns.'
+      return 'Current DSH file policy: read-only.'
     case 'workspace-write': {
       const additional = policy.additionalWritableRoots
-      const extra = additional === undefined
-        ? ''
-        : ` Additional writable directories: ${JSON.stringify(additional)}. On Windows, these additional grants apply to file tools only, not sandboxed processes.`
-      return `Current DSH file policy: workspace-write. Any available operation enforced by the DSH file sandbox may modify files under the session workspace: ${JSON.stringify(policy.workspaceRoot)}.${extra} Some platform temporary areas may also be writable.`
+      const extra = additional === undefined ? '' : `; extra writable: ${JSON.stringify(additional)}`
+      return `Current DSH file policy: workspace-write (${JSON.stringify(policy.workspaceRoot)}${extra}).`
     }
     case 'danger-full-access':
-      return 'Current DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.'
+      return 'Current DSH file policy: danger-full-access.'
     /* v8 ignore next 4 -- SandboxMode is a typed same-process closed union; this branch is only the static exhaustiveness guard. */
     default: {
       const mode: never = policy.mode

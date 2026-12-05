@@ -12,8 +12,8 @@ import type { FileReferenceCandidate } from './types.ts'
 export { activeAtToken, formatFileMention } from './grammar.ts'
 export type { ActiveAtToken, FileReferenceCandidate } from './types.ts'
 
-/** Model guidance for path-only references selected by a user interface. */
-export const FILE_REFERENCE_PROMPT = 'Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.'
+/** Minimal factual syntax note for path-only references selected by a user interface. */
+export const FILE_REFERENCE_PROMPT = '@path is a user-referenced workspace/host path (trailing / = dir; @"..." for spaces).'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

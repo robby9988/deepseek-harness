@@ -80,7 +80,26 @@ export class RuntimeContextProjection {
     const intro = this.retained === undefined
       ? 'The following information describes your current session:'
       : 'The following information describes your current session. It replaces earlier versions of this context, including any retained in conversation summaries.'
-    const body = sections.map(section => section.text).join('\n\n')
+    // When a prior snapshot is still visible on the surface, emit only changed/removed
+    // sections instead of repeating unchanged runtime context across turns.
+    let renderedParts: string[]
+    if (previous !== undefined && sections.length > 0) {
+      const prevByName = new Map(previous.map(section => [section.name, section.text]))
+      const nextNames = new Set(sections.map(section => section.name))
+      renderedParts = sections
+        .filter(section => prevByName.get(section.name) !== section.text)
+        .map(section => section.text)
+      for (const prev of previous) {
+        if (!nextNames.has(prev.name)) {
+          renderedParts.push(`Removed runtime context: ${prev.name}.`)
+        }
+      }
+      // Fallback for reorder-only changes where all names and texts are unchanged.
+      if (renderedParts.length === 0) renderedParts = sections.map(section => section.text)
+    } else {
+      renderedParts = sections.map(section => section.text)
+    }
+    const body = renderedParts.join('\n\n')
       .replace(/<\/system-reminder\s*>/gi, tag => `<\\${tag.slice(1)}`)
     const snapshot = sections.length === 0
       ? CLEARED
