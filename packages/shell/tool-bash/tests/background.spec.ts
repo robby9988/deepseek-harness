@@ -197,7 +197,7 @@ describe('ringDelta', () => {
     expect(ringDelta([])).toBe('')
     expect(ringDelta([
       { at: 0, text: 'a\n', channel: 'stdout' },
-      { at: 2, text: 'warn\n', channel: 'stderr' },
+      { at: 2, text: 'warn\n', channel: 'stderr', gapBefore: true },
       { at: 7, text: 'b', channel: 'stdout' },
     ])).toBe('a\nb\n[stderr]\nwarn\n')
     expect(ringDelta([{ at: 0, text: 'only\n', channel: 'stderr' }])).toBe('[stderr]\nonly\n')

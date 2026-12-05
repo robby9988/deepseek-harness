@@ -13,8 +13,12 @@ import type { ShellProcess, ShellSandboxInfo } from './types.ts'
 
 /** Structural slice of a job registry output chunk. */
 export interface ShellJobChunk {
+  /** Absolute byte offset assigned by the job registry. */
+  readonly at: number
   readonly channel?: string | undefined
   readonly text: string
+  /** Bytes immediately before this chunk were lost. */
+  readonly gapBefore?: true
 }
 
 /** Structural slice of a job registry terminal outcome. */
