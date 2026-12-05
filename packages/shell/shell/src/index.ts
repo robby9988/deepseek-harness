@@ -24,8 +24,16 @@ export type {
   DshEnvironment,
   DshEnvironmentKey,
 } from './types.ts'
-export { parseExitStatus } from './render.ts'
-export type { ParsedExitStatus } from './render.ts'
+export { parseExitStatus, renderJobRead, renderPromoted, renderShellResult } from './render.ts'
+export type { ParsedExitStatus, RenderableShellResult } from './render.ts'
+export { processJob, processOutcome, processSources, ringDelta } from './background.ts'
+export type {
+  ProcessJobHooks,
+  ShellJobChunk,
+  ShellJobHooks,
+  ShellJobOutcome,
+  ShellJobOutputSource,
+} from './background.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
