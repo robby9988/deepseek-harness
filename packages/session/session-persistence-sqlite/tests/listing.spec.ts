@@ -8,7 +8,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import { SessionFormatUnsupportedError, SessionPersistenceCorruptionError } from '@deepseek-ai/dsh-session-persistence'
-import * as persistence from '../src/index.ts'
+import * as persistence from './fixtures/inline-plugin.ts'
 import { SqliteStore } from '../src/sqlite.ts'
 
 it('public list emits an identity once when first materialization completes after pending capture', async () => {

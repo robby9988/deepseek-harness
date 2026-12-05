@@ -1,6 +1,6 @@
 import { defineConfig } from 'tsdown'
 
-/** Build the provider and its path-loaded SQLite compactor separately. */
+/** Build the Host facade and its private SQLite workers separately. */
 export default defineConfig(({ env }) => env?.DSH_BUILD_FACE === 'client' ? [] : [
   {
     entry: ['lib/types/index.js'],
@@ -14,7 +14,8 @@ export default defineConfig(({ env }) => env?.DSH_BUILD_FACE === 'client' ? [] :
   },
   {
     entry: ['lib/types/worker.js'],
-    deps: { alwaysBundle: [/^@deepseek-ai\/(?!node-addon-system)/] },
+    // The CJS worker also owns JSONL's ESM-only queue closure; a bare Node worker has no interop loader.
+    deps: { alwaysBundle: [/^@deepseek-ai\/(?!node-addon-system)/, /^(?:p-limit|yocto-queue)(?:\/|$)/] },
     outDir: 'lib',
     format: ['cjs'],
     platform: 'node',

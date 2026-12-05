@@ -14,7 +14,7 @@ const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: SessionId('
 const event = (turn: number): SessionEvent<'turn/start'> => ({ type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn } })
 
 async function fixture() {
-  const storage = await persistenceFixture()
+  const storage = await persistenceFixture('inline')
   const mount = async () => {
     const backend = await storage.mount('sqlite')
     return backend.context
@@ -84,7 +84,7 @@ it.each([false, true])('refuses a losing create with different cwd=%s', async (d
 })
 
 it.each(['provider', 'root', 'consumer-first'] as const)('preserves the final event during %s teardown', async (owner) => {
-  const storage = await persistenceFixture()
+  const storage = await persistenceFixture('inline')
   const { context: ctx, provider } = await storage.mount('sqlite')
   const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
   onTestFinished(() => { release.resolve(undefined) })
@@ -127,7 +127,7 @@ it.each(['provider', 'root', 'consumer-first'] as const)('preserves the final ev
 })
 
 it('rejects creation of an existing legacy JSONL identity before reserving a SQLite writer', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const jsonl = await fixture.mount('jsonl')
   const writer = await jsonl.persistence.create(header)
   await writer.flush(); await writer.close()

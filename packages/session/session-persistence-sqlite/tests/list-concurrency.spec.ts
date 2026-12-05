@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import * as persistence from '../src/index.ts'
+import * as persistence from './fixtures/inline-plugin.ts'
 
 const interception = vi.hoisted(() => ({
   read: undefined as ((path: string, next: () => Promise<string | Buffer>) => Promise<string | Buffer>) | undefined,

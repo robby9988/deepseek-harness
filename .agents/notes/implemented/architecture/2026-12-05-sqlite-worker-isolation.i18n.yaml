@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-05-sqlite-worker-isolation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-05-sqlite-worker-isolation.md
+/agent-note-sqlite-execution-in-an-owned-worker:
+  en: 305f040fc2909a77
+  zh: a6ce35f60725e039
+/agent-note-sqlite-execution-in-an-owned-worker/problem:
+  en: 518b774d27ae0f65
+  zh: 1e6684d37dfb12fc
+/agent-note-sqlite-execution-in-an-owned-worker/decision:
+  en: 1f4664ae6e985d1a
+  zh: 909c1406be5fe5bd
+/agent-note-sqlite-execution-in-an-owned-worker/alternatives-considered:
+  en: 24852242f7a764cf
+  zh: 61fbca1bdc5d7968
+/agent-note-sqlite-execution-in-an-owned-worker/consequences:
+  en: 77437ebcf40388a5
+  zh: dea2ef1756ad26cb
+/agent-note-sqlite-execution-in-an-owned-worker/measured-costs-2026-12-05:
+  en: adb5b17263cd5321
+  zh: f8f1a6260dcc93ff

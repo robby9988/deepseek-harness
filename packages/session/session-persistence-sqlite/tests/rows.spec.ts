@@ -10,7 +10,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import { SessionPersistenceCorruptionError } from '@deepseek-ai/dsh-session-persistence'
-import * as plugin from '../src/index.ts'
+import { Config } from '../src/index.ts'
 import { SqliteSessionPersistence } from '../src/persistence.ts'
 import { EVENT_CODEC_JSON, EVENT_CODEC_ZSTD, decodeRow, encodeRow, eventRow } from '../src/row.ts'
 import type { EventRow } from '../src/row.ts'
@@ -144,17 +144,17 @@ function decoded(value: unknown): object {
 
 describe('plugin configuration', () => {
   it('applies the defaults and validates the storage root, compression, list concurrency and recovery', () => {
-    expect(plugin.Config({ root: 'r' })).toEqual({ root: 'r', compression: 'zstd', listConcurrency: 3, recovery: 'replace', coldAfterDays: 30 })
-    expect(plugin.Config({ root: 'r', compression: 'none', listConcurrency: 1, recovery: 'report' }))
+    expect(Config({ root: 'r' })).toEqual({ root: 'r', compression: 'zstd', listConcurrency: 3, recovery: 'replace', coldAfterDays: 30 })
+    expect(Config({ root: 'r', compression: 'none', listConcurrency: 1, recovery: 'report' }))
       .toEqual({ root: 'r', compression: 'none', listConcurrency: 1, recovery: 'report', coldAfterDays: 30 })
-    expect(() => plugin.Config({ compression: 'none' } as never)).toThrow()
-    expect(() => plugin.Config({ root: 'r', compression: 'gzip' } as never)).toThrow()
-    expect(() => plugin.Config({ root: 'r', listConcurrency: 0 })).toThrow()
-    expect(() => plugin.Config({ root: 'r', recovery: 'ignore' } as never)).toThrow()
+    expect(() => Config({ compression: 'none' } as never)).toThrow()
+    expect(() => Config({ root: 'r', compression: 'gzip' } as never)).toThrow()
+    expect(() => Config({ root: 'r', listConcurrency: 0 })).toThrow()
+    expect(() => Config({ root: 'r', recovery: 'ignore' } as never)).toThrow()
   })
 
   it('stores rows by the mounted compression', async () => {
-    const fixture = await persistenceFixture()
+    const fixture = await persistenceFixture('inline')
     const { persistence, context } = await fixture.mount('sqlite', 'none')
     const writer = await persistence.create(header)
     await writer.append([event(0), large(1)]); await writer.close()
