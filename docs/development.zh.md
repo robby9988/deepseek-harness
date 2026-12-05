@@ -93,7 +93,7 @@ tsdown --env.DSH_BUILD_FACE client
 pnpm run build:web
 ```
 
-`pnpm run build:check` 只并发运行 `tsc -p tsconfig.host.json` 与 `tsc -p tsconfig.client.json`。project mode 依据磁盘上已有的包声明检查各 aggregate 的仓库级测试和脚本 program，从不编译 reference，因此 `build:check` 既不检测也不重建缺失或过期的 `build:artifacts` 产物；产物缺失时表现为编译器错误。`pnpm run build` 把两组步骤作为一张[调度](../scripts/run-gates.ts)依赖图运行：每个 aggregate 检查在本 face 的包编译完成后立即开始，与其余产物步骤重叠执行。三个命令中，`DSH_GATE_CONCURRENCY` 限制并发步骤数（`1` 按依赖顺序执行），`DSH_GATE_FAIL_FAST=1` 在第一个失败时停止其余步骤；否则失败只跳过其依赖方，因此会报告所有相互独立的错误。失败步骤打印自身输出，任一失败都以非零状态退出且不写 client build record。 Host TypeScript 编译进程的 V8 old-space 上限为 8 GiB，用于包依赖图和无缓存的 aggregate 检查。
+`pnpm run build:check` 并发运行 `tsc -p tsconfig.host.json` 与 `tsc -p tsconfig.client.json`，并在每个消费方执行前后检查 Typert 产物。project mode 依据磁盘上已有的包声明检查各 aggregate 的仓库级测试和脚本 program，从不编译 reference。它不重建产物，也不判断产物是否对应当前源码；包声明缺失时产生编译器错误，Typert 产物不完整或已变化时则无法通过一致性检查。`pnpm run build` 把两组步骤作为一张[调度](../scripts/run-gates.ts)依赖图运行：每个 aggregate 检查在本 face 的包编译完成后立即开始，与其余产物步骤重叠执行。三个命令中，`DSH_GATE_CONCURRENCY` 限制并发步骤数（`1` 按依赖顺序执行），`DSH_GATE_FAIL_FAST=1` 在第一个失败时停止其余步骤；否则失败只跳过其依赖方，因此会报告所有相互独立的错误。失败步骤打印自身输出，任一失败都以非零状态退出且不写 client build record。 Host TypeScript 编译进程的 V8 old-space 上限为 8 GiB，用于包依赖图和无缓存的 aggregate 检查。
 
 按改动需要选择命令：
 
@@ -111,6 +111,8 @@ PR 产物 builder 运行 `build:artifacts`；必需的 Linux 与 Windows 普通�
 两次 tsdown 都匹配 `vendor/*`、`vendor/im/*`、`packages/*/*` 与 `apps/cli`，Host 阶段另外匹配 `apps/desktop-host`；两者都不扫描构建产物来发现 Client 包，也不维护 Host/Client 包过滤表。包内 tsdown 配置根据 `DSH_BUILD_FACE` 决定当前阶段的入口：普通 Client 插件在 Client 阶段同时生成 Node loader 与 browser bundle；`api-remotes` 通过 `hostPhase: true` 提前生成 Host 入口，再在 Client 阶段只生成 browser bundle。tsdown 只消费 `lib/types` 中由前置 tsc 发射的 JavaScript。tsdown 并发构建匹配到的 workspace 成员；`apps/desktop` 的主进程 bundle 需要从工作区 devDependencies 的 `lib/` 产物内联这些包，因此在 Host 阶段之后单独一步打 bundle（[Desktop README](../apps/desktop/README.zh.md#bundled-workspace-dependencies)）。
 
 Typert 通过 `tsconfig.host.json` 分析 Host 类型，在包编译之前生成 Host 反射和 Host-for-Client Remote 声明。仅源码的 [`generate-typert.ts`](../scripts/generate-typert.ts) 阶段拒绝依赖构建产物的工作区导入，包括经由依赖回到生成声明的元数据依赖。Host tsdown 转换源码装饰器，但不重复生成元数据；Client tsdown 同样使用已有元数据。`pnpm run typecheck` 生成元数据，按 reference 顺序编译 Host 与 Client 包，并在每个 aggregate 的包编译完成后以 `tsc -b` 检查它。该命令跳过 native addon、bundle、Web 和 client build record。`lint`、`lint:fix` 与 `doc-typecheck` 通过 `compile-referenced-projects.ts host-contracts` 准备元数据与 Host 包声明；生成失败时不启动依赖它的编译。这些仅生成声明的命令不更新运行时 bundle；启动或测试构建产物之前应运行 `build:artifacts`。 文档围栏用 `ts` 表示 Host API，用 `ts client` 表示 Client API；检查器使用各自的聚合选项与包引用分别编译两侧。
+
+单次运行的仓库 TypeScript 编译、library 打包、aggregate 检查、`lint:contracts-ready`、`lint:fix:contracts-ready` 中依赖类型信息的检查，以及 `doc-typecheck:contracts-ready`，都在消费方执行前后校验同一代已完成的 Typert 产物。CI 构建归档将 `.dsh-build/typert-artifacts.json` 与生成文件一并打包，并在恢复时要求该记录存在。[产物一致性规则](../packages/typert/generator/README.zh.md#artifact-consistency-and-failures)说明写入互斥、校验失败与恢复方式。这些检查不判断产物是否对应最新源码，也不在 watcher 中重新生成元数据；声明变化后仍须重新生成。
 
 `pnpm run build` 与 `build:artifacts` 会内联根包版本、七位源码 commit，并在 Git 报告本地变化时内联 dirty 标记；调用方提供的其他 `DSH_CLIENT_*` 值也会被继承。`pnpm run build:official` 是与 CI 和 release 产物构建等价的跨平台本地命令，并省略本地 dirty 标记。每次 `build` 或 `build:artifacts` 成功后都会写入一份被 gitignore 的记录，把精确公开值与 Vite 输出及动态 client bundle 绑定；release 打包和 built Web 测试会拒绝缺少记录或被后续局部构建改动的产物。`pnpm run dev:web` 会先执行 `build:artifacts`（`--skip-build` 则复用现有产物树），再读取一次当前版本和 Git 状态，并在本次会话的所有 watcher stage 之间共享该环境；它不会校验完整构建记录，因为 watcher stage 会重写记录覆盖的产物。
 
@@ -171,6 +173,20 @@ keyless [CI 工作流](../.github/workflows/ci.yml) 将独立门禁分组到若�
 ### 日常命令
 
 根目录的[贡献者说明](../AGENTS.md#commands)概述常用命令，[`package.json`](../package.json) 与 [scripts/run-gates.ts](../scripts/run-gates.ts) 则负责当前脚本和门禁清单。请选择覆盖变更表面的最小检查集。文档变更使用 `pnpm run doc-sync`；包公开行为变更还需更新所属 README 或 JSDoc，而基于构建产物的检查需要先运行 `pnpm run build`。
+
+### 规划并执行本地检查
+
+使用 `dev:describe` 查找工作区包声明的依赖、消费方、文档、编译器配置与候选测试。`dev:plan` 只报告建议的检查，不执行检查；`dev:check` 重新计算计划，并通过现有调度器运行选中的检查。规划与检查都要求显式传入 `--base`；可选的 `--head` 指定已提交改动的比较终点。`dev:check` 拒绝执行解析结果与当前 checkout 的 `HEAD` 不同的 head；`dev:plan` 则可以检查其他 ref，提供参考性的比较。已暂存、未暂存和未跟踪路径始终来自当前 worktree。
+
+```sh
+pnpm --silent dev:describe @deepseek-ai/dsh-tools --json
+pnpm --silent dev:plan --base origin/master --json
+pnpm --silent dev:check --base origin/master --json
+```
+
+省略 `--json` 时输出文本。使用 `--json` 时，`--silent` 抑制 pnpm 的脚本提示，使 stdout 只包含带版本的 JSON 报告；检查进度与子进程输出写入 stderr。`dev:check` 分别报告 `automaticStatus` 与 `reviewRequired`。退出状态为零只说明选中的自动检查通过；手工测试选择、构建产物证据、平台检查及其他未解决事项仍列在计划中。
+
+影响分析沿当前 pnpm 工作区声明中的具名 dependency、peer、optional 与 development 关系传播。它不重建所选提交的包依赖图，也不完整推导动态插件组合或生成关系。包声明变化、路径删除、环境声明、生成器、配置及未知路径会使计划保守扩大；包声明被删除或重命名时，还会将包清单标记为不完整。Git 忽略的文件不在范围内。将检查结果作为证据前，请审阅列出的理由与限制。包内测试引用只是候选入口，不证明所有测试层级或平台均已执行。
 
 ### Profile 运行
 

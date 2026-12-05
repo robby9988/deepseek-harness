@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/typert-artifact-consistency/guide.md
+/:
+  en: c7105bc5b9292ff1
+  zh: 73613b73dec96287
+/typert-artifact-writers-coordinate-workspace-output:
+  en: d65241ec57ed5dd1
+  zh: 05e7e3a768f24417
+/typert-artifact-writers-coordinate-workspace-output/change:
+  en: 543d059dc1eda384
+  zh: 7019d3548a0039db
+/typert-artifact-writers-coordinate-workspace-output/migration:
+  en: 1a9ba81608209fa8
+  zh: f6e31e41f0f00074

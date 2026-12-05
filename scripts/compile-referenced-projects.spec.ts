@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { writeWorkspaceArtifacts } from '../packages/typert/generator/src/artifact-files.ts'
 import { aggregateCheckArgs, buildHostContracts, buildLibraryArtifacts, compileReferencedProjects } from './compile-referenced-projects.ts'
 import { runCiBench } from './run-ci-bench.ts'
 import { removeFixtureSafely } from './test-fixture-cleanup.ts'
@@ -47,6 +48,7 @@ function fixture(): { root: string; leaf: string } {
       references: [{ path: './leaf package' }],
     }))
   }
+  writeWorkspaceArtifacts(root, [])
   return { root, leaf }
 }
 
@@ -219,6 +221,14 @@ describe('bundle-free Host contracts', { timeout: 60_000 }, () => {
 })
 
 describe('package project compilation', () => {
+  it('refuses to compile before a complete Typert generation exists', () => {
+    const { root, leaf } = fixture()
+    rmSync(join(root, '.dsh-build/typert-artifacts.json'))
+
+    expect(() => { compileReferencedProjects(root, 'host') }).toThrow('host compiler exited with 1')
+    expect(existsSync(join(leaf, 'lib'))).toBe(false)
+  })
+
   it('records Windows-style glob keys without changing artifact bytes', () => {
     const { leaf } = fixture()
     const output = join(leaf, 'lib')

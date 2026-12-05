@@ -13,6 +13,7 @@ import { parseBenchPhase } from './bench-phase.ts'
 import { CLIENT_BUILD_PROFILE_SELECTOR } from './client-build-environment.ts'
 import { COVERAGE_EXEMPT_ENV, coverageExemptHeavySuites } from './coverage-exempt.ts'
 import { COVERAGE_PARTITIONS_ENV, COVERAGE_SHARD_ENV, parseCoveragePartitionCount, parseCoverageShard } from './coverage-partitions.ts'
+import { createGateReport, gateReportStatus, type GateReportFormat } from './gate-report.ts'
 import { LOCAL_TEST_PARALLELISM_CAP, defaultParallelism, describeDefaultParallelism } from './parallelism.ts'
 import { pnpmInvocation } from './pnpm-invocation.ts'
 
@@ -53,6 +54,8 @@ export interface Gate {
   displayCommand: string
   command: string
   args: string[]
+  /** Child working directory; omitted means the repository containing this runner. */
+  cwd?: string
   needs?: string[]
   /** Gate ids that must settle, regardless of outcome, before this gate starts. */
   after?: string[]
@@ -118,12 +121,39 @@ if (import.meta.main) {
 }
 
 async function main(args: string[]): Promise<number> {
-  const mode = parseMode(args[0])
-  const workerEnv = ciWorkerEnvironment(mode, process.env)
-  Object.assign(process.env, workerEnv)
-  if (Object.keys(workerEnv).length > 0) console.log(`run-gates: worker settings ${JSON.stringify(workerEnv)}`)
-  const gates = gatesForMode(mode)
-  return runAggregate(mode, gates, defaultConcurrency(mode, gates.length))
+  try {
+    const { mode, format } = parseGateArguments(args)
+    const workerEnv = ciWorkerEnvironment(mode, process.env)
+    Object.assign(process.env, workerEnv)
+    if (Object.keys(workerEnv).length > 0) printProgress(`run-gates: worker settings ${JSON.stringify(workerEnv)}`, format)
+    const gates = gatesForMode(mode)
+    return await runAggregate(mode, gates, defaultConcurrency(mode, gates.length), { format })
+  } catch (error) {
+    if (!args.includes('--json')) throw error
+    process.stdout.write(`${JSON.stringify({
+      formatVersion: 1,
+      success: false,
+      exitCode: 1,
+      error: error instanceof Error ? error.message : String(error),
+    })}\n`)
+    return 1
+  }
+}
+
+/** Reporting selection for one aggregate; omitted format keeps the text CLI output. */
+export interface RunAggregateOptions {
+  format?: GateReportFormat
+}
+
+/** Settled process outcomes and scheduling metadata before final presentation. */
+export interface AggregateResult {
+  name: string
+  results: GateResult[]
+  durationMs: number
+  concurrency: number
+  concurrencySource: string
+  failFast: boolean
+  exitCode: number
 }
 
 /**
@@ -134,9 +164,36 @@ async function main(args: string[]): Promise<number> {
  * @param name - aggregate name printed in the start line.
  * @param gates - complete aggregate to execute.
  * @param concurrencyDefault - worker count used when `DSH_GATE_CONCURRENCY` is unset.
- * @returns 1 when a blocking gate failed or was skipped, otherwise 0.
+ * @param options - text output by default; JSON reserves stdout for one final report and sends diagnostics to stderr.
+ * @returns 1 when a blocking gate failed or was skipped, or execution was interrupted; otherwise 0.
  */
-export async function runAggregate(name: string, gates: Gate[], concurrencyDefault: ConcurrencyDefault): Promise<number> {
+export async function runAggregate(
+  name: string,
+  gates: Gate[],
+  concurrencyDefault: ConcurrencyDefault,
+  options: RunAggregateOptions = {},
+): Promise<number> {
+  const aggregate = await runAggregateResult(name, gates, concurrencyDefault, options)
+  if (options.format === 'json') process.stdout.write(`${JSON.stringify(createGateReport(aggregate))}\n`)
+  else printSummary(aggregate.results, aggregate.durationMs)
+  return aggregate.exitCode
+}
+
+/**
+ * Execute an aggregate and return its outcomes without printing a final summary or JSON document.
+ * @param name - aggregate name printed in the progress line.
+ * @param gates - complete aggregate to execute.
+ * @param concurrencyDefault - worker count used when `DSH_GATE_CONCURRENCY` is unset.
+ * @param options - text progress by default; JSON sends progress and child output to stderr.
+ * @returns settled results with an exit code that fails on blocking failures, skipped gates, or interrupted execution.
+ */
+export async function runAggregateResult(
+  name: string,
+  gates: Gate[],
+  concurrencyDefault: ConcurrencyDefault,
+  options: RunAggregateOptions = {},
+): Promise<AggregateResult> {
+  const format = options.format ?? 'text'
   const concurrencyOverride = process.env.DSH_GATE_CONCURRENCY
   const maxConcurrency = concurrencyFromEnv('DSH_GATE_CONCURRENCY', concurrencyDefault.workers)
   const concurrencySource = concurrencyOverride === undefined || concurrencyOverride === ''
@@ -144,13 +201,44 @@ export async function runAggregate(name: string, gates: Gate[], concurrencyDefau
     : '$DSH_GATE_CONCURRENCY'
   const failFast = flagEnabled('DSH_GATE_FAIL_FAST')
   const startedAt = performance.now()
-  console.log(`run-gates: ${name} running ${gates.length} gate(s) with ${maxConcurrency} worker(s) from ${concurrencySource}${failFast ? ', fail-fast after first blocking failure' : ''}.`)
+  printProgress(`run-gates: ${name} running ${gates.length} gate(s) with ${maxConcurrency} worker(s) from ${concurrencySource}${failFast ? ', fail-fast after first blocking failure' : ''}.`, format)
 
-  const results = await runGates(gates, maxConcurrency, runGateWithRetry, printResult, cliGateOptions(failFast))
-  printSummary(results, performance.now() - startedAt)
-  return results.some(result => result.gate.allowFailure !== true && (result.status === 'failed' || result.status === 'skipped'))
+  const results = await runGates(
+    gates,
+    maxConcurrency,
+    (gate, signal) => runGateWithRetry(gate, signal, undefined, format),
+    (result) => { printResult(result, format) },
+    { ...cliGateOptions(failFast), format },
+  )
+  const exitCode = results.some(result => result.aborted === true
+    || (result.gate.allowFailure !== true && (result.status === 'failed' || result.status === 'skipped')))
     ? 1
     : 0
+  return {
+    name,
+    results,
+    durationMs: performance.now() - startedAt,
+    concurrency: maxConcurrency,
+    concurrencySource,
+    failFast,
+    exitCode,
+  }
+}
+
+/**
+ * Parse one aggregate mode and its optional JSON flag, rejecting unrecognized or repeated arguments.
+ * @param args - command-line arguments after the script path.
+ * @returns the selected aggregate and reporting format.
+ */
+export function parseGateArguments(args: readonly string[]): { mode: Mode; format: GateReportFormat } {
+  let rawMode: string | undefined
+  let format: GateReportFormat = 'text'
+  for (const arg of args) {
+    if (arg === '--json' && format === 'text') format = 'json'
+    else if (arg.startsWith('-') || rawMode !== undefined) throw new Error(`run-gates: unexpected argument ${JSON.stringify(arg)}.`)
+    else rawMode = arg
+  }
+  return { mode: parseMode(rawMode), format }
 }
 
 /**
@@ -1175,6 +1263,8 @@ export interface RunGatesOptions {
    * Tree termination additionally requires failFast, because only then is the
    * abort signal passed to the executor and children detached. */
   forwardProcessSignals?: boolean
+  /** Text progress uses stdout; JSON progress uses stderr and leaves stdout to the final report. */
+  format?: GateReportFormat
 }
 
 /**
@@ -1232,7 +1322,7 @@ export async function runGates(
           if (ready === undefined) break
           states.set(ready.id, 'running')
           running.push({ gate: ready, promise: execute(ready, failFastSignal) })
-          console.log(`run-gates: start ${ready.label}`)
+          printProgress(`run-gates: start ${ready.label}`, options.format ?? 'text')
           madeProgress = true
         }
       }
@@ -1273,7 +1363,7 @@ export async function runGates(
         running.splice(running.indexOf(settled.item), 1)
         const observed = abortCause === undefined || settled.result.aborted !== true
           ? settled.result
-          : skippedByFailFast(settled.item.gate, abortCause)
+          : skippedByFailFast(settled.item.gate, abortCause, settled.result)
         states.set(settled.item.gate.id, observed.status)
         results.set(settled.item.gate.id, observed)
         observe(observed)
@@ -1314,17 +1404,19 @@ export async function runGates(
  * @param gate - the gate that produced no evidence.
  * @param cause - the full clause naming what aborted the aggregate, e.g.
  * `typecheck failed` or `host interruption`.
+ * @param result - a terminated process outcome, when the gate started; preserves its exit and cancellation facts.
  * @returns the skipped record with the fail-fast error.
  */
-function skippedByFailFast(gate: Gate, cause: string): GateResult {
+function skippedByFailFast(gate: Gate, cause: string, result?: GateResult): GateResult {
   return {
     gate,
     status: 'skipped',
-    durationMs: 0,
+    durationMs: result?.durationMs ?? 0,
     output: [],
-    exitCode: null,
-    signalCode: null,
-    error: `aborted by fail-fast: ${cause}`,
+    exitCode: result?.exitCode ?? null,
+    signalCode: result?.signalCode ?? null,
+    aborted: result?.aborted ?? false,
+    error: `aborted by fail-fast: ${cause}${result?.error === undefined ? '' : `; ${result.error}`}`,
   }
 }
 
@@ -1348,9 +1440,10 @@ function gateFailed(state: GateState | undefined): boolean {
  * the aggregate fails fast; an already-aborted signal terminates it
  * immediately. A provided signal spawns the child detached so POSIX can signal
  * its process group and Windows can reach its tree through taskkill.
+ * @param format - text keeps streamed stdout on stdout; JSON directs it to stderr.
  * @returns the complete process outcome.
  */
-export async function runGate(gate: Gate, signal?: AbortSignal): Promise<GateResult> {
+export async function runGate(gate: Gate, signal?: AbortSignal, format: GateReportFormat = 'text'): Promise<GateResult> {
   const started = performance.now()
   const output: GateOutputChunk[] = []
   let spawnError: string | undefined
@@ -1361,7 +1454,7 @@ export async function runGate(gate: Gate, signal?: AbortSignal): Promise<GateRes
     signalCode: NodeJS.Signals | null
   }>((resolveExit) => {
     const child = spawn(gate.command, gate.args, {
-      cwd: root,
+      cwd: gate.cwd ?? root,
       env: { ...process.env, ...gate.env },
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: signal !== undefined && process.platform !== 'win32',
@@ -1369,7 +1462,7 @@ export async function runGate(gate: Gate, signal?: AbortSignal): Promise<GateRes
     child.stdout.setEncoding('utf8')
     child.stderr.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {
-      if (gate.streamOutput === true) process.stdout.write(chunk)
+      if (gate.streamOutput === true) (format === 'json' ? process.stderr : process.stdout).write(chunk)
       else output.push({ stream: 'stdout', text: chunk })
     })
     child.stderr.on('data', (chunk: string) => {
@@ -1588,21 +1681,24 @@ export async function runGate(gate: Gate, signal?: AbortSignal): Promise<GateRes
  * @param gate - command and scheduler environment to execute.
  * @param signal - abort signal forwarded to every attempt.
  * @param execute - executor for one attempt; the child-process boundary by default.
+ * @param format - text progress by default; JSON directs retry messages and streamed stdout to stderr.
  * @returns the last attempt's outcome with the total duration.
  */
 export async function runGateWithRetry(
   gate: Gate,
   signal?: AbortSignal,
-  execute: GateExecutor = runGate,
+  execute?: GateExecutor,
+  format: GateReportFormat = 'text',
 ): Promise<GateResult> {
+  const executeAttempt = execute ?? ((subject, abortSignal) => runGate(subject, abortSignal, format))
   const started = performance.now()
   const attempts = 1 + Math.max(0, gate.retries ?? 0)
-  let result = await execute(gate, signal)
+  let result = await executeAttempt(gate, signal)
   for (let attempt = 2; attempt <= attempts && result.status === 'failed' && signal?.aborted !== true; attempt++) {
     const delayMs = Math.max(0, gate.retryDelayMs ?? 0)
-    console.log(`run-gates: retrying ${gate.label} (attempt ${String(attempt)} of ${String(attempts)}) in ${String(delayMs)} ms`)
+    printProgress(`run-gates: retrying ${gate.label} (attempt ${String(attempt)} of ${String(attempts)}) in ${String(delayMs)} ms`, format)
     await new Promise(resolve => setTimeout(resolve, delayMs))
-    result = await execute(gate, signal)
+    result = await executeAttempt(gate, signal)
   }
   return { ...result, durationMs: performance.now() - started }
 }
@@ -1875,47 +1971,55 @@ export function formatGateResultReason(result: GateResult): string {
   return facts.length === 0 ? 'no exit code or signal' : facts.join(', ')
 }
 
-function printResult(result: GateResult): void {
+function printProgress(message: string, format: GateReportFormat): void {
+  if (format === 'json') console.error(message)
+  else console.log(message)
+}
+
+function printResult(result: GateResult, format: GateReportFormat = 'text'): void {
   const verbose = process.env.DSH_GATE_VERBOSE === '1'
   const seconds = (result.durationMs / 1000).toFixed(2)
-  if (result.status === 'passed' && !verbose) {
-    console.log(`run-gates: PASS ${result.gate.label} (${seconds}s)`)
+  const status = gateReportStatus(result)
+  if (status === 'passed' && !verbose) {
+    printProgress(`run-gates: PASS ${result.gate.label} (${seconds}s)`, format)
     return
   }
 
-  const heading = `${result.status.toUpperCase()} ${result.gate.label} (${seconds}s)`
-  const writeHeading = result.status === 'passed' ? console.log : console.error
+  const heading = `${status.toUpperCase()} ${result.gate.label} (${seconds}s)`
+  const writeHeading = status === 'passed' ? (message: string) => { printProgress(message, format) } : console.error
   writeHeading(`\n== ${heading} ==`)
-  if (result.status !== 'passed') {
+  if (status !== 'passed') {
     console.error(`command: ${result.gate.displayCommand}`)
     console.error(`outcome: ${formatGateResultReason(result)}`)
   }
-  if (result.gate.streamOutput !== true) printOutput(result.output)
+  if (result.gate.streamOutput !== true) printOutput(result.output, format)
 }
 
 function printSummary(results: GateResult[], durationMs: number): void {
-  const passed = results.filter(result => result.status === 'passed').length
-  const failed = results.filter(result => result.status === 'failed').length
-  const skipped = results.filter(result => result.status === 'skipped').length
+  const statuses = results.map(gateReportStatus)
+  const passed = statuses.filter(status => status === 'passed').length
+  const failed = statuses.filter(status => status === 'failed').length
+  const skipped = statuses.filter(status => status === 'skipped').length
+  const cancelled = statuses.filter(status => status === 'cancelled').length
   const seconds = (durationMs / 1000).toFixed(2)
-  console.log(`\nrun-gates: ${passed} passed, ${failed} failed, ${skipped} skipped in ${seconds}s.`)
+  console.log(`\nrun-gates: ${passed} passed, ${failed} failed, ${skipped} skipped${cancelled > 0 ? `, ${cancelled} cancelled` : ''} in ${seconds}s.`)
 
-  const unsuccessful = results.filter(result => result.status === 'failed' || result.status === 'skipped')
+  const unsuccessful = results.filter(result => gateReportStatus(result) !== 'passed')
   if (unsuccessful.length === 0) return
 
   console.error('run-gates: unsuccessful gates:')
   for (const result of unsuccessful) {
     const duration = (result.durationMs / 1000).toFixed(2)
     const reason = formatGateResultReason(result)
-    const disposition = result.gate.allowFailure === true ? 'NON-BLOCKING ' : ''
-    console.error(`  - ${disposition}${result.status.toUpperCase()} ${result.gate.label} (${duration}s, ${reason})`)
+    const disposition = result.gate.allowFailure === true && result.aborted !== true ? 'NON-BLOCKING ' : ''
+    console.error(`  - ${disposition}${gateReportStatus(result).toUpperCase()} ${result.gate.label} (${duration}s, ${reason})`)
     console.error(`    ${result.gate.displayCommand}`)
   }
 }
 
-function printOutput(output: GateOutputChunk[]): void {
+function printOutput(output: GateOutputChunk[], format: GateReportFormat): void {
   for (const chunk of output) {
-    if (chunk.stream === 'stdout') process.stdout.write(chunk.text)
+    if (chunk.stream === 'stdout' && format !== 'json') process.stdout.write(chunk.text)
     else process.stderr.write(chunk.text)
   }
 }
