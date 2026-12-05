@@ -1,5 +1,5 @@
 ---
-description: "供 Host 和浏览器包使用的环形双端队列，提供摊销常数时间的队列操作、已移除条目的即时释放和有界空闲存储。"
+description: "为 dsh-util-values 中的共享环形 Deque 维护兼容入口。"
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-deque` 让 Host 和浏览器包可以排空长期存在的进程内队列，而无需在每次移除后移动所有剩余条目。调用方可以追加或前插条目，并以摊销常数时间从前端移除。双端队列负责条目顺序和后备存储释放；唤醒、失败、取消、容量和过载行为仍由各消费方负责。
+`dsh-deque` 通过重新导出 [`dsh-util-values`](../values/README.zh.md) 维护的类，保留已发布的 `Deque` 导入路径。新消费者从 `@deepseek-ai/dsh-util-values` 导入 `Deque`；已有的 `@deepseek-ai/dsh-deque` 导入使用同一实现。双端队列负责条目顺序和后备存储释放；唤醒、失败、取消、容量和过载行为仍由各消费方负责。
 
 ## 目录
 

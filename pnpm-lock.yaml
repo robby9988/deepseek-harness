@@ -19069,16 +19069,6 @@ importers:
         specifier: workspace:~
         version: link:../../../vendor/cordis
 
-  packages/util/chunked-list:
-    dependencies:
-      zod:
-        specifier: 4.6.6
-        version: 4.6.6
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: workspace:~
-        version: link:../../../vendor/cordis
-
   packages/util/code-language:
     devDependencies:
       '@deepseek-ai/cordis':

@@ -1,5 +1,5 @@
 ---
-description: "Circular deque for Host and browser packages that need amortized constant-time queue operations, immediate release of removed entries, and bounded vacant storage."
+description: "Maintained compatibility entry for the shared circular Deque in dsh-util-values."
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-deque` lets Host and browser packages drain long-lived in-process queues without moving every remaining entry after each removal. Callers append or prepend entries and remove them from the front with amortized constant-time operations. The deque owns entry order and backing-storage release; each consumer still owns wake-up, failure, cancellation, capacity, and overload behavior.
+`dsh-deque` maintains the published import path for `Deque` by re-exporting the class owned by [`dsh-util-values`](../values/README.md). New consumers import `Deque` from `@deepseek-ai/dsh-util-values`; existing `@deepseek-ai/dsh-deque` imports use the same implementation. The deque owns entry order and backing-storage release; each consumer still owns wake-up, failure, cancellation, capacity, and overload behavior.
 
 ## Table of Contents
 

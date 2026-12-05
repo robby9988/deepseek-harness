@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/util/deque/README.md
 /:
-  en: d0d9e1665b0ea874
-  zh: 6a8366be71b5d6d9
+  en: 5c71f921f92e1519
+  zh: 93817dcd4d49ffa2
 /deepseek-ai-dsh-deque:
   en: b495ce86332048e5
   zh: 141499abfe5ddc03
 /deepseek-ai-dsh-deque/summary:
-  en: 321f05cea32f6f72
-  zh: c47b11b14c151ae0
+  en: 791482433f19a8f5
+  zh: 6b0099f8bb862831
 /deepseek-ai-dsh-deque/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
