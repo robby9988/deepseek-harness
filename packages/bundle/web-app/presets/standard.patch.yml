@@ -1,6 +1,7 @@
-# Agent preset standard: stripped to a minimal coding baseline ("delete first,
-# add back as needed"). Flip `disabled: true` or `complete: true` /
-# `includeRuntimeContext: false` below to re-enable any capability incrementally.
+# Agent preset standard: keeps DeepSeek Harness's signature capabilities
+# (subagents, workflow, skills, plan mode, goals, schedules, interactive tools)
+# and their operational prompts enabled, while trimming meta/dev bloat and
+# tightening context budgets.
 - insert:
     - id: preset-standard
       name: '@deepseek-ai/dsh-agent-preset'
@@ -12,10 +13,6 @@
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: You are a coding agent powered by the {{model}} model.
-              # Suppress all plugin-contributed constraint/rule sections; remove to restore.
-              complete: true
-              # Suppress optional runtime-context snapshots (keeps required cwd only).
-              includeRuntimeContext: false
           - id: agent-instructions
             name: '@deepseek-ai/dsh-agent-instructions'
             config:
@@ -39,26 +36,20 @@
             name: '@deepseek-ai/dsh-tool-jobs'
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
-            disabled: true
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
-            disabled: true
             config:
               customSkillDirs:
                 - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
-            disabled: true
           - id: command-goal
             name: '@deepseek-ai/dsh-command-goal'
-            disabled: true
           - id: tool-goal
             name: '@deepseek-ai/dsh-tool-goal'
-            disabled: true
           - id: planning
             name: cordis:group
             group: true
-            disabled: true
             isolate:
               planMode: true
             config:
@@ -66,7 +57,7 @@
                 name: '@deepseek-ai/dsh-plan-mode'
                 config:
                   section: |
-                    You are in plan mode. Explore read-only and submit the complete plan via exit_plan_mode.
+                    You are in plan mode: explore read-only and do not edit files, run mutating commands, or use todo_write. Stay in plan mode until the user approves your plan via exit_plan_mode (conversational agreement alone does not exit). When ready, call exit_plan_mode as your sole final tool call with a complete markdown plan starting with a # title.
           - id: compaction
             name: cordis:group
             group: true
@@ -87,7 +78,6 @@
           - id: delegation
             name: cordis:group
             group: true
-            disabled: true
             isolate:
               workflowEngine: true
             config:
@@ -115,10 +105,8 @@
                 name: '@deepseek-ai/dsh-tool-workflow'
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
-            disabled: true
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
-            disabled: true
             config:
               allowParallelInProgress: true
           - id: tool-web

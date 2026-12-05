@@ -1,10 +1,10 @@
 # The dsh-headless bundle patch: one-shot task mode directly over dsh-base.
-# Stripped to a minimal prompt/context baseline ("delete first, add back as needed").
+# Keeps operational runtime context enabled (slimmed and delta-deduplicated)
+# while dropping redundant harness identity boilerplate.
 
 - id: system-prompt
   config:
     includeHarnessIdentity: false
-    includeRuntimeContext: false
     personaPrefix: >-
       You are a coding agent powered by the {{model}} model.
 
