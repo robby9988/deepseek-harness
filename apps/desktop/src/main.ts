@@ -1,7 +1,7 @@
 /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
 
 import { installFileActions } from './file-actions.ts'
-import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+import { chromeFallbackFill, createMainApplicationWindow } from './main-window.ts'
 import { access, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +11,6 @@ import {
   clipboard,
   dialog,
   ipcMain,
-  Menu,
   powerMonitor,
   nativeImage,
   nativeTheme,
@@ -20,7 +19,6 @@ import {
   shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
-  type MenuItemConstructorOptions,
 } from 'electron'
 import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
@@ -33,10 +31,11 @@ import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender } from './ipc.ts'
 import { formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
-import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
 import { DesktopCommandManager } from './command-management.ts'
-import { serveWebDocument, forwardWebRequest, removeLegacyHostCookies } from './web-document.ts'
+import { removeLegacyHostCookies } from './web-document.ts'
+import { DesktopTransport } from './transport.ts'
+import { DesktopApplicationMenus } from './application-menus.ts'
 import { DesktopFatalRecovery } from './fatal-recovery.ts'
 import { pruneCrashReports, RendererConsoleTail, writeCrashReport, type CrashReportSource } from './crash-report.ts'
 import { OperationJournal } from './operation-journal.ts'
@@ -222,18 +221,6 @@ function developmentHostInspectPort(enabled: boolean): number | undefined {
 }
 
 /**
- * Opaque chrome fallback matching the built-in sidebar palette (the resolved
- * `--dsw-static-neutral-bluish-900` / `-50` tokens). An approximation for
- * custom themes: Windows captions use the renderer's measured palette over
- * windowsAppearance IPC. The Windows workspace base stays opaque and follows
- * the effective light/dark theme; macOS uses it only while minimized or hidden.
- * @returns the sidebar fill hex for the effective application color scheme.
- */
-function chromeFallbackFill(): string {
-  return nativeTheme.shouldUseDarkColors ? '#1b1b1c' : '#f9fafb'
-}
-
-/**
  * Add the effective Desktop palette to a Platform authorization URL so the
  * login page opens in the application's theme. `system` resolves through
  * `nativeTheme.shouldUseDarkColors`, which follows the theme source the
@@ -245,123 +232,6 @@ function platformLoginUrl(authorizeUrl: string): string {
   const url = new URL(authorizeUrl)
   url.searchParams.set('theme', nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
   return url.href
-}
-
-function createWindow(preload: string, show = false, primary = false): BrowserWindow {
-  const window = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 520,
-    minHeight: 600,
-    show,
-    ...(process.platform === 'win32' && primary ? {
-      backgroundColor: chromeFallbackFill(),
-      titleBarStyle: 'hidden' as const,
-      titleBarOverlay: { height: WINDOWS_TITLEBAR_HEIGHT, color: chromeFallbackFill(),
-        symbolColor: nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115' },
-    } : {}),
-    // hiddenInset places traffic lights inside the sidebar; sidebar vibrancy
-    // needs a transparent window background to show through the page.
-    ...(process.platform === 'darwin' ? {
-      titleBarStyle: 'hiddenInset' as const,
-      trafficLightPosition: { x: 16, y: 18 },
-      vibrancy: 'sidebar' as const,
-      // 'active' keeps the vibrancy material stable when the window blurs;
-      // 'followWindow' washes the sidebar out behind an unfocused window.
-      visualEffectState: 'active' as const,
-      backgroundColor: '#00000000',
-    } : {}),
-    webPreferences: {
-      preload,
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      webSecurity: true,
-      webviewTag: primary,
-      devTools: true,
-    },
-  })
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
-    return { action: 'deny' }
-  })
-  if (process.platform === 'darwin' || process.platform === 'win32') {
-    // Fullscreen hides native window controls; overlays drop their caption clearance.
-    const sendFullscreen = (): void => {
-      if (!window.isDestroyed()) window.webContents.send(DESKTOP_IPC.windowFullscreen, window.isFullScreen())
-    }
-    window.on('enter-full-screen', sendFullscreen)
-    window.on('leave-full-screen', sendFullscreen)
-    // Reloads and navigations re-register the preload listener; resend the
-    // current state so a fullscreen reload does not fall back to windowed CSS.
-    window.webContents.on('did-finish-load', sendFullscreen)
-  }
-  if (process.platform === 'win32' && primary) {
-    const updateBackground = (): void => {
-      if (!window.isDestroyed()) window.setBackgroundColor(chromeFallbackFill())
-    }
-    nativeTheme.on('updated', updateBackground)
-    window.once('closed', () => { nativeTheme.removeListener('updated', updateBackground) })
-  }
-  if (process.platform === 'darwin') {
-    // Deminiaturize reattaches the NSVisualEffectView material late
-    // (electron/electron#25368), so a transparent window shows the desktop
-    // through the sidebar until then. Paint an opaque base while minimized or
-    // hidden so the deminiaturize animation and the reattachment gap show a
-    // solid fill; restoring flips back, and the null -> 'sidebar' transition
-    // forces the material to reattach.
-    const applyBackdrop = (): void => {
-      if (window.isDestroyed()) return
-      if (window.isMinimized() || !window.isVisible()) {
-        window.setVibrancy(null)
-        window.setBackgroundColor(chromeFallbackFill())
-      } else {
-        window.setVibrancy('sidebar')
-        window.setBackgroundColor('#00000000')
-      }
-    }
-    window.on('minimize', applyBackdrop)
-    window.on('hide', applyBackdrop)
-    window.on('restore', applyBackdrop)
-    window.on('show', applyBackdrop)
-  }
-  window.webContents.on('context-menu', (_event, { isEditable, selectionText, editFlags }) => {
-    const items: MenuItemConstructorOptions[] = []
-    if (isEditable) {
-      items.push(
-        { role: 'undo', enabled: editFlags.canUndo },
-        { role: 'redo', enabled: editFlags.canRedo },
-        { type: 'separator' },
-        { role: 'cut', enabled: editFlags.canCut },
-        { role: 'copy', enabled: editFlags.canCopy },
-        { role: 'paste', enabled: editFlags.canPaste },
-        { type: 'separator' },
-        { role: 'selectAll', enabled: editFlags.canSelectAll },
-      )
-    } else if (selectionText.length > 0) {
-      items.push({ role: 'copy', enabled: editFlags.canCopy })
-    }
-    // Empty accelerators suppress Electron's default shortcut labels for native roles.
-    if (items.length > 0) {
-      const messages = currentDesktopLocale().messages
-      Menu.buildFromTemplate(items.map(item => ({
-        ...item,
-        ...(process.platform === 'win32' && item.role !== undefined && item.role in messages
-          ? { label: messages[item.role as keyof typeof messages] } : {}),
-        accelerator: '',
-      }))).popup({ window })
-    }
-  })
-  window.webContents.on('will-navigate', (event, url) => {
-    const destination = new URL(url)
-    const current = new URL(window.webContents.getURL())
-    if (destination.protocol !== `${SCHEME}:`
-      && !(destination.protocol === 'http:' && destination.origin === current.origin)) {
-      event.preventDefault()
-      if (['http:', 'https:'].includes(destination.protocol)) void shell.openExternal(url)
-    }
-  })
-  return window
 }
 
 async function main(): Promise<void> {
@@ -445,9 +315,13 @@ async function main(): Promise<void> {
   })
   const appPreload = fileURLToPath(new URL('./preload-app.cjs', import.meta.url))
   const applicationUrl = `${SCHEME}://app/`
-  let hostUrl: string | undefined
-  let hostCookie: string | undefined
-  const browserGuests = new DesktopBrowserGuests(() => hostUrl)
+  const transport = new DesktopTransport({
+    applicationDirectory: app.getAppPath(),
+    frontendDirectory: join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'),
+    available: () => backend.host !== undefined,
+    rendererId: () => mainWindow?.webContents.id,
+  })
+  const browserGuests = new DesktopBrowserGuests(() => transport.url)
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
   let stopAccount: (() => void) | undefined
@@ -489,6 +363,7 @@ async function main(): Promise<void> {
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
     owner => dialogOverlays.input(owner).blocked)
   const backend = new DesktopBackendController((onFailure) => {
+    let disconnectTransport = (): void => {}
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
       inspectPort: developmentHostInspectPort(development),
       environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
@@ -512,8 +387,7 @@ async function main(): Promise<void> {
       start: async () => {
         const ready = await host.start()
         const cookie = ready.authenticationCookie
-        hostCookie = cookie
-        hostUrl = ready.url
+        disconnectTransport = transport.connect(ready.url, cookie)
         void removeLegacyHostCookies(session.defaultSession.cookies, ready.url)
           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
@@ -565,6 +439,7 @@ async function main(): Promise<void> {
         })
       },
       stop: async () => {
+        disconnectTransport()
         stopAccount?.()
         try { await host.stop() }
         finally {
@@ -605,23 +480,7 @@ async function main(): Promise<void> {
     return startup
   }
 
-  protocol.handle(SCHEME, (request) => {
-    const url = new URL(request.url)
-    // Shell-owned documents live in the application bundle and never pass through the Host.
-    if (url.hostname === 'shell') return serveWebDocument(request, join(app.getAppPath(),
-      url.pathname === '/design-platform.css' ? 'lib/welcome' : 'renderer'))
-    if (url.hostname === 'app') {
-      if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
-        || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
-        return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'))
-      }
-      if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
-        return Promise.resolve(new Response(null, { status: 503 }))
-      }
-      return forwardWebRequest(request, hostUrl, hostCookie)
-    }
-    return Promise.resolve(new Response(null, { status: 404 }))
-  })
+  protocol.handle(SCHEME, request => transport.document(request))
 
   installDesktopDirectoryPicker(() => mainWindow)
   installMicrophonePermissions(session.defaultSession, () => mainWindow?.webContents)
@@ -632,8 +491,8 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.boot, async (event) => {
     assertDesktopSender(event, ['app'])
     await startup
-    if (backend.host === undefined || hostUrl === undefined) throw new Error('Desktop Host is unavailable')
-    return { injections, streamBaseUrl: new URL(hostUrl).origin }
+    if (backend.host === undefined || transport.url === undefined) throw new Error('Desktop Host is unavailable')
+    return { injections, streamBaseUrl: new URL(transport.url).origin }
   })
 
   ipcMain.handle(DESKTOP_IPC.bootFailed, (event, message: unknown) => {
@@ -655,16 +514,7 @@ async function main(): Promise<void> {
   })
 
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {
-    if (hostUrl === undefined || hostCookie === undefined || details.webContentsId !== mainWindow?.webContents.id) {
-      callback({})
-      return
-    }
-    const target = new URL(hostUrl)
-    const requested = new URL(details.url)
-    if (requested.host !== target.host || requested.protocol !== (target.protocol === 'https:' ? 'wss:' : 'ws:')) { callback({}); return }
-    const headers = Object.fromEntries(Object.entries(details.requestHeaders).map(([name, value]) => [name.toLowerCase(), value]))
-    if (headers.origin !== 'dsh-app://app') { callback({ cancel: true }); return }
-    callback({ requestHeaders: { ...headers, origin: target.origin, cookie: hostCookie, 'sec-fetch-site': 'same-origin' } })
+    callback(transport.webSocketHeaders(details))
   })
 
   const assertMainApplication = (event: IpcMainInvokeEvent): BrowserWindow => {
@@ -673,7 +523,7 @@ async function main(): Promise<void> {
       || !event.senderFrame.url.startsWith('dsh-app://app/')) throw new Error('Rejected Platform command')
     return owner
   }
-  installFileActions(assertMainApplication, () => hostUrl)
+  installFileActions(assertMainApplication, () => transport.url)
   ipcMain.on(PLATFORM_IPC.bootstrap, (event) => {
     try { event.returnValue = platformView.bootstrap(event) }
     catch { event.returnValue = null }
@@ -750,80 +600,19 @@ async function main(): Promise<void> {
     copyright: '',
     iconPath: applicationIconPath,
   })
-  // A custom application menu replaces Electron's default menu, so macOS needs
-  // its standard menus and application hide commands declared explicitly.
-  // Keep app.name stable: Electron derives its default userData directory from it.
-  const darwin = process.platform === 'darwin'
-  // A copy of Electron 44's macOS Edit menu that binds Paste and Match Style to Shift+Command+V
-  // (#7782) and keeps Electron's Option+Shift+Command+V as a hidden alias.
-  const macEditMenu = (messages: DesktopMessages): MenuItemConstructorOptions => ({ role: 'editMenu', submenu: [
-    { role: 'undo' },
-    { role: 'redo' },
-    { type: 'separator' },
-    { role: 'cut' },
-    { role: 'copy' },
-    { role: 'paste' },
-    { role: 'pasteAndMatchStyle', accelerator: 'Shift+Command+V' },
-    { role: 'pasteAndMatchStyle', accelerator: 'Option+Shift+Command+V', visible: false, acceleratorWorksWhenHidden: true },
-    { role: 'delete' },
-    { role: 'selectAll' },
-    { type: 'separator' },
-    { label: messages.substitutionsMenu, submenu: [
-      { role: 'showSubstitutions' },
-      { type: 'separator' },
-      { role: 'toggleSmartQuotes' },
-      { role: 'toggleSmartDashes' },
-      { role: 'toggleTextReplacement' },
-    ] },
-    { label: messages.speechMenu, submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
-  ] })
-  const platformMenus = (): MenuItemConstructorOptions[] => darwin
-    ? [shortcuts.fileMenu(currentDesktopLocale().messages), macEditMenu(currentDesktopLocale().messages), { role: 'windowMenu' }]
-    : [{ role: 'editMenu' }]
-  const hideCommands: MenuItemConstructorOptions[] = darwin
-    ? [{ role: 'hide', label: currentDesktopLocale().messages.hideApplication },
-      { role: 'hideOthers', label: currentDesktopLocale().messages.hideOtherApplications },
-      { role: 'unhide', label: currentDesktopLocale().messages.showAllApplications }, { type: 'separator' }]
-    : []
-  const applicationItems = (): MenuItemConstructorOptions[] => [
-    // Windows has no system About panel; Electron's fallback is a plain
-    // message box, so the shell shows its own dimmed dialog instead.
-    process.platform === 'win32'
-      ? { label: currentDesktopLocale().messages.aboutMenu,
-        click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
-      : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
-    { type: 'separator' },
-    shortcuts.settingsMenuItem(currentDesktopLocale().messages.settingsMenu,
-      enteredWorkspace, () => { focusPrimaryWindow() }),
-    { type: 'separator' },
-    ...process.platform === 'darwin' || process.platform === 'win32'
-      ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
-    { type: 'separator' },
-    ...development ? [
-      { label: currentDesktopLocale().messages.reloadPageMenu, role: 'reload' as const },
-      { label: currentDesktopLocale().messages.restartAppHostMenu, click: () => {
-        if (quitting) return
-        app.relaunch()
-        quitWithoutConfirmation()
-      } },
-    ] : [],
-    { role: 'toggleDevTools', label: currentDesktopLocale().messages.toggleDevToolsMenu },
-    { type: 'separator' },
-    ...hideCommands,
-    { role: 'quit', ...(darwin ? { label: currentDesktopLocale().messages.quitApplication }
-      : process.platform === 'win32' ? { label: currentDesktopLocale().messages.exitApplication } : {}) },
-  ]
-  const devToolsF12Shortcut: MenuItemConstructorOptions = { role: 'toggleDevTools', visible: false, accelerator: 'F12' }
-  const windowsDevToolsShortcuts: MenuItemConstructorOptions[] = [
-    { role: 'toggleDevTools', visible: false },
-    devToolsF12Shortcut,
-  ]
+  const menus = new DesktopApplicationMenus({
+    development, messages: () => currentDesktopLocale().messages, window: () => mainWindow, shortcuts,
+    enteredWorkspace: () => enteredWorkspace, focus: () => { focusPrimaryWindow() },
+    showAbout, showCommands: () => commandManager.show(),
+    restart: () => {
+      if (quitting) return
+      app.relaunch()
+      quitWithoutConfirmation()
+    },
+  })
+  app.on('will-quit', () => { menus.dispose() })
   const refreshApplicationMenu = (): void => {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(process.platform === 'win32'
-      ? windowsDevToolsShortcuts : [{
-        label: darwin ? app.name : currentDesktopLocale().messages.application,
-        submenu: [...applicationItems(), devToolsF12Shortcut],
-      }, ...platformMenus()]))
+    menus.refresh()
     tray?.relabel()
   }
   refreshApplicationMenu()
@@ -853,38 +642,6 @@ async function main(): Promise<void> {
   })
 
   if (process.platform === 'win32') {
-    ipcMain.handle(DESKTOP_IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
-      assertDesktopSender(event, ['app'])
-      if (mainWindow === undefined || event.sender !== mainWindow.webContents
-        || event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('desktop menu: rejected sender')
-      if ((name !== 'application' && name !== 'edit')
-        || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)
-        || x < 0 || y < 0 || x > 100_000 || y > 100_000) throw new Error('desktop menu: invalid popup request')
-      const window = mainWindow
-      // Editor-owned history listens to key events rather than Chromium's native undo stack.
-      const editItem = (label: string, keyCode: string, modifiers: Array<'control'>, accelerator?: string): MenuItemConstructorOptions => ({
-        label,
-        ...(accelerator === undefined ? {} : { accelerator }),
-        click: () => {
-          shortcuts.sendEditingKey(keyCode, modifiers)
-        },
-      })
-      const items: MenuItemConstructorOptions[] = name === 'application' ? applicationItems() : [
-        editItem(currentDesktopLocale().messages.undo, 'Z', ['control'], 'Ctrl+Z'),
-        editItem(currentDesktopLocale().messages.redo, 'Y', ['control'], 'Ctrl+Y'),
-        { type: 'separator' },
-        editItem(currentDesktopLocale().messages.cut, 'X', ['control'], 'Ctrl+X'),
-        editItem(currentDesktopLocale().messages.copy, 'C', ['control'], 'Ctrl+C'),
-        editItem(currentDesktopLocale().messages.paste, 'V', ['control'], 'Ctrl+V'),
-        editItem(currentDesktopLocale().messages.delete, 'Delete', []),
-        { type: 'separator' },
-        editItem(currentDesktopLocale().messages.selectAll, 'A', ['control'], 'Ctrl+A'),
-      ]
-      const zoom = mainWindow.webContents.getZoomFactor()
-      return new Promise<void>((resolve) => {
-        Menu.buildFromTemplate(items).popup({ window, x: Math.round(x * zoom), y: Math.round(y * zoom), callback: resolve })
-      })
-    })
     ipcMain.on(DESKTOP_IPC.windowsAppearance, (event, _language: unknown, color: unknown, symbolColor: unknown) => {
       if (mainWindow === undefined || event.sender !== mainWindow.webContents
         || event.senderFrame !== mainWindow.webContents.mainFrame) return
@@ -907,7 +664,7 @@ async function main(): Promise<void> {
     }
   }
   const createMainWindow = (): BrowserWindow => {
-    const window = createWindow(appPreload, false, true)
+    const window = createMainApplicationWindow(appPreload, () => currentDesktopLocale().messages)
     mainWindow = window
     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
     shortcuts.attach(window)
