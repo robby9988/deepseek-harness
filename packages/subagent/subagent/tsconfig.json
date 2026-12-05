@@ -69,9 +69,6 @@
       "path": "../../interaction/permission-presets"
     },
     {
-      "path": "../../util/chunked-list"
-    },
-    {
       "path": "../../session/working-directory"
     }
   ]

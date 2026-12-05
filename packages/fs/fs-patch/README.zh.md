@@ -88,6 +88,17 @@ if (operation?.kind === 'update') {
 
 在具备 Rust 工具链的源码工作区中，`pnpm --filter @deepseek-ai/dsh-fs-patch build:native` 为当前平台构建可选加速器。Node 在其可用时加载；二进制缺失或不兼容时继续使用 TypeScript 实现。每次调用还会在 `FAST_ANYTHING_DISABLE` 非空或任意输入包含未配对的 UTF-16 代理项时使用 TypeScript。清空该环境变量会重新启用已加载的加速器。原生一致性测试直接调用编译后的扩展，尚未构建时会明确跳过。
 
+原生精确匹配路径直接读取 hunk 字符串，避免创建临时模式向量。当替换集合非空且互不重叠时，它先计算输出容量，再把保留的区间与替换内容直接写入最终字符串，不创建中间输出行向量。重叠替换保留逆序重建方式。输入转换、行切分和搜索索引仍可能分配内存；收益取决于具体工作负载。
+
+[原生对比诊断](tests/native-comparison.perf.ts) 先在 4096 个固定种子输入上检查两个预构建扩展与 TypeScript 的一致性，再报告七组人工构造工作负载的原始样本与中位数。提供使用相同 Rust 工具链、面向相同平台构建的 release 基线与候选二进制，并在仓库根目录使用 Node 24 运行：
+
+```sh
+node --experimental-transform-types packages/fs/fs-patch/tests/native-comparison.perf.ts \
+  /path/to/baseline.node /path/to/candidate.node
+```
+
+每组工作负载先预热两个扩展，再采集 11 组成对样本，交替执行顺序。计时覆盖直接扩展调用，包括 N-API 转换和结果读取；不包含解析、文件系统 I/O、分派开销或计时外的 TypeScript 对照。输出包含二进制哈希和每个样本的迭代次数。此本地诊断不设性能预算，也不测量内存；作出性能声明前，应在其他任务空闲的机器上比较结果。
+
 </details>
 
 <a id="further-exploration"></a>

@@ -101,6 +101,7 @@ const handle = await ctx.agents.create({
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：`AgentLoop` 服务、配置 schema、声明式 agent 启动、工厂注册 |
+| [`src/factory-lifecycle.ts`](src/factory-lifecycle.ts) | 工厂生命周期：停止接收工作、取消待完成的资源获取、等待启动任务与 agent 拆除结束 |
 | [`src/agent.ts`](src/agent.ts) | 具体 `ReactLoopAgent` 驱动器：收件箱、轮次／步骤状态机、取消 |
 | [`src/inbox.ts`](src/inbox.ts) | `ReactLoopInbox` 以及维护队列和领取落定的共享投影 |
 | [`src/runtime-context.ts`](src/runtime-context.ts) | 逐步骤运行时上下文快照处理 |

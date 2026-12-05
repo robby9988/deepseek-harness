@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -93,9 +94,9 @@ describe('legacy import across processes', { retry: 0 }, () => {
     }
   })
 
-  it.each(['read', 'write'])('waits for another process to import and hands off %s access', async (access) => {
+  it.each(['read', 'write'])('waits for a legacy writer and hands off %s access after import', async (access) => {
     const b = await fixture(), first = b.launch(access, 'pause')
-    expect(await first.status()).toBe('reading')
+    expect(await first.status()).toBe('owned')
     const competing = b.launch('read', 'wait')
     expect(await competing.status()).toBe('contended')
     first.child.stdin.write('continue\n')
@@ -117,14 +118,19 @@ describe('legacy import across processes', { retry: 0 }, () => {
     expect((await read.read()).events).toEqual(oneTurnLog())
   })
 
-  it('releases import ownership after process death and retries the complete import', async () => {
-    const b = await fixture(), first = b.launch('write', 'pause')
-    expect(await first.status()).toBe('reading')
+  it('releases an active importer after process death and retries its complete transaction', async () => {
+    const b = await fixture(), first = b.launch('write', 'import')
+    expect(await first.status()).toBe('importing')
     first.child.kill('SIGKILL')
     const result = await first.closed
     // Windows reports forced termination as an exit code rather than a POSIX signal.
     if (process.platform === 'win32') expect(result.code).not.toBe(0)
     else expect(result.signal).toBe('SIGKILL')
+    {
+      using db = new DatabaseSync(join(b.root, '.segments', 'sessions.sqlite'), { readOnly: true })
+      expect(db.prepare('SELECT count(*) AS count FROM sessions').get()?.count).toBe(0)
+      expect(db.prepare('SELECT count(*) AS count FROM segments').get()?.count).toBe(0)
+    }
     const retry = b.launch('write')
     expect(await retry.status()).toBe('opened')
     await retry.close()

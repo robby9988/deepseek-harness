@@ -113,3 +113,5 @@ Use `fiber.update()` for an ordinary config change and await its result for comp
 ## Lifecycle completion
 
 Service providers retain their implementations until dependent fibers finish unloading. Errors from superseded activations are logged without failing the replacement state. A disposed instance cannot access its released injections. A failed fiber requires an explicit `update()` to recover, including after its dependencies change.
+
+An effect runs its collected cleanup functions in reverse order, awaiting each asynchronous cleanup and continuing after failures. Direct effect disposal throws a single cleanup failure unchanged or an `AggregateError` containing multiple failures in cleanup order; fiber unload logs the failures and waits for the remaining cleanup. Setup errors still reach the caller unchanged. Rollback failures are logged as an `AggregateError` whose `cause` is the setup error and whose `errors` contains the cleanup failure. Repeated public disposer calls remain no-ops, while owners wait for cleanup already in progress.

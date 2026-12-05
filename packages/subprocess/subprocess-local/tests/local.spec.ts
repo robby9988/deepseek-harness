@@ -14,8 +14,7 @@ import { LinuxScopeNotStartedError, signalLinuxDirectProcess } from '../src/linu
 
 function mockWin32ForIsolatedRuntime(): void {
   vi.doMock('@deepseek-ai/dsh-win32-process', () => ({
-    loadWin32ProcessBindings: vi.fn(),
-    probeCurrentTokenJobSupport: vi.fn(),
+    probeNativeWindowsJobSupport: vi.fn(),
   }))
 }
 

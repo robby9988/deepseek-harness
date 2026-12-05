@@ -50,6 +50,8 @@ The root publishes `--dsh-frame-top-clearance` for the reserved strip (48px on m
 
 The presenter consumes resolved theme snapshots and projects them onto the document: `html { color-scheme }` for native UA chrome, `body[data-ds-dark-theme]` from the active color scheme, the theme's alias tokens, `--dsh-content-font-size`, `--dsh-code-font-size`, `--dsh-terminal-font-size`, and each non-empty `--dsh-font-family-<role>` list as inline variables on body, and one owned `<meta name="theme-color">` whose content follows the computed body background. It also refreshes that metadata when document-head style elements are installed, edited or removed. Disposing the presenter stops this observation and removes its metadata node with its other global writes.
 
+Pointer-driven light/dark changes use a radial browser View Transition when supported. The application keeps its original controls, focus and scroll positions throughout; custom themes use the same complete palette projection. A change during capture or animation cancels the transition and applies the latest snapshot immediately. Reduced motion and browsers without View Transitions switch immediately. Disposal cancels pending capture and animation before retracting global writes.
+
 -----
 
 <a id="understand-the-implementation"></a>

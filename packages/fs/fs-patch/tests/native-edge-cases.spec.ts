@@ -73,4 +73,78 @@ describe.skipIf(!nativeAvailable)('compiled applyHunks native parity', () => {
     expect(rustRes).toEqual(jsRes)
     expect(rustRes.ok).toBe(true)
   })
+
+  it.each([11, 12])('keeps exact-pass and complete-pattern priority with %i hunks', (count) => {
+    const lines = Array.from({ length: 320 }, (_, index) => `line-${index}`)
+    lines[0] = ' needle '
+    lines[100] = 'needle'
+    lines[150] = 'prefix'
+    lines[250] = 'prefix'
+    lines[251] = 'suffix'
+    const tails = Array.from({ length: count - 2 }, (_, index) => `tail-${index}`)
+    const hunks: PatchHunk[] = [
+      { lineNumber: 2, oldLines: ['needle'], newLines: ['exact'], isEndOfFile: false },
+      { lineNumber: 5, oldLines: ['prefix', 'suffix'], newLines: ['pair'], isEndOfFile: false },
+      ...tails.map(line => ({ lineNumber: 10, oldLines: [], newLines: [line], isEndOfFile: false })),
+    ]
+    const before = `${lines.join('\n')}\n`
+    const expected = [...lines]
+    expected[100] = 'exact'
+    expected.splice(250, 2, 'pair')
+    expected.push(...tails)
+    const result = nativeApply(before, hunks)
+    expect(result).toEqual({ ok: true, after: `${expected.join('\n')}\n` })
+    expect(result).toEqual(applyHunksJs(before, hunks))
+  })
+
+  it.each<{
+    name: string
+    before: string
+    hunks: PatchHunk[]
+    after: string
+  }>([
+    {
+      name: 'a retained empty source line without hunks',
+      before: 'a\n\n',
+      hunks: [],
+      after: 'a\n',
+    },
+    {
+      name: 'an empty source line without hunks',
+      before: '\n',
+      hunks: [],
+      after: '',
+    },
+    {
+      name: 'deletion of every source line',
+      before: 'a\nb\nc\n',
+      hunks: [{ lineNumber: 2, oldLines: ['a', 'b', 'c'], newLines: [], isEndOfFile: false }],
+      after: '',
+    },
+    {
+      name: 'multibyte replacement with a terminal empty line',
+      before: 'a\nb\n',
+      hunks: [{ lineNumber: 2, oldLines: ['b'], newLines: ['末🙂', ''], isEndOfFile: false }],
+      after: 'a\n末🙂\n',
+    },
+    {
+      name: 'ordered insertions before a retained empty source line',
+      before: 'a\n\n',
+      hunks: [
+        { lineNumber: 2, oldLines: [], newLines: ['first'], isEndOfFile: false },
+        { lineNumber: 4, oldLines: [], newLines: ['second'], isEndOfFile: false },
+      ],
+      after: 'a\nfirst\nsecond\n',
+    },
+    {
+      name: 'an insertion whose only line is empty',
+      before: '',
+      hunks: [{ lineNumber: 2, oldLines: [], newLines: [''], isEndOfFile: false }],
+      after: '',
+    },
+  ])('reconstructs $name', ({ before, hunks, after }) => {
+    const result = nativeApply(before, hunks)
+    expect(result).toEqual({ ok: true, after })
+    expect(result).toEqual(applyHunksJs(before, hunks))
+  })
 })

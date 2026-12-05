@@ -836,6 +836,8 @@ describe('desktop main startup', () => {
     }
     harness.popup.mock.lastCall![0].callback!()
     await edit
+    harness.app.emit('will-quit')
+    expect(harness.handlers.has(DESKTOP_IPC.windowsMenu)).toBe(false)
   })
 
   it.each(['darwin', 'linux'] as const)('declares the platform application menus, with the product File, Edit, and Window menus on macOS (%s)', async (platform) => {

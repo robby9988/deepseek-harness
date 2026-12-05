@@ -12,9 +12,9 @@ import { SyncedConfigEntry } from './synced-config.ts'
 
 /** Page-local failures do not change the Host's bundle enablement. */
 export interface ClientEntryState {
-  /** True while a snapshot, retry or code replacement is being applied. */
+  /** True while initial entries, a snapshot, retry or code replacement are being applied. */
   readonly syncing: boolean
-  /** Package ids and failure texts from the latest reconciliation; a text names its error class unless that is plain `Error`. */
+  /** Package ids and failure texts from startup or the latest reconciliation; a text names its class unless that is plain `Error`. */
   readonly failures: readonly { readonly id: string; readonly message: string }[]
 }
 
@@ -40,6 +40,7 @@ interface ModuleIndex {
 /** Numeric values mirror Cordis's const enum, which bundle loaders cannot import as a runtime object. */
 const ACTIVE = 2 as FiberState.ACTIVE
 const FAILED = 3 as FiberState.FAILED
+const UNLOADING = 5 as FiberState.UNLOADING
 
 /** Revisions and requests identify desired code; URLs only select its immutable delivery resource. */
 function entryTargets(manifest: BootManifest): string {
@@ -97,9 +98,14 @@ export class ClientEntries {
    * plugin) is logged and stays an inactive entry, so one row cannot abort startup before the boot audit.
    * @param loader - Page Loader, already configured with the module system.
    * @param manifest - Initial roster audited by the boot caller.
+   * @param observe - Optional import observer and activation audit. Creation reports without waiting for activation; the audit
+   * runs inside the initial operation, before queued graph updates or hot replacements can change the tree.
    * @returns after initial entries and their activation settle; boot owns its activation audit.
    */
-  start(loader: Loader, manifest: BootManifest): Promise<void> {
+  start(loader: Loader, manifest: BootManifest, observe?: {
+    readonly created?: (entry: Entry) => void
+    readonly settled?: () => Promise<void>
+  }): Promise<void> {
     if (this.loader !== undefined) throw new Error('client-modules: entries already started')
     this.loader = loader
     this.desired = manifest
@@ -132,8 +138,14 @@ export class ClientEntries {
       return this.queue
     }, 'client-modules: entry reconciliation')
     return this.enqueue(async () => {
+      if (this.isStopped()) return
+      this.publish({ syncing: true, failures: [] })
       const create = async ({ id }: { readonly id: string }): Promise<void> => {
-        await this.create(loader, id).catch((error: unknown) => { loader.ctx.logger.error(error) })
+        if (this.isStopped()) return
+        await this.create(loader, id, (entry) => {
+          if (this.isStopped()) return
+          try { observe?.created?.(entry) } catch (error) { loader.ctx.logger.error(error) }
+        }).catch((error: unknown) => { loader.ctx.logger.error(error) })
       }
       // The registry must be installed and its iframe factory registered before an isolated bundle executes.
       if (manifest.modules.some(row => row.isolation.script)) {
@@ -142,7 +154,10 @@ export class ClientEntries {
       }
       await Promise.all(manifest.plugins.filter(row => !this.managed.has(row.id)).map(create))
       await loader.await()
+      if (this.isStopped()) return
       for (const row of this.modules.manifest.modules) this.revisions.set(row.id, row.rev)
+      this.publish({ syncing: false, failures: await this.inactiveEntries([]) })
+      if (!this.isStopped()) await observe?.settled?.()
     })
   }
 
@@ -249,17 +264,32 @@ export class ClientEntries {
   }
 
   private current(generation: number): boolean {
-    return !this.stopped && generation === this.generation
+    return !this.isStopped() && generation === this.generation
+  }
+
+  /** Whether this owner or its Loader ancestry has started teardown. */
+  private isStopped(): boolean {
+    if (this.stopped) return true
+    let fiber = this.loader?.ctx.fiber
+    while (fiber !== undefined) {
+      if (fiber.uid === null || fiber.state === UNLOADING) return true
+      const parent = fiber.parent.fiber
+      if (parent === fiber) break
+      fiber = parent
+    }
+    return false
   }
 
   /** Keep ownership even when Loader rejects a module's plugin exports after inserting its entry. */
-  private async create(loader: Loader, id: string): Promise<void> {
+  private async create(loader: Loader, id: string, observe?: (entry: Entry) => void): Promise<void> {
     const options = { name: id }
     const entryId = loader.ensureId(options)
     try {
       await loader.create(options)
     } finally {
-      this.managed.set(id, loader.resolve(entryId))
+      const entry = loader.resolve(entryId)
+      this.managed.set(id, entry)
+      observe?.(entry)
     }
   }
 
@@ -322,18 +352,27 @@ export class ClientEntries {
       }
     }
     await loader.await()
+    await this.inactiveEntries(failures)
+    this.index.prune([...loader.entries()].map(entry => entry.options.name))
+    if (this.current(generation)) this.publish({ syncing: false, failures })
+  }
+
+  /** Append settled activation failures without repeating errors already recorded by an entry operation. */
+  private async inactiveEntries(failures: { id: string; message: string }[]): Promise<{ id: string; message: string }[]> {
     for (const [id, entry] of this.managed) {
       if (failures.some(failure => failure.id === id)) continue
       if (entry.fiber?.state === ACTIVE) continue
       try {
-        if (entry.fiber === undefined) throw new Error(`client-modules: ${id} import failed (see console)`)
+        if (entry.fiber === undefined) {
+          const error = this.modules.importError(id)
+          throw new Error(`client-modules: ${id} import failed${error === undefined ? ' (see console)' : `: ${error.message}`}`)
+        }
         await entry.fiber.await()
         failures.push({ id, message: `client-modules: ${id} is waiting for activation` })
       } catch (error) {
         failures.push({ id, message: failureText(error) })
       }
     }
-    this.index.prune([...loader.entries()].map(entry => entry.options.name))
-    if (this.current(generation)) this.publish({ syncing: false, failures })
+    return failures
   }
 }

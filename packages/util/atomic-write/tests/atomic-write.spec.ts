@@ -9,7 +9,7 @@ import { FileLockError, withFileLock, writeFileAtomic } from '../src/index.ts'
 
 const state = vi.hoisted(() => ({
   afterClaim: undefined as ((claim: string) => Promise<void>) | undefined,
-  afterRead: undefined as ((path: string) => Promise<void>) | undefined,
+  afterRead: undefined as ((path: Parameters<typeof readFile>[0]) => Promise<void>) | undefined,
   claimFailure: undefined as string | undefined,
   claimRemovalFails: false,
   lockRemovalFails: false,
@@ -25,7 +25,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     ...actual,
     readFile: (async (...args: Parameters<typeof actual.readFile>) => {
       const data = await actual.readFile(...args)
-      await state.afterRead?.(String(args[0]))
+      await state.afterRead?.(args[0])
       return data
     }) as typeof actual.readFile,
     rename: (async (...args: Parameters<typeof actual.rename>) => {

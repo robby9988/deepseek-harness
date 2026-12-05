@@ -21,8 +21,8 @@
   en: 3221d1076554001f
   zh: 29f166be6a5c04d9
 /development-guide/contributor-reference/typescript-project-layout:
-  en: 2565e66fee474462
-  zh: 3d86a44c64534654
+  en: 094c0a69a468f068
+  zh: 8f9c5ed424322a97
 /development-guide/contributor-reference/environment-variables:
   en: 9a0b2f1a520cfc68
   zh: 62c9ec565909f605
@@ -35,6 +35,9 @@
 /development-guide/contributor-reference/daily-commands:
   en: 08aa6ec1cdabfeb7
   zh: dcce5ae9d3c829d0
+/development-guide/contributor-reference/plan-and-run-local-checks:
+  en: b15115773023ae2d
+  zh: f8362fdcc8210b6d
 /development-guide/contributor-reference/profile-runs:
   en: 7ce6264a6a06dc4a
   zh: e12b684f2bef942b

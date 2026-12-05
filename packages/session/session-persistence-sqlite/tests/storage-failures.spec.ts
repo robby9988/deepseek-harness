@@ -12,7 +12,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { SessionWriteLease } from '../src/lease.ts'
 import { SqliteSessionPersistence } from '../src/persistence.ts'
-import * as plugin from '../src/index.ts'
+import * as plugin from './fixtures/inline-plugin.ts'
 import { forkSession, headSegment, insertEvent, routeOf, sharedHistory, sqliteLogs } from './fixtures/store.ts'
 import { persistenceFixture } from './fixtures/persistence.ts'
 
@@ -27,7 +27,7 @@ const event = (seq: number): SessionEvent => seq % 2 === 0
   ? { type: 'turn/start', seq: SessionSeq(seq), time: 0, data: { turn: seq / 2 + 1 } }
   : { type: 'turn/end', seq: SessionSeq(seq), time: 0, data: { turn: (seq + 1) / 2, reason: { kind: 'completed' } } }
 async function fixture() {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const { context: ctx, persistence: storage } = await fixture.mount('sqlite')
   if (!(storage instanceof SqliteSessionPersistence)) throw new Error('Missing SQLite provider')
   return { root: fixture.root, ctx, storage }

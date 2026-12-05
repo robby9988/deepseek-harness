@@ -101,6 +101,8 @@ describe('product identifiers', () => {
     'docs/upgrade-guide/v0.2.2-alpha.2/fs-observation-policy-default-off/guide.zh.md',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.md',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.zh.md',
+    'docs/upgrade-guide/v0.2.3-alpha.2/apply-patch-default-on/guide.md',
+    'docs/upgrade-guide/v0.2.3-alpha.2/apply-patch-default-on/guide.zh.md',
     'docs/user/guide/schedule.md',
     'docs/user/guide/schedule.zh.md',
     'packages/bundle/web-app/cordis.patch.yml',
@@ -108,7 +110,6 @@ describe('product identifiers', () => {
     'packages/client/ui-agent-preset/tests/components.client.spec.tsx',
     'packages/client/ui-agent-preset/tests/create-plugin-menu-item.client.spec.tsx',
     'packages/client/ui-agent-preset/tests/section-store.client.spec.ts',
-    'packages/client/ui-conversation/tests/service-orchestration.client.spec.ts',
     'packages/client/ui-entry-customization/src/client/index.ts',
     'packages/client/ui-entry-customization/tests/menu.client.spec.tsx',
     'packages/client/ui-workspace/tests/workspaces-service.client.spec.ts',
@@ -132,10 +133,23 @@ describe('product identifiers', () => {
     expect(rescopeText(scoped, file, true)).toEqual({ text, lines: 2 })
   })
 
+  it('keeps scoped schema directory components while rewriting package imports', () => {
+    const file = 'apps/web/tests/input-plugin-extensions.e2e.ts'
+    const current = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+    expect(isRescopeExcluded(file)).toBe(false)
+    expect(rescopeText(current, file)).toEqual({ text: current, lines: 0 })
+
+    const text = "const scopeDir = join(installed, 'node_modules', '@deepseek-ai')\nawait symlink(schema, join(scopeDir, 'schemastery'))\nimport Schema from 'schemastery'\n"
+    const scoped = text.replace("from 'schemastery'", "from '@deepseek-ai/schemastery'")
+    expectRoundTrip(file, text, scoped, 1)
+  })
+
   it.each([
     'apps/web/tests/creator-persona.e2e.ts',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.md',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.zh.md',
+    'docs/upgrade-guide/v0.2.3-alpha.2/apply-patch-default-on/guide.md',
+    'docs/upgrade-guide/v0.2.3-alpha.2/apply-patch-default-on/guide.zh.md',
   ])('still rewrites package imports in %s', (file) => {
     const source = "const preset = 'cordis'\nimport { Context } from 'cordis'\n"
     const text = file.endsWith('.md') ? `The \`cordis\` preset.\n\`\`\`ts\n${source}\`\`\`\n` : source
@@ -205,6 +219,8 @@ describe('product identifiers', () => {
     for (const [file, wrap] of [
       ['packages/bundle/web-app/cordis.patch.yml', (value: string) => value],
       ['docs/subsystems/extensions.md', (value: string) => `The \`cordis\` preset.\n\`\`\`yaml\n${value}\`\`\`\n`],
+      ['docs/upgrade-guide/v0.2.3-alpha.2/apply-patch-default-on/guide.md', (value: string) => `The \`cordis\` preset.\n\`\`\`yaml\n${value}\`\`\`\n`],
+      ['docs/upgrade-guide/v0.2.3-alpha.2/apply-patch-default-on/guide.zh.md', (value: string) => `\`cordis\` 预设。\n\`\`\`yaml\n${value}\`\`\`\n`],
     ] as const) {
       expectRoundTrip(file, wrap(text), wrap(scoped), 1)
     }

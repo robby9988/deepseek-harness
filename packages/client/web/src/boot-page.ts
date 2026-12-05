@@ -30,7 +30,7 @@ export class BootPage {
    * Build and attach the boot page.
    * @param container - Application mount point.
    */
-  constructor(container: HTMLElement) {
+  constructor(private readonly container: HTMLElement) {
     this.root = div(css.boot)
     this.root.dataset.dshBoot = ''
     this.card = div(css.card)
@@ -74,6 +74,11 @@ export class BootPage {
     this.render()
   }
 
+  /** Restore the boot page after the carrier has released a failed application mount. */
+  restore(): void {
+    if (this.root.parentElement !== this.container) this.container.replaceChildren(this.root)
+  }
+
   /** Detach the page before or after the UI renderer takes the mount point. */
   dispose(): void {
     this.root.remove()
@@ -89,6 +94,7 @@ export class BootPage {
       return
     }
     const report = div(css.failed)
+    report.setAttribute('role', 'alert')
     report.append(div(css.failedTitle, 'Failed to load plugins'))
     for (const id of failed) report.append(div(css.failedItem, id))
     if (this.failure !== undefined) report.append(div(css.failedItem, this.failure))

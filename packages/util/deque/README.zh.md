@@ -1,5 +1,5 @@
 ---
-description: "供 Host 和浏览器包使用的环形双端队列，提供摊销常数时间的队列操作、已移除条目的即时释放和有界空闲存储。"
+description: "为 dsh-util-values 中的共享环形 Deque 维护兼容入口。"
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-deque` 让 Host 和浏览器包可以排空长期存在的进程内队列，而无需在每次移除后移动所有剩余条目。调用方可以追加或前插条目，并以摊销常数时间从前端移除。双端队列负责条目顺序和后备存储释放；唤醒、失败、取消、容量和过载行为仍由各消费方负责。
+`dsh-deque` 通过重新导出 [`dsh-util-values`](../values/README.zh.md) 维护的类，保留已发布的 `Deque` 导入路径。新消费者从 `@deepseek-ai/dsh-util-values` 导入 `Deque`；已有的 `@deepseek-ai/dsh-deque` 导入使用同一实现。双端队列负责条目顺序和后备存储释放；唤醒、失败、取消、容量和过载行为仍由各消费方负责。
 
 ## 目录
 
@@ -55,13 +55,13 @@ while (frames.size > 0) {
 <details>
 <summary>实现细节——点击展开</summary>
 
-双端队列把条目存入环形数组。移除条目会立即清空对应槽位；按几何级数扩容并在四分之一满时缩容，使复制工作保持摊销常数时间，并防止头游标保留持续增长的空闲存储。
+此入口重新导出 [`dsh-util-values`](../values/README.zh.md) 的 `Deque`。双端队列把条目存入环形数组。移除条目会立即清空对应槽位；按几何级数扩容并在四分之一满时缩容，使复制工作保持摊销常数时间，并防止头游标保留持续增长的空闲存储。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 环形双端队列操作与后备存储生命周期 |
+| [`src/index.ts`](src/index.ts) | 重新导出共享的双端队列实现 |
 | [`tests/deque.spec.ts`](tests/deque.spec.ts) | FIFO、前插、环绕、扩容、压缩（compaction）、清空和复用覆盖 |
 | [`benchmarks/drain.ts`](benchmarks/drain.ts) | 随队列规模增长的可复现 backlog 排空计时 |
 

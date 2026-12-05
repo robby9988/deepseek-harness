@@ -14,6 +14,7 @@ import type { BuiltinLlmFailureCode, FinishReason, StreamChunk, TokenUsage, Tool
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
 import type { AssistantMessage, AssistantMessageEvent, Usage as PiUsage } from '@earendil-works/pi-ai'
 import { toPiReplayState } from './replay.ts'
+import type { PiAiHttpFailure } from './http-failure.ts'
 
 /**
  * Map pi-ai usage (reasoning folded into output by pi-ai).
@@ -38,14 +39,8 @@ export function mapUsage(usage: PiUsage): TokenUsage {
 // only that status; other wordings scan the whole message.
 const LEADING_HTTP_STATUS = /^[45]\d\d\b/
 
-// XXX(pi-ai upstream): pi-ai flattens the caught error to `error.message`
-// (api/anthropic-messages.js: `errorMessage = error instanceof Error ?
-// error.message : JSON.stringify(error)`), discarding the original Error and its
-// `cause` chain before it reaches us. undici carries the actionable transport
-// detail on `cause` (e.g. `SocketError: other side closed`) but hands the fetch
-// wrapper a bare `terminated`, so we are left pattern-matching terse words here.
-// If pi-ai ever forwards the original Error (or a fetch/dispatcher hook that lets
-// us capture the cause ourselves), classify on `code`/`cause` instead of text.
+// pi-ai discards the SDK Error and its cause chain. Native transports and
+// in-band failures without a failed HTTP response still need this text fallback.
 function classifyPiAiError(message: string): BuiltinLlmFailureCode {
   const statusSource = LEADING_HTTP_STATUS.exec(message)?.[0] ?? message
   if (/\b(?:401|403)\b/.test(statusSource)) return 'AUTH'
@@ -75,17 +70,44 @@ function classifyPiAiError(message: string): BuiltinLlmFailureCode {
   return 'PI_AI_ERROR'
 }
 
+/** Classify an observed HTTP failure; body semantics refine only request and quota failures. */
+function classifyPiAiHttpError(message: AssistantMessage, status: number, contextWindow?: number): BuiltinLlmFailureCode {
+  if (status === 401 || status === 403) return 'AUTH'
+  if (status >= 500) return 'SERVER'
+  if (status === 402) return QUOTA_EXCEEDED_CODE
+  if (status === 408) return 'TIMEOUT'
+  const text = message.errorMessage ?? ''
+  if (status === 429) return isQuotaExceededError(text) ? QUOTA_EXCEEDED_CODE : 'RATE_LIMIT'
+  if (status === 400 || status === 413) {
+    if (isContextOverflow(message, contextWindow) || isContextWindowExceededError(text)) return CONTEXT_WINDOW_EXCEEDED_CODE
+    if (isQuotaExceededError(text)) return QUOTA_EXCEEDED_CODE
+    return 'INVALID_REQUEST'
+  }
+  return `HTTP_${status}`
+}
+
 /**
  * Map a terminal pi-ai event to the harness finish reason.
  * @param message - the assistant message carried by the `done` or `error` event.
  * @param contextWindow - resolved catalog capacity for usage-based overflow detection.
- * @returns the mapped harness reason. Recognized error text, `stop` usage above
+ * @param httpFailure - actual failed response metadata; takes priority over error-text inference.
+ * @returns the mapped harness reason. Without HTTP metadata, recognized error text, `stop` usage above
  *   `contextWindow`, and zero-output `length` usage that fills the window map
  *   to `CONTEXT_WINDOW_EXCEEDED`; a `stop` with no content blocks maps to an
  *   `EMPTY_RESPONSE` error, while terminal `pending` and `deferred` states map
  *   to non-retryable `PI_AI_ERROR` failures.
  */
-export function mapStopReason(message: AssistantMessage, contextWindow?: number): FinishReason {
+export function mapStopReason(message: AssistantMessage, contextWindow?: number, httpFailure?: PiAiHttpFailure): FinishReason {
+  if (message.stopReason === 'error' && httpFailure !== undefined) {
+    return {
+      kind: 'error',
+      failure: {
+        message: message.errorMessage ?? 'pi-ai stream error',
+        code: classifyPiAiHttpError(message, httpFailure.status, contextWindow),
+        ...httpFailure,
+      },
+    }
+  }
   const piAiOverflow = isContextOverflow(message, contextWindow)
   const harnessOverflow = message.stopReason === 'error'
     && message.errorMessage !== undefined
@@ -145,6 +167,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number)
  *   in-band terminal error an aborted finish.
  * @param requestedModel - request model identity recorded for durable replay.
  * @param prefixDigest - request-context digest recorded for durable replay.
+ * @param httpFailure - reads this invocation's failed HTTP response after the terminal error arrives.
  * @returns the harness chunks, ending with `usage` then `finish`; throws
  *   `LlmError` (`STREAM_CLOSED`) if the source ends without a terminal event, or
  *   `INVALID_TOOL_ARGUMENTS` when completed tool arguments are invalid. Length-limited
@@ -156,6 +179,7 @@ export async function* toStreamChunks(
   callerSignal?: AbortSignal,
   requestedModel?: string,
   prefixDigest?: string,
+  httpFailure?: () => PiAiHttpFailure | undefined,
 ): AsyncGenerator<StreamChunk> {
   // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
   // in stream order), but we track ids per index for tool calls.
@@ -242,6 +266,7 @@ export async function* toStreamChunks(
           reason: mapStopReason(
             callerSignal?.aborted ? { ...event.error, stopReason: 'aborted' } : event.error,
             contextWindow,
+            httpFailure?.(),
           ),
         }
         return

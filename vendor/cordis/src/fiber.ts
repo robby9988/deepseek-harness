@@ -435,6 +435,11 @@ export class Fiber {
    * when the fiber unloads, whichever comes first. Calling the disposer twice
    * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
    * already disposed, and `TypeError` if `execute` returns an invalid shape.
+   * Cleanup continues after failures and awaits each asynchronous disposer.
+   * Direct disposal throws the single failure unchanged, or an `AggregateError`
+   * containing multiple failures in cleanup order. Fiber unload logs failures.
+   * Setup failures remain unchanged; rollback failures are logged with the
+   * setup failure as their cause after all collected cleanup completes.
    *
    * @param execute — the effect body; see {@link Effect} for accepted shapes.
    * @param label — effect label shown in `getEffects()` diagnostics.
@@ -455,18 +460,44 @@ export class Fiber {
     const dispose = () => {
       if (disposing) return disposalTask
       disposing = true
-      let task!: void | Promise<void>
-      for (const disposable of disposables.splice(0).reverse()) {
-        if (task) {
-          task = task.then(() => runDisposable(disposable))
-        } else {
+      const errors: unknown[] = []
+      const run = (disposable: Disposable) => {
+        try {
           const result = runDisposable(disposable)
           if (isObject(result) && 'then' in result) {
-            task = result as any
+            return Promise.resolve(result).then(
+              () => {},
+              error => { errors.push(error) },
+            )
           }
+        } catch (error) {
+          errors.push(error)
         }
       }
-      return disposalTask = task
+      const finish = () => {
+        if (errors.length === 1) throw errors[0]
+        if (errors.length > 1) throw new AggregateError(errors, 'multiple effect cleanups failed')
+      }
+      let task: Promise<void> | undefined
+      for (const disposable of disposables.splice(0).reverse()) {
+        task = task ? task.then(() => run(disposable)) : run(disposable)
+      }
+      if (task) return disposalTask = task.then(finish)
+      finish()
+    }
+
+    let rollbackErrorReported = false
+    const rollback = (reason: unknown) => {
+      const report = (error: unknown) => {
+        if (rollbackErrorReported) return
+        rollbackErrorReported = true
+        this.ctx.logger.error(new AggregateError([error], 'effect cleanup failed during rollback', { cause: reason }))
+      }
+      try {
+        return dispose()?.catch(report)
+      } catch (error) {
+        report(error)
+      }
     }
 
     const meta: EffectMeta = { label, children: [] }
@@ -504,7 +535,7 @@ export class Fiber {
       return Promise.resolve(setup).then(
         () => dispose(),
         async (reason) => {
-          await dispose()
+          await rollback(reason)
           throw reason
         },
       )
@@ -552,14 +583,10 @@ export class Fiber {
       executing = false
       setupFailed = true
       runner.epoch = false
-      let cleanup: void | Promise<void>
       try {
-        cleanup = finalizeDisposal(dispose)
+        finalizeDisposal(() => rollback(reason))
       } finally {
         rejectSetup?.(reason)
-      }
-      if (isObject(cleanup) && 'then' in cleanup) {
-        cleanup.catch(error => this.ctx.logger.error(error))
       }
       throw reason
     }
@@ -570,9 +597,9 @@ export class Fiber {
 
     // prevent unhandled rejection — both from `task` itself and from the
     // disposer chain if it fails to settle cleanly.
-    task?.catch(() => {
-      if (!runner.epoch) return dispose()
-      return finalizeDisposal(dispose)
+    task?.catch((reason) => {
+      if (!runner.epoch) return rollback(reason)
+      return finalizeDisposal(() => rollback(reason))
     }).catch((error) => this.ctx.logger.error(error))
 
     const disposeAsync = () => {
@@ -580,6 +607,7 @@ export class Fiber {
       runner.epoch = false
       return finalizeDisposal(dispose)
     }
+    effectInertia.set(disposeAsync, () => inFlight)
     wrapper.then = async (onFulfilled, onRejected) => {
       return Promise.resolve(task)
         .then(() => disposeAsync)

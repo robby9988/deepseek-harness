@@ -81,6 +81,13 @@ jobs:
           python-version: '3.12'
           architecture: x64
 
+      - name: Prepare pinned Windows process toolchain
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup target add --toolchain 1.100.1 x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Check toolchain and runner resources
         run: |
           $ErrorActionPreference = 'Stop'
@@ -132,6 +139,11 @@ jobs:
           pnpm run package:desktop:win:x64:unsigned --standalone --check --build-version $env:BUILD_VERSION
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Build Windows process addon
+        run: |
+          pnpm run build:native-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Run focused native Windows regressions
         run: |
           # cli-launcher executes the generated dsh.cmd with the fork's actual executable name.
@@ -141,7 +153,9 @@ jobs:
             'apps/desktop/tests/installer-packaging.spec.ts',
             'apps/desktop/tests/main-startup.spec.ts',
             'apps/desktop/tests/package-target-stages.spec.ts',
-            'apps/desktop/tests/package-target.spec.ts'
+            'apps/desktop/tests/package-target.spec.ts',
+            'packages/subprocess/subprocess-local/tests/native-windows.spec.ts',
+            'packages/subprocess/subprocess-local/tests/control.spec.ts'
           )
           pnpm exec vitest run --maxWorkers=2 @specs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

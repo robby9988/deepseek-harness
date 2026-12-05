@@ -60,10 +60,10 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
   const options = welcomeWindowOptions(process.platform, locale)
   const window = new BrowserWindow(options)
   disposeActiveHandlers?.()
-  let active = true
+  const ownership = { active: true }
   const disposeHandlers = (): void => {
-    if (!active) return
-    active = false
+    if (!ownership.active) return
+    ownership.active = false
     for (const channel of [
       WELCOME_IPC.takeNotice, WELCOME_IPC.saveApiKey,
       WELCOME_IPC.skip, WELCOME_IPC.start, WELCOME_IPC.cancel, WELCOME_IPC.copyLink,
@@ -74,7 +74,7 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
   }
   disposeActiveHandlers = disposeHandlers
   const assertSender = (event: IpcMainInvokeEvent): void => {
-    if (!active || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) {
+    if (!ownership.active || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) {
       throw new Error('desktop welcome: rejected action from an unowned frame')
     }
   }
@@ -109,7 +109,7 @@ export async function openWelcomeWindow(locale: DesktopLocale, operations: Welco
     if (!window.isDestroyed()) window.destroy()
     throw error
   }
-  if (active && !window.isDestroyed()) {
+  if (ownership.active && !window.isDestroyed()) {
     window.show()
   }
   return window

@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-调用方可以校验无损 JSON、读取流式参数、创建分离的 JSON 快照、冻结待发布值、比较 JSON 兼容数据，或终止不可达分支，而无需导入某个能力包。每次流式调用使用独立的 `PartialArguments` 读器；`PartialArguments.EMPTY` 是不含字段的共用封存视图。
+调用方可以校验无损 JSON、读取流式参数、创建分离的 JSON 快照、冻结待发布值、比较 JSON 兼容数据、排空进程内队列，或终止不可达分支，而无需导入某个能力包。每次流式调用使用独立的 `PartialArguments` 读器；`PartialArguments.EMPTY` 是不含字段的共用封存视图。
 
 ## 目录
 
@@ -55,6 +55,10 @@ const snapshot = snapshotJsonValue(input) as JsonValue
 
 在封闭可辨识联合类型的 default 分支中使用 `assertNever(value, context?)`。新增变体会让每个穷尽 switch 在 TypeScript 编译时失败；如果某个运行时值逃过了声明类型，该函数会抛出带可选上下文标签的错误。
 
+### 保留排队值
+
+`Deque<T>` 以摊销常数时间提供尾部追加、前端插入和前端移除操作。移除条目会立即释放其引用。调用方在移除类型包含 `undefined` 的值前检查 `size`，并负责队列上限、取消和过载行为。[`dsh-deque` 入口](../deque/README.zh.md)重新导出同一个类。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -71,6 +75,7 @@ JSON 校验器为每个正在遍历的容器保留一个位置，每次读取一
 |---|---|
 | [`src/index.ts`](src/index.ts) | JSON 值类型、普通原型识别、校验与快照遍历、结构相等、深度冻结、弱键/强值关联和穷尽联合类型失败 |
 | [`src/partial-json.ts`](src/partial-json.ts) | 懒扫描顶层参数，并检测已读取答案的变化 |
+| [`src/deque.ts`](src/deque.ts) | 环形双端队列操作与后备存储生命周期 |
 
 </details>
 

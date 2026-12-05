@@ -42,6 +42,8 @@ Electron generates a fresh random credential for each owned Host process. After 
 
 Desktop binds `127.0.0.1`, the address Electron dials for the ready URL and the WebSocket credential filter. WebSocket streams use `ws:` or `wss:` according to the Host listener; credentials require matching authority and scheme.
 
+Authenticated HTTP and WebSocket forwarding requires a ready Host. Stopping a Host immediately revokes its transport credentials; a late cleanup from that attempt cannot revoke a replacement connection. Packaged shell documents and Web assets remain available while the backend starts or stops.
+
 The first application-menu command, **About DeepSeek Harness**, opens Electron's native About panel with the application icon, product name, and installed release version. The menu follows the Desktop shell locale. On macOS, Hide, Hide Others, Show All, and Quit use localized labels; Hide and Quit include the DeepSeek Harness product name. These commands retain their native actions and shortcuts. macOS reads the icon from its application bundle, so an unpackaged development launch displays Electron's icon; Windows receives the packaged PNG.
 
 Desktop’s local native directory flow opens an Electron folder dialog attached to the application window, restoring, showing, and focusing that window first. Concurrent requests share one dialog; cancellation returns no path and failures remain retryable. Ordinary Web uses the Host chooser. Browse mode lists Host directories. On Linux without zenity or kdialog, automatic selection uses browse instead of the Electron dialog.
@@ -189,6 +191,8 @@ macOS and Linux GUI launches inherit only the session manager's environment, wit
 <a id="develop"></a>
 
 ## Develop
+
+The main process coordinates product startup and shutdown. [The backend controller](src/backend-controller.ts) owns Host attempts, [the transport](src/transport.ts) owns authentication and request routing, [the window factory](src/main-window.ts) owns native chrome and document navigation, and [the menu owner](src/application-menus.ts) owns native menus and their popup endpoint. Window closure retains the existing background-running behavior; final application shutdown removes the menu endpoint.
 
 The development application menu offers Reload Page (Cmd+R on macOS, Ctrl+R elsewhere) and Restart App and Host. Restart waits for Host shutdown before relaunching Electron and starting a new Host; neither action rebuilds source files.
 

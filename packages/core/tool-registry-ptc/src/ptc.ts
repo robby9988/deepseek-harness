@@ -639,7 +639,7 @@ export function createRunCodeTransport(
               throw new Error('Image output was removed by a tool output policy.\n'
                 + extractTextContent(outcome.content, { separator: '\n' }))
             }
-            if (name === 'read_image' || images.length > 1) throw new Error('Image-producing tools must return exactly one image')
+            throw new Error('Image-producing tools must return exactly one image')
           }
           if (outcome.value !== null && typeof outcome.value === 'object'
             && outcome.content.every(block => block.type === 'text')) {

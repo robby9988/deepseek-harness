@@ -76,7 +76,7 @@ describe('experimental Inspector through a real Loader composition', () => {
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-host-webserver', WebServer],
       ['fixture:connection', (ctx: Context) => { new ConnectionAuthentication(ctx); new HostConnectionService(ctx, []) }],
-      [inspector.name!, Inspector],
+      [inspector.name, Inspector],
     ])
     context.loader.internal = {
       version: 'v2',

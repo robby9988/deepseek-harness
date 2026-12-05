@@ -27,11 +27,14 @@
   en: 0a4f5896df9f2fab
   zh: e7d0d6cddd7a59e7
 /deepseek-ai-dsh-typert-generator/use-this-package/running-generation-inside-a-tsdown-build:
-  en: 15ecce4f32b7a8c0
-  zh: c7d6b449d7b20338
+  en: b40c81e7fa1a23e1
+  zh: 8c1c85efbbe89512
 /deepseek-ai-dsh-typert-generator/use-this-package/generating-without-a-bundler:
-  en: cf6893be24bdc495
-  zh: dafc23e2d2e8553e
+  en: 968792f4dfcc3d5a
+  zh: a70b10dd08110b89
+/deepseek-ai-dsh-typert-generator/use-this-package/artifact-consistency-and-failures:
+  en: 9aa517e233d97abc
+  zh: 2261e7ac794da417
 /deepseek-ai-dsh-typert-generator/understand-the-implementation:
   en: b90762df7a978580
   zh: 123ab225a2b5df2a
@@ -39,8 +42,8 @@
   en: 0a515742229bf442
   zh: dfd2c5eddd943af9
 /deepseek-ai-dsh-typert-generator/understand-the-implementation/source-map:
-  en: 89d9205446b496a6
-  zh: d7bcae876c1905ec
+  en: 8260360545d0d177
+  zh: 61f8733a9d85aee2
 /deepseek-ai-dsh-typert-generator/understand-the-implementation/analysis-and-faces:
   en: a844aafcafbc27b6
   zh: 8efe7d472361bbc2

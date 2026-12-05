@@ -33,9 +33,8 @@ Each package provides one primitive or one data set; open a package page for how
 | [`plugin-market-index/`](plugin-market-index/README.md) | Validates plugin market index format 1 and builds pinned install arguments |
 | [`official-bundles/`](official-bundles/README.md) | Lists the official bundle and plugin packages the installation ships, offers, installs on demand, retires, and the plugin manager protects or presents |
 | [`crypto/`](crypto/README.md) | Mints RFC 9562 v4 UUIDs from the cross-runtime `crypto.getRandomValues` primitive |
-| [`deque/`](deque/README.md) | Provides amortized constant-time queue operations with bounded vacant storage |
-| [`chunked-list/`](chunked-list/README.md) | Retains immutable list versions with bounded append copying and checkpoint validation |
-| [`values/`](values/README.md) | Validates, snapshots, compares, and freezes lossless JSON-compatible values |
+| [`deque/`](deque/README.md) | Maintains the published compatibility import for the shared Deque |
+| [`values/`](values/README.md) | Owns the shared Deque and validates, snapshots, compares, and freezes lossless JSON-compatible values |
 | [`home-paths/`](home-paths/README.md) | Resolves the single Harness home and joins shared user-data paths |
 | [`http-proxy/`](http-proxy/README.md) | Resolves one outbound proxy policy and installs it for `fetch`, SDK agents, and spawned children |
 | [`launch-environment/`](launch-environment/README.md) | Frozen launch environment that remembers which layer supplied each value |

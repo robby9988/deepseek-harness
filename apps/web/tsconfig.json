@@ -146,8 +146,6 @@
     "tests/menu-material.e2e.ts",
     "tests/desktop-locale.e2e.ts",
     "tests/settings-import.e2e.ts",
-    "tests/desktop-updates.e2e.ts",
-    "tests/desktop-channel.e2e.ts",
     "tests/developer-tools-settings.e2e.ts",
     "tests/models-settings.e2e.ts",
     "tests/model-row-drop.e2e.ts",

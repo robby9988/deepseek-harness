@@ -23,7 +23,7 @@ Web Client 是由独立加载插件组装而成的浏览器侧 Cordis 应用。�
 
 Host 把组合后的 `WebBootGraph` 写入 `window.__DSH_BOOT__`，并在 parser-preloaded script 执行前安装浏览器 module-loader facade。模块系统是一张 lazy CommonJS 表：加载 bundle 只注册 factory；materialize entry 时才以同步 `require` 运行 factory，并解析 platform module 和已声明的动态依赖。
 
-Web boot kernel 创建模块系统、预取 `immediately` entry、挂载 vendored Cordis Loader，再创建图中的每个 entry。Cordis service injection 决定激活顺序；module graph 顺序只决定同步 import 能否被 materialize。完整 roster 到达 settled 状态且启动审计通过后（浏览器必需名单中的 entry 未激活会拒绝启动；其他未激活 entry 输出一条控制台警告），`ui-renderer` hydrate 不依赖框架的 boot DOM，并调用唯一一次 context 级 `renderSlot('root')`。[Client Modules](client-modules.zh.md)负责 graph、bundle route、cache revision 与 loader 细节。
+Web boot kernel 创建模块系统、预取 `immediately` entry、挂载 vendored Cordis Loader，并启动图中的每个 entry。必需包及其声明的依赖闭包优先导入；Cordis 服务注入决定实际就绪状态。图中存在的必需 entry 全部激活后，`ui-renderer` hydrate 不依赖框架的 boot DOM，并调用唯一一次 context 级 `renderSlot('root')`。可选 entry 继续由同一所有者激活，之后仍可添加 UI。完整名册审计仍会拒绝未激活的必需 entry，并在保留可用应用的同时发布可选失败。该审计先于可能改变初始插件树的排队 HMR 或图更新运行。[Client Modules](client-modules.zh.md)负责 graph、bundle route、cache revision 与 loader 细节。
 
 Modules 使用启动载体的脚本加载器执行 Main Realm 的脚本。只有启动图中请求了[脚本隔离](../../packages/client/modules/README.zh.md#script-isolated-packages)时，才会先激活 Realm 提供方，再加载其余条目。Modules 保存可选的元信息生产函数并发布模块记录变化；[UI Renderer](../../packages/client/ui-renderer/README.zh.md) 求值样式描述并持有其主文档安装。资源生命周期是模块级，而不是 Slot 或组件挂载协议。
 

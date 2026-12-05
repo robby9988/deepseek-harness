@@ -7,7 +7,7 @@ import { meta, oneTurnLog } from '../../session-persistence/tests/contract.ts'
 import { persistenceFixture } from './fixtures/persistence.ts'
 
 it('retries WAL activation after a competing initializer releases its lock', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const backend = await fixture.mount('sqlite')
   await mkdir(join(fixture.root, '.segments'))
   const blocker = new DatabaseSync(join(fixture.root, '.segments', 'sessions.sqlite'))
@@ -39,7 +39,7 @@ it('retries WAL activation after a competing initializer releases its lock', asy
 })
 
 it('reports a lock that outlasts the WAL activation wait budget instead of calling the file damaged', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const backend = await fixture.mount('sqlite', 'none', 'report')
   const busy = Object.assign(new Error('database is locked'), { errcode: 5 })
   let attempts = 0
@@ -67,7 +67,7 @@ it.each([
   new Error('journal mode failed'),
   Object.assign(new Error('database table is locked'), { errcode: 6 }),
 ])('propagates WAL failures other than SQLite busy (%s)', async (failure) => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const backend = await fixture.mount('sqlite')
   // oxlint-disable-next-line typescript/unbound-method -- Forwarded with the intercepted connection as receiver.
   const execute = DatabaseSync.prototype.exec
@@ -80,7 +80,7 @@ it.each([
 })
 
 it('initializes the schema once when two providers create Sessions simultaneously', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const first = await fixture.mount('sqlite')
   const second = await fixture.mount('sqlite')
   const writers = await Promise.all([
@@ -93,7 +93,7 @@ it('initializes the schema once when two providers create Sessions simultaneousl
 })
 
 it('enables WAL before publishing the schema to a concurrent reader', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const backend = await fixture.mount('sqlite')
   let snapshot: DatabaseSync | undefined
   // oxlint-disable-next-line typescript/unbound-method -- Forwarded with its database receiver.

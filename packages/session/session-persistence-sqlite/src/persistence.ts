@@ -84,8 +84,11 @@ export class SqliteSessionPersistence extends SessionPersistence {
     this.jsonl = jsonl
     this.migration = new LegacySessionMigration(jsonl, this.sqlite,
       async id => await this.selected(id) !== undefined, id => this.publish(id))
-    this.sqlite.install(owner, () => this.migration.close())
+    this.sqlite.install(owner, () => this.stopImports())
   }
+
+  /** Stop waiting legacy imports before the worker drains accepted requests. @returns completed import cleanup. @internal */
+  stopImports(): Promise<void> { return this.migration.close() }
 
   /**
    * Initialize SQLite before a Session is created or opened.

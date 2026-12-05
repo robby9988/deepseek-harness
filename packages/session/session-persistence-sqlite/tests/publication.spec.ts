@@ -26,7 +26,7 @@ const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: SessionId('
 const event = (seq: number): SessionEvent<'turn/start'> => ({ type: 'turn/start', seq: SessionSeq(seq), time: 0, data: { turn: seq + 1 } })
 
 it('serves a committed Session without its routing record to a fresh provider', async () => {
-  const fixture = await persistenceFixture(), root = fixture.root
+  const fixture = await persistenceFixture('inline'), root = fixture.root
   const { context: first } = await fixture.mount('sqlite')
   const writer = await first.sessionPersistence.create(header)
   faults.routes = true
@@ -55,7 +55,7 @@ it('serves a committed Session without its routing record to a fresh provider', 
 })
 
 it('reports a live routing failure and retains its rejected durability checkpoint', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const { context: ctx } = await fixture.mount('sqlite')
   const reported = Promise.withResolvers<undefined>()
   // oxlint-disable-next-line typescript/unbound-method -- Forwarded with its store receiver.
@@ -77,7 +77,7 @@ it('reports a live routing failure and retains its rejected durability checkpoin
 })
 
 it('reopens an empty committed Session after routing publication fails', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const { persistence } = await fixture.mount('sqlite')
   const writer = await persistence.create(meta('empty-publication'))
   faults.routes = true
@@ -92,7 +92,7 @@ it('reopens an empty committed Session after routing publication fails', async (
 })
 
 it('uses the committed import when routing publication fails after the import transaction', async () => {
-  const fixture = await persistenceFixture()
+  const fixture = await persistenceFixture('inline')
   const legacy = await fixture.mount('jsonl')
   const header = meta('import-publication')
   const writer = await legacy.persistence.create(header)

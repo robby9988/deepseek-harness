@@ -65,10 +65,10 @@ Host 会快照每个已构建插件入口 bundle，并把每个调度阶段的�
 **第二阶段——插件面。**
 
 1. 内核挂载 vendored Loader，在任何 entry 存在之前就把模块系统注入为 `internal`。顺序有讲究：`tree.import` 的裸 import 兜底分支在浏览器里绝不能跑到。
-2. 它统一创建每个 graph row。Import modules row 会返回记忆化的 bootstrap exports，其 `apply()` 读取该树的 `Loader.internal`，把同一个实例提供为 `ctx.modules`；需要该 service 的 row 会保持 PENDING 直至此时，因此 modules row 无需特殊创建位置。渲染组装是由 `dsh-client-ui-renderer` 提供的普通 host graph row；内核不追加组装伪 entry。
-3. Graph 顺序治理同步 factory 可用性；Cordis 激活与之独立，仍经服务等待推进。
-4. `settled` = 每个 entry 已创建 + `loader.await()` 完全停稳 + 启动审计。审计列出每个 import 失败、FAILED 或 PENDING 的 fiber 及其激活错误或缺失的服务。它存在的理由：cordis 的 inject 等待没有超时。浏览器必需名单中的 entry 未激活会拒绝启动；其他未激活 entry 输出一条控制台警告（[启动策略](2026-09-09-consumer-owned-startup-strictness.zh.md)）。
-5. 不依赖框架的 loading 页经 `internal/status` 投影真实 fiber 状态。审计接受插件树后，内核调用 `ctx.uiRenderer.mount(container)`，一次切换到真实 UI。
+2. 它通过同一个条目所有者创建每个 graph row，优先处理必需包、immediate 包及其包级 `inject` 与 `external` 元数据的传递闭包。Import modules row 会返回记忆化的 bootstrap exports，其 `apply()` 将该树的 `Loader.internal` 提供为 `ctx.modules`。渲染组装仍是普通 host graph row `dsh-client-ui-renderer`；内核拥有具有作用域的挂载 effect，而不添加另一条组装 entry。
+3. 模块请求决定同步 factory 可用性；Cordis 服务注入决定就绪状态。每个已配置 entry 都会启动，因此包元数据未列出的服务提供方仍可激活必需消费者。`ready` 在图中存在的必需 entry 全部激活后兑现；不含必需名称时则在完整名册稳定后兑现。
+4. `settled` = 每个 entry 已创建 + `loader.await()` 完全停稳 + 启动审计。审计在初始串行条目操作内运行，先于排队的图更新或热替换。它诊断导入失败、激活错误与缺失服务。必需项失败会拒绝启动；可选项失败输出一条控制台警告，并写入页面插件诊断（[启动策略](2026-09-09-consumer-owned-startup-strictness.zh.md)）。
+5. 不依赖框架的 loading 页经 `internal/status` 投影真实 fiber 状态，直到 `ready`。内核随后调用 `ctx.uiRenderer.mount(container)`，无关 entry 继续激活。如果完整初始名册审计发现必需 entry 未激活，内核会释放该挂载并恢复失败呈现；可选项失败保留应用。初始名册稳定后，图更新继续遵循既有 Loader/HMR 生命周期。释放会取消就绪等待，并等待其拥有的条目及传输工作结束，防止延迟挂载。
 
 样式元信息及 renderer 所有权遵循[模块元信息决定](2026-11-05-client-module-metadata.zh.md)；模块加载保存生产函数而不求值。
 

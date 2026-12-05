@@ -1,0 +1,7 @@
+version: 1
+scenario: pi-ai-http-error-retry-current
+profile: headless
+composition: retry
+recording: authored
+header:
+  class: retry

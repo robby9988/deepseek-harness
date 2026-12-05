@@ -10,7 +10,6 @@ flowchart TD
   subgraph group_util["packages/util"]
     pkg_atomic_write["atomic-write"]
     pkg_brand["brand"]
-    pkg_chunked_list["chunked-list"]
     pkg_deque["deque"]
     pkg_error["error"]
     pkg_home_paths["home-paths"]
@@ -1589,7 +1588,6 @@ flowchart TD
 | `package` | `group` | `peerDependencies` |
 | --- | --- | --- |
 | [`brand`](../packages/util/brand) | `util` | — |
-| [`chunked-list`](../packages/util/chunked-list) | `util` | — |
 | [`deque`](../packages/util/deque) | `util` | — |
 | [`error`](../packages/util/error) | `util` | — |
 | [`home-paths`](../packages/util/home-paths) | `util` | — |

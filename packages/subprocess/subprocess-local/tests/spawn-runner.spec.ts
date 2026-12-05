@@ -16,8 +16,7 @@ import { join, posix, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 import type {
-  CurrentTokenProcessBindings,
-  NativePtr,
+  NativeWindowsJob,
 } from '@deepseek-ai/dsh-win32-process'
 import {
   cleanupLinuxLaunchFiles,
@@ -90,21 +89,24 @@ function hostArgument(host: FakeRunnerHost): Parameters<typeof runSpawnRunner>[2
   return host as unknown as Parameters<typeof runSpawnRunner>[2]
 }
 
-function internals(overrides: Partial<SpawnRunnerInternals> = {}): SpawnRunnerInternals {
-  return {
-    execve: vi.fn(() => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }) }),
-    loadWin32ProcessBindings: vi.fn(() => ({} as CurrentTokenProcessBindings)),
-    spawnCurrentTokenJobProcess: vi.fn(() => ({
-      pid: 123,
-      process: 10n as NativePtr,
-      job: 20n as NativePtr,
-    })),
-    closeFileDescriptor: vi.fn(),
-    resolveWindowsExecutable: vi.fn(() => 'C:\\resolved\\tool.exe'),
+type TestInternals = SpawnRunnerInternals & NativeWindowsJob
+
+function internals(overrides: Partial<TestInternals> = {}): TestInternals {
+  const job: NativeWindowsJob = {
+    pid: 123,
     pollProcessExit: vi.fn(() => 0),
     isJobEmpty: vi.fn(() => true),
-    terminateJob: vi.fn(),
-    closeHandleChecked: vi.fn(),
+    terminate: vi.fn(),
+    closeProcess: vi.fn(),
+    closeJob: vi.fn(),
+    ...overrides,
+  }
+  return {
+    ...job,
+    execve: vi.fn(() => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }) }),
+    spawnNativeWindowsJob: vi.fn(() => job),
+    closeFileDescriptor: vi.fn(),
+    resolveWindowsExecutable: vi.fn(() => 'C:\\resolved\\tool.exe'),
     ...overrides,
   }
 }
@@ -629,14 +631,11 @@ describe('Linux one-shot exec bootstrap', () => {
 describe('Windows Job runner protocol owner', () => {
   it('publishes a Node-shaped path-search miss before loading Win32 bindings', async () => {
     const host = new FakeRunnerHost()
-    const loadWin32ProcessBindings = vi.fn(() => ({} as CurrentTokenProcessBindings))
     const native = internals({
-      loadWin32ProcessBindings,
       resolveWindowsExecutable: vi.fn(() => undefined),
     })
     await runWindows(host, native)
-    expect(loadWin32ProcessBindings).not.toHaveBeenCalled()
-    expect(native.spawnCurrentTokenJobProcess).not.toHaveBeenCalled()
+    expect(native.spawnNativeWindowsJob).not.toHaveBeenCalled()
     expect(host.sent).toEqual([{
       type: 'error',
       error: {
@@ -662,7 +661,7 @@ describe('Windows Job runner protocol owner', () => {
     ] as const) {
       const host = new FakeRunnerHost()
       await runWindows(host, internals({
-        spawnCurrentTokenJobProcess: vi.fn(() => { throw new Win32Error('CreateProcessW', win32Code) }),
+        spawnNativeWindowsJob: vi.fn(() => { throw new Win32Error('CreateProcessW', win32Code) }),
       }), undefined, [program, 'literal arg'])
       const syscall = enriched ? `spawn ${program}` : 'spawn'
       expect(host.sent).toMatchObject([{
@@ -718,7 +717,7 @@ describe('Windows Job runner protocol owner', () => {
       undefined,
       { SAFE: 'bootstrap' },
     )
-    expect(native.spawnCurrentTokenJobProcess).toHaveBeenCalledWith(expect.anything(), {
+    expect(native.spawnNativeWindowsJob).toHaveBeenCalledWith({
       command: 'tool.exe', applicationName: 'C:\\resolved\\tool.exe', args: ['literal arg'], cwd: 'C:\\target',
       env: { TARGET: 'yes', dsh_subprocess_runner: 'restored' },
       stdio: { stdin: 4, stdout: 5, stderr: 6 },
@@ -727,8 +726,8 @@ describe('Windows Job runner protocol owner', () => {
     expect(closeFileDescriptor).toHaveBeenNthCalledWith(1, 4)
     expect(closeFileDescriptor).toHaveBeenNthCalledWith(2, 5)
     expect(closeFileDescriptor).toHaveBeenNthCalledWith(3, 6)
-    expect(native.closeHandleChecked).toHaveBeenCalledWith(expect.anything(), 10n, 'ordinary direct process')
-    expect(native.closeHandleChecked).toHaveBeenCalledWith(expect.anything(), 20n, 'ordinary process Job')
+    expect(native.closeProcess).toHaveBeenCalledOnce()
+    expect(native.closeJob).toHaveBeenCalledOnce()
     expect(host.sent).toEqual([{ type: 'target-exit', exitCode: 0 }])
     expect(host.exitCode).toBe(0)
     expect(host.env).toEqual({ SAFE: 'bootstrap' })
@@ -762,14 +761,14 @@ describe('Windows Job runner protocol owner', () => {
   it('exhausts target-exit and strict error results, including start cancellation', async () => {
     const spawnHost = new FakeRunnerHost()
     await runWindows(spawnHost, internals({
-      spawnCurrentTokenJobProcess: vi.fn(() => { throw new Win32Error('CreateProcessW', 2) }),
+      spawnNativeWindowsJob: vi.fn(() => { throw new Win32Error('CreateProcessW', 2) }),
     }))
     expect(spawnHost.sent).toMatchObject([{ type: 'error', error: { code: 'ENOENT', path: 'tool.exe' } }])
     expect(spawnHost.exitCode).toBe(0)
 
     const runnerHost = new FakeRunnerHost()
     await runWindows(runnerHost, internals({
-      loadWin32ProcessBindings: vi.fn(() => { throw new Error('binding failed') }),
+      spawnNativeWindowsJob: vi.fn(() => { throw new Error('binding failed') }),
     }))
     expect(runnerHost.sent).toMatchObject([{ type: 'error', error: { message: 'binding failed' } }])
     expect(runnerHost.exitCode).toBe(127)
@@ -787,7 +786,7 @@ describe('Windows Job runner protocol owner', () => {
         message: 'subprocess target start was cancelled',
       },
     }])
-    expect(native.spawnCurrentTokenJobProcess).not.toHaveBeenCalled()
+    expect(native.spawnNativeWindowsJob).not.toHaveBeenCalled()
   })
 
   it('cancels after accepting start but before target commit', async () => {
@@ -804,7 +803,7 @@ describe('Windows Job runner protocol owner', () => {
         message: 'subprocess target start was cancelled',
       },
     }])
-    expect(native.spawnCurrentTokenJobProcess).not.toHaveBeenCalled()
+    expect(native.spawnNativeWindowsJob).not.toHaveBeenCalled()
   })
 
   it('does not create a target after pre-commit IPC disconnect', async () => {
@@ -815,8 +814,8 @@ describe('Windows Job runner protocol owner', () => {
     host.disconnect()
     await running
     await new Promise<void>((resolveImmediate) => { setImmediate(resolveImmediate) })
-    expect(native.spawnCurrentTokenJobProcess).not.toHaveBeenCalled()
-    expect(native.terminateJob).not.toHaveBeenCalled()
+    expect(native.spawnNativeWindowsJob).not.toHaveBeenCalled()
+    expect(native.terminate).not.toHaveBeenCalled()
     expect(host.exitCode).toBe(127)
   })
 
@@ -828,8 +827,8 @@ describe('Windows Job runner protocol owner', () => {
     await new Promise<void>((resolveImmediate) => { setImmediate(resolveImmediate) })
     host.disconnect()
     await running
-    expect(native.terminateJob).toHaveBeenCalledWith(expect.anything(), 20n, 1)
-    expect(native.closeHandleChecked).toHaveBeenCalledWith(expect.anything(), 20n, 'ordinary process Job cleanup')
+    expect(native.terminate).toHaveBeenCalledWith(1)
+    expect(native.closeJob).toHaveBeenCalled()
     expect(host.exitCode).toBe(127)
   })
 
@@ -841,7 +840,7 @@ describe('Windows Job runner protocol owner', () => {
     await new Promise<void>((resolveImmediate) => { setImmediate(resolveImmediate) })
     host.emit('message', { type: 'terminate' })
     host.emit('message', { type: 'terminate' })
-    expect(native.terminateJob).toHaveBeenCalledWith(expect.anything(), 20n, 1)
+    expect(native.terminate).toHaveBeenCalledWith(1)
     host.disconnect()
     await running
 
@@ -849,12 +848,8 @@ describe('Windows Job runner protocol owner', () => {
     sendFailureHost.sendFailure = new Error('send failed')
     const sendFailureNative = internals({ isJobEmpty: vi.fn(() => false) })
     await runWindows(sendFailureHost, sendFailureNative)
-    expect(sendFailureNative.terminateJob).toHaveBeenCalledWith(expect.anything(), 20n, 1)
-    expect(sendFailureNative.closeHandleChecked).toHaveBeenCalledWith(
-      expect.anything(),
-      20n,
-      'ordinary process Job cleanup',
-    )
+    expect(sendFailureNative.terminate).toHaveBeenCalledWith(1)
+    expect(sendFailureNative.closeJob).toHaveBeenCalled()
     expect(sendFailureHost.exitCode).toBe(127)
   })
 
@@ -863,7 +858,7 @@ describe('Windows Job runner protocol owner', () => {
     const failed = internals({
       pollProcessExit: vi.fn(() => undefined),
       isJobEmpty: vi.fn(() => false),
-      terminateJob: vi.fn(() => { throw new Error('terminate Job failed') }),
+      terminate: vi.fn(() => { throw new Error('terminate Job failed') }),
     })
     const failedRun = runSpawnRunner(
       WINDOWS_RUNNER_SELECTION,
@@ -949,9 +944,7 @@ describe('Windows Job runner protocol owner', () => {
       host.emit('message', { type: 'terminate' })
       host.disconnect()
       await running
-      expect(native.closeHandleChecked).toHaveBeenCalledWith(
-        expect.anything(), 10n, 'ordinary direct process cleanup',
-      )
+      expect(native.closeProcess).toHaveBeenCalled()
     } finally {
       interval.mockRestore()
     }

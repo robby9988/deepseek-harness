@@ -40,6 +40,7 @@ import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-token-meter'
 import type {} from '@deepseek-ai/dsh-plan-mode'
+import { CODING_IDENTITY, CODING_PERSONA } from './fixtures/coding-persona.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url))
 const { boot } = createRequire(import.meta.url)(join(REPO_ROOT, 'packages/boot/app-boot/lib/index.js')) as typeof import('@deepseek-ai/dsh-app-boot')
@@ -125,6 +126,13 @@ async function bootWeb(
     // Fixed Session IDs must stay inside this boot's temporary profile root.
     { id: 'session-persistence-jsonl', config: { root: join(profileHome, 'sessions') } },
     { id: 'attachment-local', config: { dshHome: profileHome } },
+    // The complete tool catalog needs a ready search route without personal credentials.
+    { id: 'web', config: { searchProvider: 'web-presets-search' } },
+    { insert: [{
+      id: 'web-presets-search',
+      name: fileURLToPath(new URL('./fixtures/web-presets-search.mjs', import.meta.url)),
+      config: { ready: true },
+    }] },
     // Host rows with side effects outside this process: a bound port and a served
     // asset tree. `api-gateway` and `directory-picker`
     // stay ENABLED on purpose — the api-proxy is the host row that injects
@@ -360,7 +368,26 @@ describe('the shipped Web composition', () => {
         'subagent', 'subagent_fork', 'todo_write', 'update_goal', 'wait_agent', 'web_fetch', 'web_search',
         'workflow', 'write',
       ])
+      const searched = await executeToolFixture(ctx, {
+        agent: handle.agent, callId: brandString<ToolCallId>('standard-search'), name: 'web_search',
+        arguments: { queries: ['preset composition'] }, signal: new AbortController().signal,
+      })
+      expect(searched.isError).toBe(false)
+      expect(searched.value).toEqual({
+        sources: [{ url: 'https://example.test/preset-search', title: 'preset composition' }],
+        truncated: false,
+      })
       expect(ctx.commands.find(handle.agent, 'goal')).toBeDefined()
+      const assembly = await ctx.systemPrompt.assemble({ scope: handle.agent, agent: handle.agent })
+      expect(assembly.sections.find(section => section.name === 'deployment:persona-prefix')?.text.trimEnd()).toBe(CODING_PERSONA)
+      expect(assembly.sections.find(section => section.name === 'harness:identity')?.text)
+        .toBe('You are an AI agent powered by DeepSeek Harness.')
+      expect(assembly.contexts.find(section => section.name === 'sandbox:policy')?.text)
+        .toContain('Current DSH file policy:')
+      expect(assembly.contexts.find(section => section.name === 'approval:policy')?.text)
+        .toContain('operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.')
+      expect(assembly.sections.find(section => section.name === 'ui:deliverable-file-references')?.text)
+        .toContain('Use present to publish complete deliverables')
       for (const query of [undefined, { platform: 'host', provider: 'Config', method: 'listConfigs', input: { name: '@deepseek-ai/dsh-agent-loop' } }] as const) {
         const inspected = await executeToolFixture(ctx, {
           agent: handle.agent, callId: brandString<ToolCallId>(`standard-inspect-${query === undefined ? 'list' : 'query'}`), name: 'cordis_inspect',
@@ -376,6 +403,24 @@ describe('the shipped Web composition', () => {
     } finally {
       await handle.dispose()
     }
+  })
+
+  it('keeps web_search hidden when the selected provider is not ready', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-preset-search-unready-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const configured = await bootWeb(root, [{ id: 'web-presets-search', config: { ready: false } }])
+    try {
+      expect(await configured.web.searchReady()).toBe(false)
+      const handle = await configured.agents.create({
+        sessionId: brandString<SessionId>('preset-standard-search-unready'),
+        setup: agentCtx => configured.agentPresets.mount(agentCtx, 'standard').then(() => undefined),
+      })
+      try {
+        const names = await toolNames(configured, handle.agent)
+        expect(names).not.toContain('web_search')
+        expect(names).toContain('web_fetch')
+      } finally { await handle.dispose() }
+    } finally { await configured.fiber.dispose() }
   })
 
   it('reads the default-off subagent model allowlist live for existing sessions', async () => {
@@ -666,7 +711,7 @@ describe('the shipped Web composition', () => {
         expect(codePointLength(text) - codePointLength(path) + 256, file).toBeLessThan(8192)
       }
 
-      // Creator adds its DSH customization intent to the shared coding persona.
+      // Creator shares the coding identity and adds its own DSH customization intent.
       const standard = await ctx.agents.create({
         sessionId: brandString<SessionId>('preset-cordis-standard-persona'),
         setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'standard').then(() => undefined),
@@ -678,9 +723,9 @@ describe('the shipped Web composition', () => {
         expect(cordisPersona.map(section => section.name)).toEqual(['deployment:persona-prefix', 'deployment:persona-suffix'])
         const standardPersona = await persona(standard.agent)
         const standardPrefix = standardPersona.find(section => section.name === 'deployment:persona-prefix')
-        expect(standardPrefix?.text).toMatch(/^You are a coding agent powered by the .+ model\.$/u)
+        expect(standardPrefix?.text.trimEnd()).toBe(CODING_PERSONA)
         expect(cordisPersona).toEqual(standardPersona.map(section => section.name === 'deployment:persona-prefix'
-          ? { ...section, text: `${section.text} You help the user customize DeepSeek Harness itself.` }
+          ? { ...section, text: `${CODING_IDENTITY} You help the user customize DeepSeek Harness itself.` }
           : section))
         expect(await toolNames(ctx, handle.agent)).toContain('apply_patch')
         const definition = composeEntries([webPatches('Creator persona')])

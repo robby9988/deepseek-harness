@@ -79,9 +79,6 @@
       "path": "../../llm/llm"
     },
     {
-      "path": "../../util/deque"
-    },
-    {
       "path": "../../util/native-command"
     },
     {

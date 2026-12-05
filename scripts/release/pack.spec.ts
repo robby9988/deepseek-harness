@@ -29,7 +29,8 @@ function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), 'dsh-release-pack-'))
   roots.push(root)
   write(join(root, 'package.json'), JSON.stringify({ name: '@deepseek-ai/pack-root', private: true, version: '1.2.3' }))
-  write(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - vendor/*\n  - native/*\n  - packages/*/*\n  - apps/*\n')
+  // These packages stand in for unpublished dependencies; packing must not install them from the registry.
+  write(join(root, 'pnpm-workspace.yaml'), 'verifyDepsBeforeRun: false\npackages:\n  - vendor/*\n  - native/*\n  - packages/*/*\n  - apps/*\n')
   return root
 }
 
@@ -334,6 +335,19 @@ describe('release pack CLI', () => {
       expect(existsSync(join(root, 'packed', PUBLISH_ORDER_FILE))).toBe(false)
     },
   )
+
+  it.each([undefined, '8'])('rejects missing Windows native artifacts before recording publication (concurrency=%s)', async (concurrency) => {
+    const root = fixture()
+    packageFixture(root, 'packages/subprocess/win32-process', '@deepseek-ai/dsh-win32-process')
+    write(join(root, 'apps/web/dist/index.html'), '<main></main>')
+    writeClientBuildRecord(root, officialClientBuildEnvironment(root, { DSH_CLIENT_COMMIT_HASH: commit }))
+
+    const result = await runPack(root, ['--family', 'dsh', ...(concurrency === undefined ? [] : ['--concurrency', concurrency])])
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('@deepseek-ai/dsh-win32-process packed no required Windows native artifact: package/native/prebuilds/win32-x64/dsh_windows_job.node')
+    expect(existsSync(join(root, 'packed', PUBLISH_ORDER_FILE))).toBe(false)
+  })
 
   it('stops the ready pack hook and its stalled descendant before fixture cleanup', async () => {
     const root = fixture()

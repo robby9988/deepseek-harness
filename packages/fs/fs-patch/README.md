@@ -88,6 +88,17 @@ The [parser](src/parse.ts) builds syntax records without a Session or provider d
 
 In a source checkout with a Rust toolchain, `pnpm --filter @deepseek-ai/dsh-fs-patch build:native` builds the optional accelerator for the current platform. Node loads it when available; missing or incompatible binaries leave the TypeScript implementation active. Each call also uses TypeScript when `FAST_ANYTHING_DISABLE` is nonempty or any input contains an unpaired UTF-16 surrogate. Clearing the environment variable re-enables an already loaded accelerator. The native parity tests call the compiled addon directly and are explicitly skipped when it has not been built.
 
+The native exact-match path reads hunk strings directly, avoiding temporary pattern vectors. For a nonempty set of non-overlapping replacements, it calculates the output capacity and writes surviving ranges and replacements into the final string without an intermediate output-line vector. Overlapping replacements retain reverse-order reconstruction. Input conversion, line splitting, and search indexes can still allocate; the benefit depends on the workload.
+
+The [native comparison diagnostic](tests/native-comparison.perf.ts) checks two prebuilt addons against TypeScript on 4096 fixed-seed inputs, then reports raw samples and medians for seven synthetic workloads. Supply release-built baseline and candidate binaries from the same Rust toolchain and platform, and run from the repository root with Node 24:
+
+```sh
+node --experimental-transform-types packages/fs/fs-patch/tests/native-comparison.perf.ts \
+  /path/to/baseline.node /path/to/candidate.node
+```
+
+Each workload warms both addons before 11 paired samples with alternating execution order. Timings cover direct addon calls, including N-API conversion and result consumption; they exclude parsing, filesystem I/O, dispatcher overhead, and the untimed TypeScript oracle. The output includes binary hashes and per-sample iteration counts. This local diagnostic has no performance budget and does not measure memory; compare results on an otherwise idle machine before making performance claims.
+
 </details>
 
 <a id="further-exploration"></a>

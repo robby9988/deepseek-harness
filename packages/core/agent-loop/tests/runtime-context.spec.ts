@@ -168,4 +168,39 @@ describe('RuntimeContextProjection', () => {
     session.append('user/message', message, { surfaceOp: 'append' })
     expect(projection.project(contributions)).toBeUndefined()
   })
+
+  it('keeps updated multi-section snapshots self-contained when earlier context is compacted', async () => {
+    const { ctx, session } = await harness()
+    const projection = new RuntimeContextProjection(ctx, session)
+    const initial = [
+      { name: 'working-directory:current', text: 'Current working directory: "/repo".' },
+      { name: 'sandbox:policy', text: 'Current DSH file policy: read-only.' },
+      { name: 'approval:policy', text: 'Approval prompts are enabled.' },
+    ]
+    const first = projection.project(initial)!
+    const initialEvent = session.append('user/message', first, { surfaceOp: 'append' })
+
+    const updated = [
+      { name: 'working-directory:current', text: 'Current working directory: "/repo/sub".' },
+      { name: 'sandbox:policy', text: 'Current DSH file policy: read-only.' },
+    ]
+    const delta = projection.project(updated)!
+    const text = delta.content[0]?.type === 'text' ? delta.content[0].text : ''
+    expect(text).toContain('Current working directory: "/repo/sub".')
+    expect(text).not.toContain('Approval prompts are enabled.')
+    expect(text).toContain('Current DSH file policy: read-only.')
+    expect(delta.source).toEqual({ kind: SOURCE, form: 'snapshot', sections: updated })
+    const updateEvent = session.append('user/message', delta, { surfaceOp: 'append' })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Earlier context was condensed.' }],
+      source: { kind: 'test-compaction' },
+    }), {
+      surfaceOp: { op: 'replace', startSeq: initialEvent.seq, endSeq: initialEvent.seq },
+      sourceEventSeqs: [initialEvent.seq],
+    })
+    expect(session.surface.nodes).toContain(updateEvent.seq)
+    expect(session.surface.nodes).not.toContain(initialEvent.seq)
+    expect(projection.project(updated)).toBeUndefined()
+    expect(new RuntimeContextProjection(ctx, session).project(updated)).toBeUndefined()
+  })
 })

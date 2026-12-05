@@ -132,7 +132,8 @@ describe('confined fork tools', () => {
     const read = deploymentTool('read')
     const h = harness({ read, registerThrows: 'read' })
     expect(installForkEnforcement(h.target as never, h.failure)).toBeUndefined()
-    expect(h.failure.registration).toMatchObject({ tool: 'read', error: expect.any(Error) })
+    expect(h.failure.registration?.tool).toBe('read')
+    expect(h.failure.registration?.error).toBeInstanceOf(Error)
   })
 
   it('unwinds later replacements when the read replacement could not register', () => {

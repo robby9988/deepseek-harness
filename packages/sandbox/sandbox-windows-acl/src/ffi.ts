@@ -274,7 +274,7 @@ function bindings(): Win32Bindings {
     unlockFileEx: bind(kernel32, 'UnlockFileEx', 'int', [
       PVOID, 'uint32', 'uint32', 'uint32', PVOID,
     ]),
-  })) as Win32Bindings
+  }))
   return cached
 }
 

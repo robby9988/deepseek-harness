@@ -444,7 +444,7 @@ jobs:
           # -m stamps restored files with the extraction time: newer than this
           # checkout and never in the future.
           zstd -dc -T0 "$archive" | tar -xmf -
-          test -f apps/cli/lib/bin.js && test -f apps/web/dist/index.html && test -f .dsh-build/client-build-environment.json
+          test -f apps/cli/lib/bin.js && test -f apps/web/dist/index.html && test -f .dsh-build/client-build-environment.json && test -f .dsh-build/typert-artifacts.json
 
       # node-24-build can run on another pool (vm-backup under self-hosted
       # failover) while the benchmarks stay on hosted Linux, so the restored
@@ -627,7 +627,7 @@ jobs:
           du -sch $(cat "$out/paths.txt") | tail -1
           tar -cf - -T "$out/paths.txt" | zstd -q -T0 -"$ZSTD_LEVEL" -o "$out/build-output.tar.zst"
           zstd -dc "$out/build-output.tar.zst" | tar -tf - > "$out/contents.txt"
-          for required in apps/cli/lib/bin.js apps/web/dist/index.html .dsh-build/client-build-environment.json; do
+          for required in apps/cli/lib/bin.js apps/web/dist/index.html .dsh-build/client-build-environment.json .dsh-build/typert-artifacts.json; do
             grep -qx "$required" "$out/contents.txt" || { echo "::error::build output is missing $required"; exit 1; }
           done
           echo "archive entries: $(wc -l < "$out/contents.txt")"
@@ -754,7 +754,7 @@ jobs:
           # checkout and never in the future. Build-time mtimes ahead of the
           # clock make HMR treat freshly loaded lib/ modules as changed.
           zstd -dc -T0 "$archive" | tar -xmf -
-          test -f apps/cli/lib/bin.js && test -f apps/web/dist/index.html && test -f .dsh-build/client-build-environment.json
+          test -f apps/cli/lib/bin.js && test -f apps/web/dist/index.html && test -f .dsh-build/client-build-environment.json && test -f .dsh-build/typert-artifacts.json
 
       # No gate reads the Office runtime output, so it builds beside the gates.
       # GitHub runners keep a background process started in one step alive for
@@ -932,7 +932,7 @@ jobs:
           # checkout and never in the future. Build-time mtimes ahead of the
           # clock make HMR treat freshly loaded lib/ modules as changed.
           zstd -dc -T0 "$archive" | tar -xmf -
-          test -f apps/cli/lib/bin.js && test -f apps/web/dist/index.html && test -f .dsh-build/client-build-environment.json
+          test -f apps/cli/lib/bin.js && test -f apps/web/dist/index.html && test -f .dsh-build/client-build-environment.json && test -f .dsh-build/typert-artifacts.json
 
       - name: Wait for Playwright browsers
         run: |

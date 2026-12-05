@@ -74,7 +74,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons b
     expect(stages.filter(stage => stage.startsWith('run build'))).toEqual([
       mode === '--unsigned' ? 'run build --profile local' : 'run build:official', native,
     ])
-    const pack = mode === '--unsigned' ? 'exec tsx apps/desktop/scripts/pack-local-packages.ts' : 'run release:pack'
+    const pack = 'exec tsx apps/desktop/scripts/pack-local-packages.ts'
     expect(stages.indexOf(native)).toBeLessThan(stages.findIndex(stage => stage.startsWith(pack)))
     expect(stages.indexOf(native)).toBeLessThan(stages.findIndex(stage => stage.startsWith('run prepare:runtime')))
     const nativeCall = run.run.mock.calls.find(([stage]) => stage === native)!
@@ -89,7 +89,7 @@ it.each(['pack', 'runtime'] as const)('overlaps Windows preparation and waits fo
   const finished = new Set<string>()
   run.run.mockImplementation(async (stage) => {
     stages.push(stage)
-    if (stage.startsWith('run release:pack --family dsh ')) await pack.promise
+    if (stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts ')) await pack.promise
     if (stage === 'run prepare:runtime --defer-primary-runtime-smoke') {
       await runtime.promise
       finished.add('runtime')
@@ -101,7 +101,7 @@ it.each(['pack', 'runtime'] as const)('overlaps Windows preparation and waits fo
   const outcome = operation.then(() => undefined, (error: unknown) => error)
   try {
     await vi.waitFor(() => {
-      expect(stages.some(stage => stage.startsWith('run release:pack --family dsh '))).toBe(true)
+      expect(stages.some(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts '))).toBe(true)
       expect(stages).toContain('run prepare:runtime --defer-primary-runtime-smoke')
     })
     expect(stages).not.toContain('run sign:primary-runtime')
@@ -128,7 +128,7 @@ it.each(['pack', 'runtime'] as const)('drains the other Windows preparation afte
   let settled = false
   run.run.mockImplementation(async (stage) => {
     stages.push(stage)
-    if (stage.startsWith('run release:pack --family dsh ')) await pack.promise
+    if (stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts ')) await pack.promise
     if (stage === 'run prepare:runtime --defer-primary-runtime-smoke') await runtime.promise
   })
   const outcome = packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run).then(
@@ -137,7 +137,7 @@ it.each(['pack', 'runtime'] as const)('drains the other Windows preparation afte
   )
   try {
     await vi.waitFor(() => {
-      expect(stages.some(stage => stage.startsWith('run release:pack --family dsh '))).toBe(true)
+      expect(stages.some(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts '))).toBe(true)
       expect(stages).toContain('run prepare:runtime --defer-primary-runtime-smoke')
     })
     ;(failed === 'pack' ? pack : runtime).reject(failure)
@@ -146,7 +146,7 @@ it.each(['pack', 'runtime'] as const)('drains the other Windows preparation afte
     expect(writeFileSync).not.toHaveBeenCalled()
     ;(failed === 'pack' ? runtime : pack).resolve(undefined)
     expect(await outcome).toBe(failure)
-    expect(stages.filter(stage => stage.startsWith('run release:pack'))).toHaveLength(1)
+    expect(stages.filter(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts'))).toHaveLength(1)
     expect(stages.some(stage => stage.startsWith('--dir apps/desktop-host pack'))).toBe(false)
     expect(stages.some(stage => stage.startsWith('--dir native/system'))).toBe(false)
     expect(stages.some(stage => stage.startsWith('run sign:primary-runtime'))).toBe(false)
@@ -177,7 +177,7 @@ it.each([undefined, '2'])('uses bounded Windows packing while retaining signing 
   const { run, stages } = supervisor()
   const settings = workers === undefined ? environment : { ...environment, DSH_DESKTOP_WINDOWS_PACK_CONCURRENCY: workers }
   await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), settings, run)
-  const packs = stages.filter(stage => stage.startsWith('run release:pack'))
+  const packs = stages.filter(stage => stage.startsWith('run release:pack') || stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts'))
   expect(packs).toHaveLength(2)
   for (const stage of packs) expect(stage).toContain(`--concurrency ${workers ?? '4'}`)
   expect(stages).toContain('preflight:windows-signing')
@@ -207,7 +207,8 @@ it('requires one signing preflight before building, then records only the comple
   }
   expect(writeFileSync).toHaveBeenCalledOnce()
   const record: unknown = JSON.parse(vi.mocked(writeFileSync).mock.calls[0]![1] as string)
-  expect(record).toEqual({ schemaVersion: 1, target: 'win-x64', version: expect.any(String) })
+  const version: unknown = expect.any(String)
+  expect(record).toEqual({ schemaVersion: 1, target: 'win-x64', version })
 })
 
 it('initializes shared storage only after acquiring the preflight stage lock', async () => {
@@ -262,8 +263,8 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('selects branding from the
     }, run)
     const build = stages.find(stage => stage.startsWith('run build'))
     expect(build).toBe(unsigned ? 'run build --profile local' : 'run build:official')
-    expect(stages.some(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts'))).toBe(unsigned)
-    expect(stages.some(stage => stage.startsWith('run release:pack --family dsh'))).toBe(!unsigned)
+    expect(stages.some(stage => stage.startsWith(`exec tsx apps/desktop/scripts/pack-local-packages.ts --profile ${unsigned ? 'local' : 'official'}`))).toBe(true)
+    expect(stages.some(stage => stage.startsWith('run release:pack --family dsh'))).toBe(false)
   }
 })
 
@@ -352,7 +353,7 @@ it.each([undefined, '2'])('passes macOS pack concurrency %s only to workspace pa
     DSH_DESKTOP_MACOS_NOTARIZATION_PROXY: 'http://apple.example:8081',
   }, run)
   const calls = run.run.mock.calls
-  const packs = calls.filter(call => call[0].startsWith('run release:pack'))
+  const packs = calls.filter(call => call[0].startsWith('run release:pack') || call[0].startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts'))
   expect(packs).toHaveLength(2)
   for (const call of packs) expect(call[2].slice(-2)).toEqual(['--concurrency', concurrency ?? '4'])
   for (const call of calls) {

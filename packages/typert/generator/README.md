@@ -66,7 +66,7 @@ JSON, YAML, SVG, PNG, JPEG, and WebP resource exports contribute no TypeScript d
 
 ### Running generation inside a tsdown build
 
-The `./tsdown` subpath exports `decoratorPlugin()` and `typertPlugin()`. The `./tsdown` subpath exports `decoratorPlugin()` and `typertPlugin()`. `decoratorPlugin()` lowers standard TypeScript decorators without reading or writing metadata. The repository build uses it after source-only generation; consumers that generate metadata during bundling use `typertPlugin()`.
+The `./tsdown` subpath exports `decoratorPlugin()` and `typertPlugin()`. `decoratorPlugin()` lowers standard TypeScript decorators without reading or writing metadata. The repository build uses it after source-only generation; consumers that generate metadata during bundling use `typertPlugin()`.
 
 `typertPlugin()` serves builds that generate metadata during bundling: it lowers standard decorators in TypeScript dependencies before bundling and emits the model-driven face artifacts at the package output root. A module-id filter on its `transform` hook keeps non-TypeScript modules out of JavaScript. The workspace root is the nearest ancestor of the bundle that contains both `tsconfig.host.json` and `packages/`, so a package's own face leaf config never qualifies. In `package` mode it generates synchronously in the bundled package's `writeBundle` and emits only that package.
 
@@ -76,7 +76,16 @@ In `workspace` mode it emits every explicit contributor once without blocking bu
 
 `writeWorkspaceArtifacts()` and `writePackageArtifacts()` are the plugin's file writers: each artifact becomes `lib/typert.<face>.{js,d.ts}`, plus `lib/typert.remote-client.{js,d.ts,d.ts.map}` when it carries Remote methods, and a Host artifact without Remote methods removes stale Remote client files. Writing the result of `WorkspaceTypertGenerator.generateContributors()` through them leaves the same bytes as the `workspace`-mode plugin, and `findWorkspaceRoot()` applies the plugin's workspace-root rule. The repository's bundle-free pass, [`scripts/generate-typert.ts`](../../../scripts/generate-typert.ts), generates the Host face this way before package compilation for artifact and declaration-only builds.
 
-With `rejectBuildOutputs: true`, analysis fails with a `TypertAnalysisError` when a face program loads a file from a workspace package's `lib/` directory, or cannot resolve an import of a workspace package, as on a tree whose packages are not yet compiled. The error names each such import specifier and the source file a `paths` alias should map it to, so a passing generation depends only on workspace source and can run before or beside package compilation. Leave it off for a face whose sources import generated outputs, such as a Client face importing `/remote`.
+<a id="artifact-consistency-and-failures"></a>
+### Artifact consistency and failures
+
+Both writer APIs require writable `.dsh-build/` state at the workspace root, or at the package root for standalone packages. They acquire `.dsh-build/typert-artifacts.lock` and invalidate the previous completion record before changing outputs. After checking every expected file's SHA-256 hash and every required deletion, the workspace writer publishes `.dsh-build/typert-artifacts.json` with a new generation identifier. Package-only writes invalidate the enclosing workspace record and cannot certify a complete workspace. Writes across package directories are not an atomic filesystem transaction; after invalidation, a failed artifact write leaves no completed generation to consume.
+
+`assertWorkspaceArtifacts()` checks the entire recorded output set. Call it before and after a consumer, passing the first generation identifier to the second check. A writer lock, missing or invalid record, missing file, changed bytes, obsolete file, or generation change rejects consumption; identical output bytes do not excuse a new generation. The repository's [consumer wrapper](../../../scripts/with-typert-artifacts.ts) exits nonzero on these failures even when its child exits successfully.
+
+Finish an active writer before retrying. After an interrupted writer has stopped, clear abandoned build state before regenerating. Regenerate declarations with `pnpm run typecheck`, or refresh library artifacts with `pnpm run build:lib`, then rerun the consumer. Verification checks completed output consistency; it neither compares source fingerprints nor starts a watcher.
+
+With `rejectBuildOutputs: true`, analysis fails with a `TypertAnalysisError` when a face program loads a file from a workspace package's `lib/` directory, or cannot resolve an import of a workspace package, as on a tree whose packages are not yet compiled. The error names each such import specifier and the source file a `paths` alias should map it to, so analysis needs only workspace source and no prior package compilation. Publishing a new generation must not overlap consumers of the previous one. Leave it off for a face whose sources import generated outputs, such as a Client face importing `/remote`.
 
 -----
 
@@ -102,7 +111,7 @@ The generator is built on one separation: extraction and emission are decoupled 
 | [`src/emitter.ts`](src/emitter.ts) | `FaceModelEmitter`: Zod schema and declaration emission, Remote declarations |
 | [`src/workspace.ts`](src/workspace.ts) | `WorkspaceTypertGenerator`: discovery, generation, export and files validation; workspace-root lookup |
 | [`src/tsdown-plugin.ts`](src/tsdown-plugin.ts) | tsdown plugin face: decorator lowering and artifact emission |
-| [`src/artifact-files.ts`](src/artifact-files.ts) | Package-local artifact writers shared by the plugin and bundle-free generation |
+| [`src/artifact-files.ts`](src/artifact-files.ts) | Artifact writes, writer exclusion, and completed workspace generation checks |
 | [`src/build-output-guard.ts`](src/build-output-guard.ts) | Detection of workspace `lib/` files and unresolved workspace imports in a face program for `rejectBuildOutputs` |
 | [`src/worker.ts`](src/worker.ts) | Worker Thread entry for workspace-mode generation |
 | [`src/cordis-catalog.ts`](src/cordis-catalog.ts) | Catalog projection used by the generated Cordis catalogs |

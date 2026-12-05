@@ -79,9 +79,12 @@ function directSpawnFailure(argv: readonly string[], cwd = scratch): Promise<Spa
   })
 }
 
-const windowsNative = process.platform === 'win32' && probeWindowsJob()
+const windowsNative = process.platform === 'win32'
 
 describe.skipIf(!windowsNative)('Windows Job native containment', () => {
+  it('requires the installed Rust native owner instead of silently skipping it', () => {
+    expect(probeWindowsJob()).toBe(true)
+  })
   it('keeps ordinary descendants free of visible console windows', async () => {
     const fixture = fileURLToPath(new URL('../../win32-process/tests/fixtures/console-state.ts', import.meta.url))
     const script = `

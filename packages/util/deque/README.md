@@ -1,5 +1,5 @@
 ---
-description: "Circular deque for Host and browser packages that need amortized constant-time queue operations, immediate release of removed entries, and bounded vacant storage."
+description: "Maintained compatibility entry for the shared circular Deque in dsh-util-values."
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-deque` lets Host and browser packages drain long-lived in-process queues without moving every remaining entry after each removal. Callers append or prepend entries and remove them from the front with amortized constant-time operations. The deque owns entry order and backing-storage release; each consumer still owns wake-up, failure, cancellation, capacity, and overload behavior.
+`dsh-deque` maintains the published import path for `Deque` by re-exporting the class owned by [`dsh-util-values`](../values/README.md). New consumers import `Deque` from `@deepseek-ai/dsh-util-values`; existing `@deepseek-ai/dsh-deque` imports use the same implementation. The deque owns entry order and backing-storage release; each consumer still owns wake-up, failure, cancellation, capacity, and overload behavior.
 
 ## Table of Contents
 
@@ -55,13 +55,13 @@ The methods do not impose a queue limit or translate consumer failures. See [`sr
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The deque stores entries in a circular array. Removing an entry clears that slot immediately, while geometric growth and quarter-full shrinking keep copying work amortized constant time and prevent a head cursor from retaining indefinitely growing vacant storage.
+This entry re-exports `Deque` from [`dsh-util-values`](../values/README.md). The deque stores entries in a circular array. Removing an entry clears that slot immediately, while geometric growth and quarter-full shrinking keep copying work amortized constant time and prevent a head cursor from retaining indefinitely growing vacant storage.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Circular deque operations and backing-storage lifecycle |
+| [`src/index.ts`](src/index.ts) | Re-export of the shared deque implementation |
 | [`tests/deque.spec.ts`](tests/deque.spec.ts) | FIFO, front insertion, wrapping, growth, compaction, clearing, and reuse coverage |
 | [`benchmarks/drain.ts`](benchmarks/drain.ts) | Reproducible backlog-drain timing across increasing queue sizes |
 

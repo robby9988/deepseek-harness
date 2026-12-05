@@ -1345,9 +1345,10 @@ describe('AgentPresetSeatController reconciliation', () => {
   })
 
   it.each(['returned', 'thrown'] as const)('restores an uncomposed Session after a %s selection failure', async (failure) => {
-    const select = () => failure === 'thrown'
-      ? Promise.reject('selection rejected')
-      : Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'selection rejected', {}) })
+    const select = async () => {
+      if (failure === 'thrown') throw 'selection rejected'
+      return { ok: false as const, error: new RemoteError('gateway/internal', 'selection rejected', {}) }
+    }
     const controller = new AgentPresetSeatController({
       ...developerTools(),
       remote: { agentPresets: {

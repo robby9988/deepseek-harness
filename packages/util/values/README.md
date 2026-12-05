@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Callers can validate lossless JSON, read streamed arguments, detach a JSON snapshot, freeze a published value, compare JSON-compatible data, or terminate an unreachable branch without importing a capability package. Each streamed call uses its own `PartialArguments` reader; `PartialArguments.EMPTY` is a shared sealed view with no fields.
+Callers can validate lossless JSON, read streamed arguments, detach a JSON snapshot, freeze a published value, compare JSON-compatible data, drain an in-process queue, or terminate an unreachable branch without importing a capability package. Each streamed call uses its own `PartialArguments` reader; `PartialArguments.EMPTY` is a shared sealed view with no fields.
 
 ## Table of Contents
 
@@ -55,6 +55,10 @@ Use `hasPlainPrototype(value)` when a caller checks only the container and reads
 
 Use `assertNever(value, context?)` in the default branch of a closed discriminated union. A newly added variant then fails TypeScript compilation at every exhaustive switch, while a runtime value that escaped its declared type throws with the optional context label.
 
+### Retain queued values
+
+`Deque<T>` provides tail append, front insertion, and front removal with amortized constant-time operations. Removed entries release their references immediately. Callers check `size` before removing a value whose type includes `undefined`, and own queue limits, cancellation, and overload behavior. The [`dsh-deque` entry](../deque/README.md) re-exports the same class.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -71,6 +75,7 @@ The JSON validator keeps one cursor per active container, reads one child at a t
 |---|---|
 | [`src/index.ts`](src/index.ts) | JSON value type, plain-prototype recognition, validation and snapshot traversal, structural equality, deep freezing, weak-key/strong-value associations, and exhaustive-union failure |
 | [`src/partial-json.ts`](src/partial-json.ts) | Lazy top-level argument scanning and observed-answer change detection |
+| [`src/deque.ts`](src/deque.ts) | Circular deque operations and backing-storage lifecycle |
 
 </details>
 

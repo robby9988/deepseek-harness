@@ -60,11 +60,20 @@
   en: 65aebf0f8ab3047c
   zh: 85616d3859073c4b
 /deepseek-ai-dsh-headless/model-experience:
-  en: c5a0991833f64dd7
-  zh: 46f9feb255778f11
-/deepseek-ai-dsh-headless/model-experience/kv-cache-effect:
-  en: 0b0f74b412c7c6d8
-  zh: 6e8f918d0c4bf342
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-headless/model-experience/coding-persona:
+  en: 09ded018b2eaa7be
+  zh: 835b0b67aaa59cbe
+/deepseek-ai-dsh-headless/model-experience/coding-persona/what-the-model-sees:
+  en: fbc23067701b1775
+  zh: eff4ce95ffbc2982
+/deepseek-ai-dsh-headless/model-experience/coding-persona/token-effect:
+  en: 86a9d9b6391f1c8f
+  zh: 380196e7ef0b8f5d
+/deepseek-ai-dsh-headless/model-experience/coding-persona/kv-cache-effect:
+  en: 1ad42253f4788f7b
+  zh: 44426fe4bde406f5
 /deepseek-ai-dsh-headless/known-limitations-and-deferred-work:
   en: 153b94fc8fa99524
   zh: b652da55af3e2fbc

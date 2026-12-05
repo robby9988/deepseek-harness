@@ -35,7 +35,7 @@
       "path": "../../typert/protocol"
     },
     {
-      "path": "../../util/deque"
+      "path": "../../util/values"
     },
     {
       "path": "../../session/session-projection-cache"

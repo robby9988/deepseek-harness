@@ -10,6 +10,10 @@
  * `meta[name="theme-color"]` for surrounding browser UI. Pure DOM writes, no
  * React involvement; the presenter only ever retracts what it wrote itself,
  * so foreign attributes, metadata, and inline styles survive.
+ *
+ * Pointer-initiated light/dark changes use browser-owned view snapshots.
+ * Interruptions apply the latest theme immediately; reduced motion and browsers
+ * without View Transitions use the same immediate presentation.
  */
 import type { FontRole, ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 
@@ -44,6 +48,14 @@ const FONT_FAMILY_VARIABLES = {
   terminal: '--dsh-font-family-terminal',
 } as const satisfies Record<FontRole, string>
 
+const RADIAL_EXPAND_MS = 540
+
+interface ThemeTransition {
+  readonly view: ViewTransition
+  readonly style: HTMLStyleElement
+  animation?: Animation
+}
+
 /** Applies theme snapshots to the document; one instance per plugin fiber. */
 export class ThemePresenter {
   /** Token names this presenter wrote in the last apply (its retraction set). */
@@ -51,6 +63,13 @@ export class ThemePresenter {
   /** The single metadata node this presenter inserts and removes. */
   private readonly themeColorMeta: HTMLMetaElement
   private styleObserver: MutationObserver | undefined
+  private lastSnapshot: ThemeSnapshot | undefined
+  private lastPointer: { x: number; y: number } | undefined
+  private transition: ThemeTransition | undefined
+  private revision = 0
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    this.lastPointer = { x: event.clientX, y: event.clientY }
+  }
 
   /** Create the presenter-owned metadata node before the first snapshot arrives. */
   constructor() {
@@ -61,6 +80,7 @@ export class ThemePresenter {
   /** Observe stylesheet installation and replacement after theme initialization. */
   start(): void {
     if (this.styleObserver !== undefined) return
+    document.addEventListener('pointerdown', this.onPointerDown, { capture: true, passive: true })
     this.styleObserver = new MutationObserver((changes) => {
       const isStyle = (node: Node): boolean => node.nodeName === 'STYLE'
       if (changes.some(change => isStyle(change.target) || change.target.parentNode?.nodeName === 'STYLE'
@@ -70,15 +90,79 @@ export class ThemePresenter {
   }
 
   /**
-   * Project a snapshot onto the document: set root `color-scheme` and the body
-   * palette attribute from `active.colorScheme` (never the id — `system` is
-   * resolved upstream), publish the font sizes and font lists, then replace the
-   * previously applied token variables with `active.tokens`. Browser
-   * theme-color metadata follows the computed body background after those
-   * writes, so the rendered palette remains the color authority.
+   * Project the resolved palette, typography and browser metadata. Pointer-driven
+   * scheme changes animate browser snapshots without cloning live application DOM.
    * @param snapshot - resolved theme snapshot from ctx.theme.
    */
   apply(snapshot: ThemeSnapshot): void {
+    const previous = this.lastSnapshot
+    this.lastSnapshot = snapshot
+    const revision = ++this.revision
+    const interrupted = this.transition !== undefined
+    const origin = this.lastPointer
+    this.clearTransition()
+    if (!interrupted && previous !== undefined && previous.active.colorScheme !== snapshot.active.colorScheme
+      && origin !== undefined && this.canAnimateTheme()) {
+      this.startTransition(snapshot, revision, origin)
+    } else this.commitSnapshot(snapshot)
+  }
+
+  private canAnimateTheme(): boolean {
+    return typeof document.startViewTransition === 'function'
+      && typeof document.documentElement.animate === 'function'
+      && !(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  }
+
+  private startTransition(snapshot: ThemeSnapshot, revision: number, origin: { x: number; y: number }): void {
+    const { x, y } = origin
+    const radius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y))
+    const style = document.createElement('style')
+    style.textContent = '::view-transition{pointer-events:none}'
+      + '::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}'
+      + '::view-transition-old(root){z-index:1}::view-transition-new(root){z-index:2}'
+    document.head.append(style)
+    let view: ViewTransition
+    try {
+      view = document.startViewTransition(() => {
+        if (this.revision === revision) this.commitSnapshot(snapshot)
+      })
+    } catch (_error: unknown) {
+      // Snapshot capture is optional; unavailable capture never delays theme presentation.
+      style.remove()
+      this.commitSnapshot(snapshot)
+      return
+    }
+    const transition: ThemeTransition = { view, style }
+    this.transition = transition
+    const finish = (): void => {
+      if (this.transition === transition) this.transition = undefined
+      transition.animation?.cancel()
+      style.remove()
+    }
+    void view.finished.then(finish, finish)
+    void view.ready.then(() => {
+      if (this.transition !== transition) return
+      transition.animation = document.documentElement.animate([
+        { clipPath: `circle(0px at ${String(x)}px ${String(y)}px)` },
+        { clipPath: `circle(${String(radius)}px at ${String(x)}px ${String(y)}px)` },
+      ], { duration: RADIAL_EXPAND_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' })
+    }).catch(() => {
+      if (this.transition !== transition) return
+      this.clearTransition()
+      if (this.revision === revision) this.commitSnapshot(snapshot)
+    })
+  }
+
+  private clearTransition(): void {
+    const transition = this.transition
+    if (transition === undefined) return
+    this.transition = undefined
+    transition.animation?.cancel()
+    transition.view.skipTransition()
+    transition.style.remove()
+  }
+
+  private commitSnapshot(snapshot: ThemeSnapshot): void {
     const scheme = snapshot.active.colorScheme
     document.documentElement.style.colorScheme = scheme
     document.documentElement.setAttribute(THEME_SOURCE_ATTRIBUTE,
@@ -113,8 +197,13 @@ export class ThemePresenter {
    * attribute, token variables, the font sizes, font lists, and the owned metadata node.
    */
   dispose(): void {
+    this.revision++
+    this.clearTransition()
+    document.removeEventListener('pointerdown', this.onPointerDown, { capture: true })
     this.styleObserver?.disconnect()
     this.styleObserver = undefined
+    this.lastSnapshot = undefined
+    this.lastPointer = undefined
     document.documentElement.style.removeProperty('color-scheme')
     document.documentElement.removeAttribute(THEME_SOURCE_ATTRIBUTE)
     const body = document.body

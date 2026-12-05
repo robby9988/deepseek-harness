@@ -50,6 +50,8 @@ Windows Electron 的 `data-windows-titlebar` 标记在所有列上方预留顶�
 
 呈现器消费解析后的主题快照，并投影到 document：`html { color-scheme }` 驱动原生 UA 控件，依据当前配色方案设置 `body[data-ds-dark-theme]`，把主题的别名 token、`--dsh-content-font-size`、`--dsh-code-font-size`、`--dsh-terminal-font-size` 以及每个非空的 `--dsh-font-family-<role>` 列表设为 body 上的内联变量，并持有一个 `<meta name="theme-color">`，其内容随计算后的 body 背景色更新。文档 head 中的 style 元素安装、编辑或移除时，它也会刷新该元数据。对呈现器执行 dispose（资源释放）时，它会停止观察，并连同其他全局写入一起移除自己的元数据节点。
 
+通过指针触发的明暗主题切换在浏览器支持时使用径向 View Transition。应用始终保留原有控件、焦点与滚动位置；自定义主题也使用同一套完整调色板投影。捕获或动画期间再次切换会取消过渡并立即应用最新快照。启用减少动态效果或浏览器不支持 View Transition 时直接切换。释放 presenter 时先取消待完成的捕获与动画，再撤回全局写入。
+
 -----
 
 <a id="understand-the-implementation"></a>

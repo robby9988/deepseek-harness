@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/chunked-list-package/guide.md
+/:
+  en: 403a2468cd11c4a1
+  zh: 5184b2a4385e4255
+/the-standalone-chunked-list-package-is-retired:
+  en: 7a2697ad5e47d59f
+  zh: fcf241132ad1f3b0
+/the-standalone-chunked-list-package-is-retired/change:
+  en: a17a2dc2100c8bbb
+  zh: 904afe242cd0841e
+/the-standalone-chunked-list-package-is-retired/migration:
+  en: d5a0e50be1ce4106
+  zh: 84fe588a7f48b987

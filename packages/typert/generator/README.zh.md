@@ -66,7 +66,7 @@ JSON、YAML、SVG、PNG、JPEG 和 WebP 资源导出不提供 TypeScript 声明�
 
 ### 在 tsdown 构建中运行生成
 
-`./tsdown` 子路径导出 `decoratorPlugin()` 与 `typertPlugin()`。`./tsdown` 子路径导出 `decoratorPlugin()` 与 `typertPlugin()`。`decoratorPlugin()` 转换标准 TypeScript 装饰器，不读取或写入元数据。仓库构建在仅源码生成完成后使用它；需要在打包时生成元数据的消费方使用 `typertPlugin()`。
+`./tsdown` 子路径导出 `decoratorPlugin()` 与 `typertPlugin()`。`decoratorPlugin()` 转换标准 TypeScript 装饰器，不读取或写入元数据。仓库构建在仅源码生成完成后使用它；需要在打包时生成元数据的消费方使用 `typertPlugin()`。
 
 `typertPlugin()` 用于需要在打包时生成元数据的构建：它在打包前转换 TypeScript 依赖中的标准装饰器，并在包输出根目录生成模型驱动的 face 产物。其 `transform` 钩子带有模块 id 过滤器，非 TypeScript 模块不会进入 JavaScript。工作区根目录是打包输出最近的、同时包含 `tsconfig.host.json` 与 `packages/` 的祖先目录，因此包自身的 face 叶子配置永远不会被当作根目录。`package` 模式在当前包的 `writeBundle` 中同步生成，并只生成该包。
 
@@ -76,7 +76,16 @@ JSON、YAML、SVG、PNG、JPEG 和 WebP 资源导出不提供 TypeScript 声明�
 
 `writeWorkspaceArtifacts()` 与 `writePackageArtifacts()` 是插件的写盘函数：每个产物写成 `lib/typert.<face>.{js,d.ts}`，带 Remote 方法时另写 `lib/typert.remote-client.{js,d.ts,d.ts.map}`，没有 Remote 方法的 Host 产物会删除残留的 Remote client 文件。把 `WorkspaceTypertGenerator.generateContributors()` 的结果交给它们写盘，得到的字节与 `workspace` 模式插件相同；`findWorkspaceRoot()` 采用插件的工作区根目录规则。仓库中不打包的生成 [`scripts/generate-typert.ts`](../../../scripts/generate-typert.ts) 就以这种方式为产物构建与仅生成声明的构建在包编译之前生成 Host face。
 
-设置 `rejectBuildOutputs: true` 后，若 face program 载入了工作区包 `lib/` 目录下的文件，或无法解析对工作区包的 import（例如包尚未编译的工作区），分析会以 `TypertAnalysisError` 失败。错误信息列出每个这样的 import 说明符，以及应由 `paths` 别名映射到的源文件；因此通过的生成只依赖工作区源码，可以在包编译之前或与之并行运行。若某个 face 的源码 import 生成产物（例如 Client face import `/remote`），则不要开启它。
+<a id="artifact-consistency-and-failures"></a>
+### 产物一致性与失败
+
+两个写入 API 都要求工作区根目录下的 `.dsh-build/` 状态可写；独立包则使用包根目录。它们获取 `.dsh-build/typert-artifacts.lock`，并在修改产物之前使上一份完成记录失效。工作区写入方检查每个预期文件的 SHA-256 hash 及每项必需的删除操作后，才发布带有新生成代际标识的 `.dsh-build/typert-artifacts.json`。仅写入单个包会使所属工作区记录失效，不能确认完整工作区已完成。跨包目录的写入不是原子的文件系统事务；旧完成记录失效后，如果产物写入失败，就不存在可供消费的已完成生成代际。
+
+`assertWorkspaceArtifacts()` 检查记录中的整套产物。在消费方执行前后分别调用它，并向第二次检查传入第一次返回的生成代际标识。写入锁、记录缺失或无效、文件缺失、字节变化、残留的旧文件或生成代际变化都会拒绝消费；即使输出字节相同，也不能接受新的生成代际。仓库的[消费方包装脚本](../../../scripts/with-typert-artifacts.ts)遇到这些失败时以非零状态退出，即使子进程成功也不例外。
+
+重试之前，先等待活动写入方结束。中断的写入方已经停止后，清理遗留构建状态，再重新生成。使用 `pnpm run typecheck` 重新生成声明，或使用 `pnpm run build:lib` 刷新 library 产物，然后重新运行消费方。校验只检查已完成产物的一致性，不比较源码指纹，也不启动 watcher。
+
+设置 `rejectBuildOutputs: true` 后，若 face program 载入了工作区包 `lib/` 目录下的文件，或无法解析对工作区包的 import（例如包尚未编译的工作区），分析会以 `TypertAnalysisError` 失败。错误信息列出每个这样的 import 说明符，以及应由 `paths` 别名映射到的源文件；因此分析只依赖工作区源码，不要求包预先编译。发布新一代产物时，不得与上一代产物的消费方重叠执行。若某个 face 的源码 import 生成产物（例如 Client face import `/remote`），则不要开启它。
 
 -----
 
@@ -102,7 +111,7 @@ JSON、YAML、SVG、PNG、JPEG 和 WebP 资源导出不提供 TypeScript 声明�
 | [`src/emitter.ts`](src/emitter.ts) | `FaceModelEmitter`：Zod schema 与声明生成、Remote 声明 |
 | [`src/workspace.ts`](src/workspace.ts) | `WorkspaceTypertGenerator`：发现、生成、导出与文件清单校验；工作区根目录查找 |
 | [`src/tsdown-plugin.ts`](src/tsdown-plugin.ts) | tsdown 插件面：装饰器转换与产物生成 |
-| [`src/artifact-files.ts`](src/artifact-files.ts) | 插件与不打包生成共用的包内产物写盘函数 |
+| [`src/artifact-files.ts`](src/artifact-files.ts) | 产物写入、写入互斥与已完成工作区生成代际的检查 |
 | [`src/build-output-guard.ts`](src/build-output-guard.ts) | 为 `rejectBuildOutputs` 检测 face program 中的工作区 `lib/` 文件与无法解析的工作区 import |
 | [`src/worker.ts`](src/worker.ts) | workspace 模式生成所用的 Worker Thread 入口 |
 | [`src/cordis-catalog.ts`](src/cordis-catalog.ts) | 生成 Cordis 目录所用的目录投影 |

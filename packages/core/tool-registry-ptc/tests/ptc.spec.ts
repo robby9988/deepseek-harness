@@ -2399,10 +2399,10 @@ describe('the run_code dispatch bridge', () => {
     const { ctx, runtime } = await setup({ mode: 'ptc' })
     const cancelled = async (rejection: (reason: unknown) => unknown) => {
       const controller = new AbortController()
-      runtime.behavior = () => {
+      runtime.behavior = async () => {
         controller.abort(new Error('caller cancelled'))
         // The cancellation case rejects with the signal's own reason.
-        return Promise.reject(rejection(controller.signal.reason))
+        throw rejection(controller.signal.reason)
       }
       return (await runCode(ctx, 'return 1', { signal: controller.signal })).error
     }
