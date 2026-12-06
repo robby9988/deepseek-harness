@@ -150,6 +150,25 @@ it('memoizes the rendered prompt catalog per generation and invalidates it on pu
   expect(summary).toHaveBeenCalledTimes(4)
 })
 
+it('memoizes the prompt catalog per published generation', async () => {
+  const ctx = await host()
+  const server = await onDemand(ctx)
+  await server.sync([
+    { name: 'alpha', description: 'Alpha operation.', inputSchema: object },
+    { name: 'beta', description: 'Beta operation.', inputSchema: object },
+  ])
+
+  const first = server.loader.catalog()
+  expect(server.loader.catalog()).toBe(first)
+  await server.sync([{ name: 'alpha', description: 'Updated alpha.', inputSchema: object }])
+  expect(server.loader.catalog()).toContain('Updated alpha.')
+
+  server.clear()
+  expect(server.loader.catalog()).toBe('')
+  await server.sync([{ name: 'gamma', description: 'Gamma operation.', inputSchema: object }])
+  expect(server.loader.catalog()).toContain('gamma: Gamma operation.')
+})
+
 it('omits the catalog while no generation is published', async () => {
   const ctx = await host()
   const server = await onDemand(ctx)
