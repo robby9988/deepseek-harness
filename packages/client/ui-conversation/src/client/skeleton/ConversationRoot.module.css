@@ -226,8 +226,32 @@
 }
 
 @media (max-width: 767px) {
-  :global(html:not([data-platform])) .tabs {
+  .header {
+    min-height: 58px;
+    padding: 8px 14px 0 12px;
+  }
+
+  .tabs {
+    margin-top: 6px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    gap: 12px;
     padding-left: 0;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .viewTabs {
+    flex-wrap: nowrap;
+    gap: 20px;
+  }
+
+  .composerSeat {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 }
 

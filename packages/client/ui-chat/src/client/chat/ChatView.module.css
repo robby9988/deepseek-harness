@@ -41,6 +41,12 @@
   overscroll-behavior-y: none;
 }
 
+@media (max-width: 767px) {
+  .scroll {
+    padding: 14px 14px 20px;
+  }
+}
+
 .root[data-chat-following-tail] .scroll {
   overflow-anchor: none;
 }
