@@ -1802,7 +1802,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-fs-local`
 
-- `source`: [`packages/fs/fs-local/src/index.ts:64`](../packages/fs/fs-local/src/index.ts)
+- `source`: [`packages/fs/fs-local/src/index.ts:66`](../packages/fs/fs-local/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the local filesystem backend. */
@@ -1824,6 +1824,14 @@ export interface Config {
   diffBasisMaxBytes?: number
   /** Optional owner-scoped file checkpoints; disabled by default. */
   checkpoints?: CheckpointConfig
+  /** Retain verified small readText results. Defaults to false; other read methods are unchanged. */
+  readCache?: boolean
+  /** Retained text budget, charged at two bytes per UTF-16 code unit. Defaults to 64 MiB. */
+  readCacheMaxBytes?: number
+  /** Largest raw file eligible for readText retention. Defaults to 2 MiB. */
+  readCacheMaxFileBytes?: number
+  /** Maximum retained files, including empty files. Defaults to 1024. */
+  readCacheMaxEntries?: number
 }
 
 /** Opt-in limits for one local provider's in-process checkpoint history. */
@@ -1887,14 +1895,12 @@ export interface ProjectedResource {
 
 - `inject`: `sandboxPolicy`
 - `refs`: [`LocalConfig`](#deepseek-aidsh-fs-local)
-- `source`: [`packages/fs/fs-sandbox/src/index.ts:45`](../packages/fs/fs-sandbox/src/index.ts)
+- `source`: [`packages/fs/fs-sandbox/src/index.ts:43`](../packages/fs/fs-sandbox/src/index.ts)
 
 ```ts config-catalog
 /**
- * Plugin config: the local backend's knobs verbatim (`cwd` resolution default
- * and `diffBasisMaxBytes` overwrite-presentation bound). The sandbox default
- * (mode + `workspace-write` fallback root) is NOT here — `ctx.sandboxPolicy`
- * resolves each calling session for every enforcing capability.
+ * Inherits local filesystem configuration, including recovery and text caching.
+ * `ctx.sandboxPolicy` resolves the mode and write roots for each calling session.
  */
 export type Config = LocalConfig
 ```
@@ -4554,10 +4560,10 @@ export interface Config {
 ## `@deepseek-ai/dsh-subprocess-local`
 
 - `refs`: [`WindowsJobLimits`](../packages/subprocess/win32-process/src/index.ts)
-- `source`: [`packages/subprocess/subprocess-local/src/config.ts:8`](../packages/subprocess/subprocess-local/src/config.ts)
+- `source`: [`packages/subprocess/subprocess-local/src/config.ts:10`](../packages/subprocess/subprocess-local/src/config.ts)
 
 ```ts config-catalog
-/** Optional host-wide Windows Job settings; omission preserves kill-on-close without quotas. */
+/** Local spill and Windows Job configuration. Job quotas are optional. */
 export interface Config {
   /** Reject Windows launches when the native Job owner is unavailable. */
   windowsJobRequired?: boolean
@@ -4565,6 +4571,13 @@ export interface Config {
   windowsJobLimits?: WindowsJobLimits
   /** Absolute allocation deadline for the private Windows terminal relay. */
   windowsTerminalStartupMs?: number
+  /** Use asynchronous writes for ordinary collect-mode streams with spill. Defaults to false. */
+  asyncSpill?: boolean
+  /**
+   * Maximum bytes pulled and written per asynchronous spill step. Defaults to 65,536.
+   * Buffers owned by the source stream or native transport have their own limits.
+   */
+  asyncSpillBufferBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-subprocess-local -->

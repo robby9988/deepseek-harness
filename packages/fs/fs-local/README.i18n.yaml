@@ -21,14 +21,17 @@
   en: 1bceab0cdb2e8f8e
   zh: 7d14d0c1ad90e9e2
 /deepseek-ai-dsh-fs-local/use-this-package/minimal-configuration:
-  en: 842f08a6d6603218
-  zh: d2b9dc7e9c0556c7
+  en: eee58e6c0ff5160b
+  zh: be0e1924062dccb3
 /deepseek-ai-dsh-fs-local/use-this-package/what-you-can-do:
   en: 373b515f36d1f15f
   zh: 5e8e02de00e6fbbe
 /deepseek-ai-dsh-fs-local/use-this-package/optional-file-recovery:
-  en: e7719fdd5c5f61f4
-  zh: 839302d0ed645ff2
+  en: b63bef9c6a7a6536
+  zh: 9bea318b3da01e63
+/deepseek-ai-dsh-fs-local/use-this-package/reusing-small-text-reads:
+  en: a5ca666b1bd514eb
+  zh: 3917315cdd3d60f6
 /deepseek-ai-dsh-fs-local/optional-ntfs-companion-metadata:
   en: be3fd177193387b0
   zh: 4f14f2b32e4a7010
@@ -39,8 +42,8 @@
   en: 197876fc5f05cdc3
   zh: a6e7a9eb921d394b
 /deepseek-ai-dsh-fs-local/understand-the-implementation/source-map:
-  en: 2c495ebcbb817d2f
-  zh: d62887d9fe1d7c34
+  en: 07fbfdce1eb58d30
+  zh: 6845cb3fe7bde21c
 /deepseek-ai-dsh-fs-local/understand-the-implementation/write-path:
   en: eefa5c3b69af4614
   zh: d5ac6b2e14efe268
@@ -48,8 +51,8 @@
   en: 1e130ab16c931821
   zh: b3690b8e13292027
 /deepseek-ai-dsh-fs-local/understand-the-implementation/ownership-and-invariants:
-  en: f094e3ea30517cb4
-  zh: b213bb41b7a0201d
+  en: ef9be943b2687311
+  zh: 5be0607bde248505
 /deepseek-ai-dsh-fs-local/further-exploration:
   en: 876ca2a87a361f41
   zh: d2855979b1d2bda9
@@ -60,8 +63,8 @@
   en: 40294c1c31b74824
   zh: 0857e9b4dd363e0a
 /deepseek-ai-dsh-fs-local/known-limitations-and-deferred-work:
-  en: 15b4df84abc848cf
-  zh: 8a7f94df8b5e7c62
+  en: c2176dd38929860c
+  zh: dff7b03ebf5010af
 /deepseek-ai-dsh-fs-local/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

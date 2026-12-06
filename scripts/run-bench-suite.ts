@@ -23,6 +23,8 @@ export const SERIAL_BENCH_FILES = [
   // Short pipeline calls and cold child starts need uncontended baseline samples.
   'benchmarks/tool-execution/tool-execution.bench.ts',
   'benchmarks/pwsh-readiness/pwsh-readiness.bench.ts',
+  'benchmarks/fs-read-cache/fs-read-cache.bench.ts',
+  'benchmarks/subprocess-spill/subprocess-spill.bench.ts',
 ] as const
 
 const CONFIG = ['--config', 'vitest.bench.config.ts'] as const

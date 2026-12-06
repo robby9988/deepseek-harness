@@ -51,6 +51,10 @@ kind: "package-reference"
 | `checkpoints.maxFiles` | `64` | 一个检查点内不同路径数上限 |
 | `checkpoints.maxCheckpoints` | `8` | 此提供方所有所有者共享的检查点保留数量上限 |
 | `checkpoints.ttlMs` | `1800000` | 保留时长；访问历史或开始新捕获时移除过期记录 |
+| `readCache` | `false` | 在调用之间保留经过验证的小型 `readText` 结果 |
+| `readCacheMaxBytes` | `64 MiB` | 保留文本预算，每个 UTF-16 码元按两字节计费 |
+| `readCacheMaxFileBytes` | `2 MiB` | 可保留文本的原始文件大小上限 |
+| `readCacheMaxEntries` | `1024` | 保留文件数量，包括空文件 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-fs-local)完整列出了所有受支持字段及其 JSDoc。
 
@@ -76,6 +80,12 @@ Chokidar 通过 OS 事件观察单个文件或目录的直接子项，不使用�
 `listCheckpoints(owner)` 只返回该所有者的保留记录。回调修改文件后失败时，原错误仍会传播，已完成的变更保留在历史中。`rollbackCheckpoint(owner, id, signal, sandboxPolicy)` 先检查所有记录的变更后版本与备份；任何冲突都会在开始恢复前拒绝。随后逐文件恢复原始字节与权限，或移除新建文件。完整恢复后消费该记录。恢复开始后失败或取消时，返回 `status: partial`、`restoredPaths` 与失败路径；剩余条目继续保留，可稍后重试。多文件恢复按顺序执行，不是原子事务。
 
 在支持的 Windows ReFS 卷上，提供方尝试把原文件块克隆到其旁边的私有目录，使源与备份位于同一卷。不支持的文件系统使用有界字节复制。复制超过 `maxFileBytes`、操作组超过总字节数或路径数上限、或者备份失败时，会在受影响的变更写入前拒绝。克隆 I/O 失败直接传播，不会静默转为复制。这些上限约束原始逻辑字节数，不等于物理磁盘占用，也不承诺固定延迟或零空间开销。
+
+### 复用小型文本读取
+
+设置 `readCache: true` 可复用未修改的小文件的已解码文本。每次查找仍以读取模式打开文件并检查其描述符元数据，因此缓存结果不会绕过当前 OS 读取授权。设备、inode、大小、修改时间或变更时间发生变化时，条目失效。符合限制的未命中结果只有在读取前后已打开文件保持稳定时，才进入按最近最少使用顺序淘汰的缓存。该设置只改变 `readText`；流式读取、字节读取、编辑与 diff 基线保留既有内容获取路径。
+
+缓存归提供方所有。变更操作在执行前后使目标失效，包括移动的两个路径，并阻止重叠读取重新填入旧条目。释放提供方会清除保留文本并禁止后续写入缓存。字节预算覆盖文本的保守计费；路径、条目对象与 map 开销另由条目数量限制。这些是保留上限，不限制调用方整文件读取或返回字符串的大小。设置 `readCache: false` 可恢复无缓存读取。
 
 -----
 
@@ -112,6 +122,7 @@ Chokidar 通过 OS 事件观察单个文件或目录的直接子项，不使用�
 |---|---|
 | [`src/index.ts`](src/index.ts) | 服务接线：`LocalFileSystem`、`Config`、每目标变更锁 |
 | [`src/fsio.ts`](src/fsio.ts) | 不依赖 Cordis 的原始 I/O：探测、读取、原子写入、字面量编辑、行尾处理 |
+| [`src/read-cache.ts`](src/read-cache.ts) | 实例所属的文本保留、淘汰与准入代次 |
 | [`src/win32.ts`](src/win32.ts) | 原子替换的 Windows 专属 DACL 保留 |
 | [`src/checkpoints.ts`](src/checkpoints.ts) | 按所有者捕获、保留上限、冲突检查与顺序恢复 |
 | [`src/refs-clone.ts`](src/refs-clone.ts) | 延迟加载的 Win32 块克隆后端与不支持文件系统的回退决策 |
@@ -128,6 +139,8 @@ Chokidar 通过 OS 事件观察单个文件或目录的直接子项，不使用�
 ### 归属与不变式
 
 原始 I/O 不依赖 Cordis，在 `src/fsio.ts` 中独立单元测试；`src/index.ts` 保持为轻量接线。`config.cwd` 只是解析默认值——约束是 `fs-sandbox` 或 `tools/execute` 权限插件的工作。取消是尽力而为的 `AbortSignal`，在每次异步探测前后检查。对于监听，signal 取消初始化；就绪后，调用方必须等待返回的关闭函数完成。
+
+可选文本保留使用既有高精度版本 token，其元数据来自读取字节时使用的同一个已打开描述符。缓存保存不可变的已解码字符串，不保存调用方所属的字节数组。[读取缓存决策](../../../.agents/notes/implemented/architecture/2026-12-06-local-text-read-cache.zh.md)解释权限检查、变更顺序与新鲜度限制。
 
 </details>
 
@@ -166,6 +179,7 @@ Chokidar 通过 OS 事件观察单个文件或目录的直接子项，不使用�
 - **`config.cwd` 不是沙箱**：它是解析默认值，而非约束；绝对路径和 `..` 可以逃逸。请使用更严格的 `ctx.fs` 后端或 `tools/execute` waterfall（瀑布式事件）上的权限插件实施约束。
 - **Linux 父目录重建**：父目录删除并重建后的监听恢复仍延期；父目录保持存在时，同路径文件重建仍受支持。
 - **版本 token 依赖文件系统元数据**：它们组合设备、inode、大小、纳秒级 mtime 与纳秒级 ctime；如果存储层在重写时无法更新其中任何一项事实，仍可能绕过陈旧防护。
+- **文本缓存以元数据判断新鲜度**：它仍执行 open/stat/close I/O，无法与并发外部写入或保留全部版本字段的重写实现快照隔离。已解码文本保留在提供方进程内，直到淘汰或资源释放；不涉及 watcher、TTL、跨提供方共享或持久化。
 - **`editText` 会把整个文件及编辑后的副本保存在内存中**：只有读取路径支持流式处理。
 - **低于上限的覆写仍会缓冲上下文基础**：`writeText` 除调用方持有的替换内容外，最多还会保留略低于 `config.diffBasisMaxBytes` 的旧文本；该上限不限制返回的 `after` 值，也不限制整文件展示回退。
 - **二进制检测不对称**：读取只对前 8192 字节执行 NUL 采样，编辑则扫描整个 buffer，因此 NUL 出现在后部的文件可以读取，但编辑会被拒绝。

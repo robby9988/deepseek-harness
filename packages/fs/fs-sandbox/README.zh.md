@@ -41,7 +41,7 @@ kind: "package-reference"
 - name: '@deepseek-ai/dsh-tool-fs'
 ```
 
-后端接受本地后端的 `cwd`、`diffBasisMaxBytes` 与可选 `checkpoints` 上限；[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-fs-sandbox)是穷尽式真源。
+后端继承[本地后端的配置](../fs-local/README.zh.md#use-this-package)，包括可选文本缓存。变更策略仍在每次调用时生效。[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-fs-sandbox)是完整配置的真源。
 
 ### 围栏行为
 

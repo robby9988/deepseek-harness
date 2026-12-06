@@ -48,6 +48,13 @@ Load the provider in the same composition as its consumers. Optional Windows set
 
 Setting any quota also requires native ownership. Invalid limits or a refused native limit fail before the target resumes; limits are never silently ignored on Windows. Example desktop settings are 64 processes, 4,294,967,296 bytes, and `cpuRate: 7500`; deployments should size these for their workload. Omitted quotas retain kill-on-close ownership without imposing a resource budget.
 
+| Field | Default | Meaning |
+|---|---|---|
+| `asyncSpill` | `false` | Use asynchronous writes for local ordinary collected streams with a `spill` cap |
+| `asyncSpillBufferBytes` | `65536` | Maximum bytes pulled from one collected stream per asynchronous step |
+
+The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-subprocess-local) is the exhaustive source for accepted fields. The buffer limit must be a positive safe integer.
+
 ### Resolving executables
 
 Absolute executable paths are verified; bare names resolve against the scrubbed PATH with platform-aware executable extensions (`.COM`/`.EXE`/`.BAT`/`.CMD` on Windows). Relative paths containing separators are rejected — provide an absolute path or a bare PATH name — and relative PATH entries resolve from the host process cwd.
@@ -59,6 +66,10 @@ Windows ordinary subprocesses use the Rust Node-API process owner inside the pri
 Collect mode keeps the last `maxBytes` of a stream in memory — errors and final results cluster at the end — and, when a `spill` cap is configured, appends the complete stream to a private file under a per-process directory in the OS temp dir (a `0700` directory, `0600` random-named files). A stream larger than the spill cap discards its incomplete spill and returns only the marked truncated tail. Spilling is best-effort: when the spill file cannot be opened or appended (the per-process directory removed by a temporary-file cleaner, `EACCES`, `EMFILE`, `ENOSPC`), the collector discards the spill, logs one `error` through the plugin logger, and keeps collecting the in-memory tail, so the result is truncated with no spill path. Reads are offset-based and non-consuming, so background and batch readers coexist before and after exit.
 
 The `./output` export shares this collector and retained-spill storage with process adapters. `snapshot()` returns the retained raw bytes and total byte count, allowing remote adapters to preserve offsets without forwarding the complete stream.
+
+With `asyncSpill: true`, ordinary collected streams with a `spill` cap use asynchronous file I/O and stop pulling more bytes while a write is pending. The configured step size and retained-tail limit bound collector-owned data; operating-system pipes and the upstream `Readable` have their own buffers. Incremental reads remain synchronous; their tail can lag the one chunk awaiting disk work. A spill path is published only after the stream reaches EOF and its writes and close succeed. An I/O failure, stream error, spill-cap overflow, or forced pipe-drain cutoff withdraws the file while preserving the retained tail.
+
+Process `done` and normal provider disposal wait for pending spill writes and cleanup. The existing post-exit pipe-drain grace still starts at direct exit; asynchronous backpressure does not extend it. Closing a file completes the writes observed by the process, but adds no fsync durability guarantee. Setting `asyncSpill: false` restores synchronous collection. Streams without a spill cap, PTY output, caller-owned raw pipes, inherited descriptors, and the SSH helper's collector keep their existing behavior.
 
 ### Control transport
 
@@ -103,6 +114,7 @@ Each spawn selects one owner for both signalling and quiescence. Supported Linux
 |---|---|
 | [`src/index.ts`](src/index.ts) | Service wiring: live-handle sets, disposal, host-exit finalization, executable lookup |
 | [`src/spawn.ts`](src/spawn.ts) | Shared process plumbing: direct outcomes, tail-keep collection, spill files, and fallback spawning |
+| [`src/async-output.ts`](src/async-output.ts) | Bounded asynchronous local collection and spill completion |
 | [`src/managed-owner.ts`](src/managed-owner.ts) | Private signal-and-wait owner used by each ordinary handle |
 | [`src/linux-scope.ts`](src/linux-scope.ts) | Linux user-systemd capability checks, scope launch, signalling, and quiescence |
 | [`src/linux-execve.ts`](src/linux-execve.ts) | Linux libc image replacement and inherited-standard-descriptor preservation |
@@ -124,7 +136,7 @@ A spawn synchronously validates the final argv, cwd, and environment, selects co
 
 Windows process-table observations close their snapshot and process handles and free temporary native records before returning or propagating a failure. Repeated liveness checks retain no native record allocations.
 
-Spill files are opened `0600` with `O_EXCL` and random names under a `0700` per-process directory, defeating symlink planting in shared temp dirs; a failed open, append, or final close withholds the spill path and never interrupts collection, because collection runs inside the stream's `'data'` listener where a thrown error would kill the host process. Fallback process identities carry start times, so cleanup never follows PID reuse. A selected native failure is reported instead of replaying argv through fallback, and a range is removed from the live set only after cleanup completes or the failure remains observable. Host-exit finalization creates no promises or timers, preserves the host exit code and diagnostic, contains each target's failure, and does not claim quiescence.
+Spill files are opened `0600` with `O_EXCL` and random names under a `0700` per-process directory, defeating symlink planting in shared temp dirs; a failed open, append, or final close withholds the spill path. Synchronous listeners and asynchronous collection both contain spill failures, so a recovery-file failure does not terminate host collection. [The asynchronous spill decision](../../../.agents/notes/implemented/architecture/2026-12-06-asynchronous-subprocess-spill.md) records write ownership and settlement. Fallback process identities carry start times, so cleanup never follows PID reuse. A selected native failure is reported instead of replaying argv through fallback, and a range is removed from the live set only after cleanup completes or the failure remains observable. Host-exit finalization creates no promises or timers, preserves the host exit code and diagnostic, contains each target's failure, and does not claim quiescence.
 
 </details>
 
@@ -171,6 +183,7 @@ These limits define when the provider is a poor fit or needs special operational
 - **In-process cleanup requires a JavaScript-observable exit** — direct `process.exit()`, default uncaught exceptions, and default unhandled rejections emit Node's synchronous `exit` event. The default OS disposition for an unhandled `SIGTERM`, `SIGINT`, or `SIGHUP` bypasses that event; an application covers those signals only by installing a handler that performs normal disposal or calls `process.exit()`. `SIGKILL`, fatal OOM, `process.abort()`, native crashes, power loss, and any failure that cannot run JavaScript require an external supervisor, container init, or equivalent OS owner.
 - **The credential scrub is a name heuristic** — `*KEY*`/`*PASSWORD*`/`*SECRET*`/`*TOKEN*` only; differently named secrets (for example `*PASSPHRASE*`) pass through, and a whitelist for over-scrubbed variables is noted future work.
 - **Completed spill files are not deleted** — bounded full-output recovery files accumulate under the OS tmpdir until something external cleans them; the private per-process spill directory is removed at a JavaScript-observable exit only when it holds no completed spill file.
+- **Asynchronous spill completion waits for filesystem I/O** — the option removes synchronous file writes from output handling but supplies no independent filesystem deadline. Process cancellation still joins already-started writes and cleanup. A forced host exit cannot await them and may leave an unpublished partial file.
 - **A removed spill directory is not recreated** — the private per-process directory is created once; after an external cleaner removes it, every later spill in that process degrades to the in-memory tail with an `error` log until the host restarts. Recreating a fresh random directory on `ENOENT` is deferred work.
 
 <a id="dev-note"></a>

@@ -26,6 +26,7 @@ import { controlEnvironment, controlPipe } from './control-spawn.ts'
 import { SUBPROCESS_CONTROL_FD } from '@deepseek-ai/dsh-subprocess/control'
 import { linuxProcessGroupLiveMember } from './process-inspector.ts'
 import { OutputCollector, prepareManagedProcessBinding, type SpillFailureReporter } from './output.ts'
+import { AsyncOutputCollector } from './async-output.ts'
 
 type SpawnProcess = (
   program: string,
@@ -77,6 +78,8 @@ export interface SpawnInternals {
 export interface LocalSubprocessHandle extends SubprocessHandle {
   /** Force-terminate the current tree synchronously without starting timers or waits. */
   terminateForHostExit(): void
+  /** Stop collected output and join owned file I/O without waiting for the direct process result. */
+  stopOutputCollection(): Promise<void> | undefined
 }
 
 /**
@@ -270,12 +273,14 @@ function fallbackOwner(
  * @param spec - fully resolved argv, cwd, stdio, grace, cancellation, environment.
  * @param launch - platform streams, direct outcome, and managed-range owner.
  * @param internals - spill-directory override and spill failure reporter.
+ * @param asyncSpillBufferBytes - bounded asynchronous spill step; omission preserves synchronous collection.
  * @returns live subprocess handle.
  */
 export function bindManagedProcess(
   spec: SubprocessSpawnSpec,
   launch: ManagedProcessLaunch,
   internals: Pick<SpawnInternals, 'spillDir' | 'onSpillFailure'> = {},
+  asyncSpillBufferBytes?: number,
 ): LocalSubprocessHandle {
   const { spillDir, onSpillFailure } = prepareManagedProcessBinding(internals)
   const { stdin, stdout, stderr } = launch
@@ -286,8 +291,14 @@ export function bindManagedProcess(
   const errMode = spec.stdio.stderr
   const stdinMode = spec.stdio.stdin
 
-  const collectStream = (mode: SubprocessOutputMode, stream: Readable | null, label: string): OutputCollector | undefined => {
+  const collectStream = (
+    mode: SubprocessOutputMode, stream: Readable | null, label: string,
+  ): OutputCollector | AsyncOutputCollector | undefined => {
     if (!isCollect(mode) || stream === null) return undefined
+    if (asyncSpillBufferBytes !== undefined && mode.spill !== undefined) {
+      return new AsyncOutputCollector(stream, mode.maxBytes, label,
+        { maxBytes: mode.spill.maxBytes, dir: spillDir, onFailure: onSpillFailure }, asyncSpillBufferBytes)
+    }
     const collector = new OutputCollector(
       mode.maxBytes,
       label,
@@ -315,11 +326,25 @@ export function bindManagedProcess(
   const stdoutClosed = observeOutputStream(outMode, stdout)
   const stderrClosed = observeOutputStream(errMode, stderr)
   const outputStreamsClosed = Promise.all([stdoutClosed, stderrClosed])
-  const stopCollectors = (): void => {
-    if (stdoutCollector !== undefined) stdout?.destroy()
-    if (stderrCollector !== undefined) stderr?.destroy()
-    stdoutCollector?.seal()
-    stderrCollector?.seal()
+  const stopCollectors = (complete = true): Promise<void> | undefined => {
+    const pending: Promise<void>[] = []
+    for (const [collector, stream] of [[stdoutCollector, stdout], [stderrCollector, stderr]] as const) {
+      if (collector instanceof AsyncOutputCollector) {
+        pending.push(collector.seal(complete && stream?.readableEnded === true))
+        stream?.destroy()
+      } else if (collector !== undefined) {
+        stream?.destroy()
+        collector.seal()
+      }
+    }
+    return pending.length === 0 ? undefined : Promise.allSettled(pending).then((results) => {
+      const failures: unknown[] = []
+      for (const result of results) {
+        if (result.status === 'rejected') failures.push(result.reason)
+      }
+      if (failures.length === 1) throw failures[0]
+      if (failures.length > 1) throw new AggregateError(failures, 'subprocess output cleanup failed')
+    })
   }
 
   let graceTimer: ReturnType<typeof setTimeout> | undefined
@@ -401,18 +426,25 @@ export function bindManagedProcess(
       settled = true
       // Only harness-collected pipes are force-closed at the drain boundary;
       // a 'pipe'-mode stream belongs to the caller and closes with the child.
-      stopCollectors()
+      const stopped = stopCollectors()
       cleanup()
-      resolve(outcome)
+      if (stopped === undefined) resolve(outcome)
+      else void stopped.then(() => { resolve(outcome) }, reject)
     }
     const fail = (error: unknown): void => {
       settled = true
       terminate()
-      stopCollectors()
+      const stopped = stopCollectors(false)
       cleanup()
       // Preserve the exact parent-local AbortSignal reason, including null or undefined.
       // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- Exact cancellation reason is the contract.
-      reject(error)
+      if (stopped === undefined) reject(error)
+      else void stopped.then(() => {
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- Exact cancellation reason is the contract.
+        reject(error)
+      }, (cleanupError: unknown) => {
+        reject(new AggregateError([error, cleanupError], 'subprocess output cleanup failed after process failure'))
+      })
     }
     launch.direct.then((outcome) => {
       if (stdoutClosed === undefined && stderrClosed === undefined) {
@@ -449,6 +481,7 @@ export function bindManagedProcess(
     done,
     terminate,
     terminateForHostExit,
+    stopOutputCollection: () => stopCollectors(false),
     waitForExit,
   }
 }
@@ -457,9 +490,12 @@ export function bindManagedProcess(
  * Spawn one detached PGID/taskkill fallback and bind the common lifecycle.
  * @param spec - fully resolved argv, cwd, stdio, grace, cancellation, environment.
  * @param internals - test-only spill-directory, platform, and taskkill overrides.
+ * @param asyncSpillBufferBytes - bounded asynchronous spill step; omission preserves synchronous collection.
  * @returns live subprocess handle.
  */
-export function spawnSubprocess(spec: SubprocessSpawnSpec, internals: SpawnInternals = {}): LocalSubprocessHandle {
+export function spawnSubprocess(
+  spec: SubprocessSpawnSpec, internals: SpawnInternals = {}, asyncSpillBufferBytes?: number,
+): LocalSubprocessHandle {
   const binding = prepareManagedProcessBinding(internals)
   const platform = internals.platform ?? process.platform
   const [program, ...args] = spec.argv
@@ -496,5 +532,5 @@ export function spawnSubprocess(spec: SubprocessSpawnSpec, internals: SpawnInter
     control: controlPipe(child, spec.stdio.control),
     direct,
     owner,
-  }, binding)
+  }, binding, asyncSpillBufferBytes)
 }

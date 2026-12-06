@@ -4,6 +4,7 @@ import { closeSync, mkdtempSync, openSync, rmdirSync, unlinkSync, writeSync } fr
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { CollectedOutput } from '@deepseek-ai/dsh-subprocess'
+import { OutputTail } from './output-tail.ts'
 
 /**
  * Receives one spill failure so the owner can log it through its own logger.
@@ -127,14 +128,10 @@ export function prepareManagedProcessBinding(
  * end of command output; the spill file covers the head.
  */
 export class OutputCollector {
-  private chunks: Buffer[] = []
-  private bytes = 0
-  private dropped = false
+  private readonly tail: OutputTail
   private spillFd: number | undefined
   private spillFile: string | undefined
   private spillDisabled: boolean
-  /** Total bytes ever pushed (not just retained). */
-  private total = 0
 
   /**
    * @param maxBytes - in-memory tail cap in bytes.
@@ -146,6 +143,7 @@ export class OutputCollector {
     private readonly label: string,
     private readonly spill: SpillOptions | undefined,
   ) {
+    this.tail = new OutputTail(maxBytes, false)
     this.spillDisabled = spill === undefined
   }
 
@@ -158,28 +156,10 @@ export class OutputCollector {
    * @param chunk - the raw bytes from one stream 'data' event.
    */
   push(chunk: Buffer): void {
-    this.total += chunk.length
-    const overflows = this.bytes + chunk.length > this.maxBytes
+    const overflows = this.tail.byteLength + chunk.length > this.maxBytes
     const spill = this.spill
     if (spill !== undefined && !this.spillDisabled && (overflows || this.spillFd !== undefined)) this.spillAll(spill, chunk)
-    this.chunks.push(chunk)
-    this.bytes += chunk.length
-    while (this.bytes > this.maxBytes) {
-      const head = this.chunks[0] as Buffer
-      const excess = this.bytes - this.maxBytes
-      if (head.length <= excess) {
-        // Drop the whole head chunk (length ≥ 1 is guaranteed while over cap).
-        this.chunks.shift()
-        this.bytes -= head.length
-      } else {
-        // Trim the head so the retained window is byte-exact at the cap — a
-        // diagnostic tail (an LSP server's stderr) must hold the LAST
-        // maxBytes regardless of how the stream was chunked.
-        this.chunks[0] = head.subarray(excess)
-        this.bytes -= excess
-      }
-      this.dropped = true
-    }
+    this.tail.push(chunk)
   }
 
   /**
@@ -189,7 +169,7 @@ export class OutputCollector {
    * continues with the in-memory tail alone.
    */
   private spillAll(spill: SpillOptions, chunk: Buffer): void {
-    if (this.total > spill.maxBytes) {
+    if (this.tail.totalBytes + chunk.length > spill.maxBytes) {
       this.discardSpill()
       return
     }
@@ -208,7 +188,7 @@ export class OutputCollector {
         const fd = openSync(file, 'wx', 0o600)
         this.spillFile = file
         this.spillFd = fd
-        for (const prior of this.chunks) writeSync(fd, prior)
+        for (const prior of this.tail.buffers()) writeSync(fd, prior)
       }
       writeSync(this.spillFd, chunk)
     } catch (error) {
@@ -259,14 +239,8 @@ export class OutputCollector {
    * @returns the delta text, the offset for the next read, the `lossy` flag, and the spill path when one was created.
    */
   readFrom(fromByte: number): { text: string; nextOffset: number; lossy: boolean; spillPath?: string } {
-    const windowStart = this.total - this.bytes
-    const buffer = Buffer.concat(this.chunks)
-    const lossy = fromByte < windowStart
-    const slice = lossy ? buffer : buffer.subarray(fromByte - windowStart)
     return {
-      text: slice.toString('utf8'),
-      nextOffset: this.total,
-      lossy,
+      ...this.tail.readFrom(fromByte),
       ...this.spillFile !== undefined ? { spillPath: this.spillFile } : {},
     }
   }
@@ -276,7 +250,7 @@ export class OutputCollector {
    * @returns independent tail bytes and the total byte count before truncation.
    */
   snapshot(): { bytes: Buffer; totalBytes: number } {
-    return { bytes: Buffer.concat(this.chunks), totalBytes: this.total }
+    return this.tail.snapshot()
   }
 
   /**
@@ -305,8 +279,8 @@ export class OutputCollector {
   finalize(): CollectedOutput {
     this.seal()
     return {
-      text: Buffer.concat(this.chunks).toString('utf8'),
-      truncated: this.dropped,
+      text: this.tail.snapshot().bytes.toString('utf8'),
+      truncated: this.tail.truncated,
       ...this.spillFile !== undefined ? { spillPath: this.spillFile } : {},
     }
   }

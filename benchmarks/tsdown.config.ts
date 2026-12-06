@@ -44,6 +44,23 @@ const shared = {
 export default defineConfig([
   {
     ...shared,
+    entry: { 'fs-read-cache.worker': 'fs-read-cache/fs-read-cache.worker.ts' },
+    outDir: '.dsh-build/fs-read-cache',
+    clean: true,
+    tsconfig: 'tsconfig.host.json',
+  },
+  {
+    ...shared,
+    entry: {
+      'subprocess-spill.worker': 'subprocess-spill/subprocess-spill.worker.ts',
+      'stdout-fixture': 'subprocess-spill/stdout-fixture.ts',
+    },
+    outDir: '.dsh-build/subprocess-spill',
+    clean: true,
+    tsconfig: 'tsconfig.host.json',
+  },
+  {
+    ...shared,
     entry: { 'pwsh-readiness.worker': 'pwsh-readiness/pwsh-readiness.worker.ts' },
     outDir: '.dsh-build/pwsh-readiness',
     clean: true,

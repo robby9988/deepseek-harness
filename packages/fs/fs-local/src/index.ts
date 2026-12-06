@@ -29,6 +29,7 @@ import type {
   FsInfo,
   FsPathInfo,
   FsTarget,
+  FsTargetKey,
   FsWriteIntent,
   FsWriteBytesOutcome,
   FsWriteOutcome,
@@ -57,6 +58,7 @@ import { CheckpointStore, resolveCheckpointConfig } from './checkpoints.ts'
 import type { CheckpointConfig, CheckpointInternals, ResolvedCheckpointConfig } from './checkpoints.ts'
 import { createWindowsMetadataBackend } from './metadata-win32.ts'
 import type { WindowsMetadataBackend } from './metadata-win32.ts'
+import { ReadTextCache } from './read-cache.ts'
 
 export type { CheckpointConfig, CheckpointInternals } from './checkpoints.ts'
 
@@ -79,10 +81,21 @@ export interface Config {
   diffBasisMaxBytes?: number
   /** Optional owner-scoped file checkpoints; disabled by default. */
   checkpoints?: CheckpointConfig
+  /** Retain verified small readText results. Defaults to false; other read methods are unchanged. */
+  readCache?: boolean
+  /** Retained text budget, charged at two bytes per UTF-16 code unit. Defaults to 64 MiB. */
+  readCacheMaxBytes?: number
+  /** Largest raw file eligible for readText retention. Defaults to 2 MiB. */
+  readCacheMaxFileBytes?: number
+  /** Maximum retained files, including empty files. Defaults to 1024. */
+  readCacheMaxEntries?: number
 }
 
 type ResolvedConfig = Omit<Required<Config>, 'checkpoints'> & { checkpoints: ResolvedCheckpointConfig }
 const DEFAULT_DIFF_BASIS_MAX_BYTES = 10 * 1024 * 1024
+const DEFAULT_READ_CACHE_MAX_BYTES = 64 * 1024 * 1024
+const DEFAULT_READ_CACHE_MAX_FILE_BYTES = 2 * 1024 * 1024
+const DEFAULT_READ_CACHE_MAX_ENTRIES = 1024
 const MAX_DIFF_BASIS_BYTES = Math.min(
   bufferConstants.MAX_LENGTH,
   bufferConstants.MAX_STRING_LENGTH,
@@ -133,6 +146,10 @@ export class LocalFileSystem extends FileSystem {
       maxCheckpoints: z.number().default(8),
       ttlMs: z.number().default(30 * 60 * 1000),
     }).default({}),
+    readCache: z.boolean().default(false),
+    readCacheMaxBytes: z.number().default(DEFAULT_READ_CACHE_MAX_BYTES),
+    readCacheMaxFileBytes: z.number().default(DEFAULT_READ_CACHE_MAX_FILE_BYTES),
+    readCacheMaxEntries: z.number().default(DEFAULT_READ_CACHE_MAX_ENTRIES),
   })
 
   /** Validated config (schemastery applied the defaults before construction). */
@@ -149,17 +166,27 @@ export class LocalFileSystem extends FileSystem {
    * window can't interleave, making concurrent writes/edits deterministically
    * ordered (one wins, the rest see the new version and reject as stale). */
   private locks = new Map<string, Promise<unknown>>()
+  private readonly readCache?: ReadTextCache
 
   constructor(ctx: Context, config: Config) {
     super(ctx)
     const resolved = { ...config, checkpoints: resolveCheckpointConfig(config.checkpoints),
       metadataEnabled: config.metadataEnabled ?? false, metadataMaxBytes: config.metadataMaxBytes ?? 65536,
       metadataMaxFileBytes: config.metadataMaxFileBytes ?? 16 * 1024 * 1024, metadataMaxStreams: config.metadataMaxStreams ?? 128,
+      readCache: config.readCache ?? false,
+      readCacheMaxBytes: config.readCacheMaxBytes ?? DEFAULT_READ_CACHE_MAX_BYTES,
+      readCacheMaxFileBytes: config.readCacheMaxFileBytes ?? DEFAULT_READ_CACHE_MAX_FILE_BYTES,
+      readCacheMaxEntries: config.readCacheMaxEntries ?? DEFAULT_READ_CACHE_MAX_ENTRIES,
     } as ResolvedConfig
     if (!Number.isSafeInteger(resolved.diffBasisMaxBytes)
       || resolved.diffBasisMaxBytes <= 0
       || resolved.diffBasisMaxBytes > MAX_DIFF_BASIS_BYTES) {
       throw new Error(`fs-local: diffBasisMaxBytes must be a positive safe integer no greater than ${MAX_DIFF_BASIS_BYTES}`)
+    }
+    for (const field of ['readCacheMaxBytes', 'readCacheMaxFileBytes', 'readCacheMaxEntries'] as const) {
+      if (!Number.isSafeInteger(resolved[field]) || resolved[field] <= 0) {
+        throw new Error(`fs-local: ${field} must be a positive safe integer`)
+      }
     }
     this.config = resolved
     for (const field of ['metadataMaxBytes', 'metadataMaxFileBytes', 'metadataMaxStreams'] as const) {
@@ -168,6 +195,15 @@ export class LocalFileSystem extends FileSystem {
     if (resolved.metadataMaxBytes > MAX_DIFF_BASIS_BYTES) throw new Error('fs-local: metadataMaxBytes exceeds the safe allocation limit')
     this.checkpointStore = new CheckpointStore(resolved.checkpoints, () => this.checkpointInternals)
     ctx.effect(() => () => this.checkpointStore.dispose())
+    if (resolved.readCache) {
+      const cache = new ReadTextCache({
+        maxBytes: resolved.readCacheMaxBytes,
+        maxFileBytes: resolved.readCacheMaxFileBytes,
+        maxEntries: resolved.readCacheMaxEntries,
+      })
+      this.readCache = cache
+      ctx.effect(() => () => { cache.dispose() })
+    }
   }
 
   override get supportsCheckpoints(): boolean {
@@ -189,7 +225,7 @@ export class LocalFileSystem extends FileSystem {
 
   override writeCompanionMetadata(target: FsTarget, metadata: FsCompanionMetadata | null,
     expected?: { version: FsVersion }, signal?: AbortSignal): Promise<{ version: FsVersion }> {
-    return this.withLocks([target.targetKey], async () => {
+    return this.withWriteLocks([target.targetKey], async () => {
       if (!this.supportsCompanionMetadata) throw new FsError('NTFS companion metadata is not enabled on this host', 'FS_METADATA_UNAVAILABLE')
       if (signal?.aborted) throw new FsError('companion metadata write aborted', 'FS_ABORTED')
       const info = await this.requireFile(target, expected, 'write companion metadata to')
@@ -215,7 +251,7 @@ export class LocalFileSystem extends FileSystem {
   override rollbackCheckpoint(owner: object, id: FsCheckpointId, signal?: AbortSignal,
     sandboxPolicy?: Parameters<FileSystem['rollbackCheckpoint']>[3]): Promise<FsCheckpointRollbackReport> {
     return this.checkpointStore.rollback(owner, id,
-      (targets, action) => this.withLocks(targets.map(target => target.targetKey), action),
+      (targets, action) => this.withWriteLocks(targets.map(target => target.targetKey), action),
       targets => this.authorizeCheckpointRestore(targets, sandboxPolicy), signal)
   }
 
@@ -235,11 +271,24 @@ export class LocalFileSystem extends FileSystem {
     published: (value: T, before: readonly (FsVersion | undefined)[]) => readonly (FsVersion | undefined)[],
     signal?: AbortSignal): Promise<T> {
     return this.checkpointStore.mutation(targets,
-      run => this.withLocks(targets.map(target => target.targetKey), run), action, published, signal)
+      run => this.withWriteLocks(targets.map(target => target.targetKey), run), action, published, signal)
+  }
+
+  private withWriteLocks<T>(keys: FsTargetKey[], op: () => Promise<T>): Promise<T> {
+    const cache = this.readCache
+    if (cache === undefined) return this.withLocks(keys, op)
+    return this.withLocks(keys, async () => {
+      cache.invalidate(keys)
+      try {
+        return await op()
+      } finally {
+        cache.invalidate(keys)
+      }
+    })
   }
 
   /** Acquire distinct keys in lexical order and release inner locks before outer locks. */
-  private withLocks<T>(keys: string[], op: () => Promise<T>): Promise<T> {
+  private withLocks<T>(keys: FsTargetKey[], op: () => Promise<T>): Promise<T> {
     const ordered = [...new Set(keys)].sort()
     const acquire = async (index: number): Promise<T> => {
       const key = ordered[index]
@@ -300,7 +349,7 @@ export class LocalFileSystem extends FileSystem {
   }
 
   override async readText(target: FsTarget, signal?: AbortSignal): Promise<string> {
-    return readWholeText({ displayPath: target.displayPath, targetKey: target.targetKey }, signal)
+    return readWholeText({ displayPath: target.displayPath, targetKey: target.targetKey }, signal, this.readCache, this.internals)
   }
 
   override streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>> {
