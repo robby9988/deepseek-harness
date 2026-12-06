@@ -32,7 +32,8 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'im_history', 'im_members', 'im_read', 'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file',
       'interrupt_agent', 'job_kill', 'job_list', 'job_output',
       'list_agents', 'list_mcp_resource_templates', 'list_mcp_resources', 'list_session',
-      'list_subagent_models', 'list_workspace', 'load_workspace_dependencies', 'lsp', 'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh', 'ralph',
+      'list_subagent_models', 'list_workspace', 'load_workspace_dependencies', 'lsp', 'mcp__example__load_tools', 'mcp__example__search_tools',
+      'plugin_manager', 'plugin_market', 'present', 'pwsh', 'pwsh', 'ralph',
       'read', 'read_image', 'read_mcp_resource', 'run_code', 'schedule_create', 'schedule_edit',
       'schedule_list', 'schedule_view', 'send_message', 'session_event_read', 'session_event_search',
       'session_event_trace', 'session_search', 'session_send_message', 'session_trace', 'skill',
@@ -64,6 +65,23 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     // spread, not the values. Booting yields the shipped enum literals.
     const status = (((todo?.parameters as unknown as JsonSchema).properties?.todos)?.items)?.properties?.status
     expect(status?.enum).toEqual(['pending', 'in_progress', 'completed'])
+  })
+
+  it('harvests bounded MCP discovery and loading under an explicit example server namespace', async () => {
+    const catalog = await collectToolCatalog()
+    const mcp = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-mcp-client')
+    expect(mcp?.schemas.map(schema => schema.name)).toEqual(['mcp__example__load_tools', 'mcp__example__search_tools'])
+    expect(mcp?.sources).toEqual({
+      mcp__example__load_tools: 'packages/mcp/mcp-client/src/tool-loading.ts',
+      mcp__example__search_tools: 'packages/mcp/mcp-client/src/tool-loading.ts',
+    })
+    expect(mcp?.schemas.find(schema => schema.name === 'mcp__example__search_tools')?.parameters).toMatchObject({
+      properties: { query: { type: 'string' }, cursor: { type: 'string' } },
+    })
+    expect(mcp?.schemas.find(schema => schema.name === 'mcp__example__load_tools')?.parameters).toMatchObject({
+      required: ['tools'], properties: { tools: { type: 'array', items: { type: 'string' } } },
+    })
+    expect(mcp?.note).toContain('example server name represents the configured serverName')
   })
 
   it('attributes each harvested tool with its registering plugin source', async () => {

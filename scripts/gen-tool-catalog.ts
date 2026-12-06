@@ -85,6 +85,8 @@ import type PluginMarket from '@deepseek-ai/dsh-plugin-market'
 import * as PluginMarketTools from '@deepseek-ai/dsh-plugin-market/tools'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import McpResources from '@deepseek-ai/dsh-mcp-resources'
+import { Config as McpClientConfig, createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client'
+import { McpToolLoader } from '@deepseek-ai/dsh-mcp-client/src/tool-loading.ts'
 import * as ToolSubagent from '@deepseek-ai/dsh-tool-subagent'
 import * as ToolSubagentOar from '@deepseek-ai/dsh-experimental-tool-subagent-oar'
 import * as ToolWeb from '@deepseek-ai/dsh-tool-web'
@@ -269,6 +271,27 @@ const TOOL_PACKAGES: ToolPackage[] = [
       ctx.provide('pluginMarket', {} as PluginMarket)
       await ctx.plugin(PluginMarketTools)
     },
+  },
+  {
+    pkg: '@deepseek-ai/dsh-mcp-client',
+    dir: 'mcp-client',
+    source: 'packages/mcp/mcp-client/src/tool-loading.ts',
+    requires: ['ctx.tools', 'a calling Agent (load_tools)'],
+    writes: ['tool/call', 'tool/result', 'calling Agent tool registrations (load_tools)'],
+    mount(ctx) {
+      const config = McpClientConfig({ transport: 'stdio', serverName: 'example', command: 'catalog-only', toolLoading: 'search' })
+      const loader = new McpToolLoader(ctx, 'example', config.catalogDescriptionMaxLength, {
+        register: (scope, definition) => scope.tools.register(definition),
+      }, { pageSize: config.toolSearchPageSize, maxBytes: config.toolSearchMaxBytes })
+      const definition = createMcpToolDefinition(ctx, {
+        name: 'mcp__example__example_tool', rawName: 'example_tool', description: 'Example remote tool.',
+        inputSchema: { type: 'object' },
+        call: () => Promise.reject(new Error('gen-tool-catalog: MCP execution is unreachable during schema harvest')),
+      })
+      ctx.effect(() => loader.publish(new Map([['example_tool', definition]])))
+      return Promise.resolve()
+    },
+    note: 'The example server name represents the configured serverName; these tools use that server\'s namespace. `toolLoading: search` exposes search_tools and load_tools with fixed discovery guidance. `on-demand` exposes only load_tools and a prompt catalog; `eager` exposes the remote tools directly. Search returns bounded metadata pages without invoking a remote tool, and loading adds selected definitions only to the calling Agent\'s next model step.',
   },
   {
     pkg: '@deepseek-ai/dsh-mcp-resources',
@@ -936,7 +959,7 @@ export function render(catalog: ToolCatalog): string {
     '',
     'This file is GENERATED and verified fresh by `pnpm run verify-tool-catalog` (part of `doc-sync`) — do not edit it by hand. Unlike the cordis catalog (a pure source-AST pass), this generator BOOTS each tool plugin on a real context and reads `ctx.tools.getAll()`, because a tool schema is not statically knowable (runtime-spread enums, concatenated descriptions, config-driven names, raw-JSON-Schema MCP tools). A completeness guard globs `packages/*/tool-*` and fails if any package is missing from the generator\'s boot manifest, so a new tool cannot be silently undocumented.',
     '',
-    'Scope: shipped product tools under `packages/*/tool-*`, each booted with its DEFAULT config, except where a Config field is REQUIRED with no default — there the generator must choose, and the per-package note records which branch this page shows. The registered tool NAME can be a load-time config (e.g. `tool-subagent`\'s `toolName`), so a deployment may expose a package under a different or additional name — a per-package note records those shipped aliases where they exist. The `examples/` demo tools (e.g. `echo`) are excluded, matching the cordis catalog\'s packages-only scope.',
+    'Scope: shipped product tools, including `packages/*/tool-*`, booted with default configuration unless a per-package note identifies a required or opt-in configuration choice. The registered tool NAME can be a load-time config (e.g. `tool-subagent`\'s `toolName`), so a deployment may expose a package under a different or additional name — a per-package note records those shipped aliases where they exist. The `examples/` demo tools (e.g. `echo`) are excluded, matching the cordis catalog\'s packages-only scope.',
     '',
     '## Tool Package Map',
     '',

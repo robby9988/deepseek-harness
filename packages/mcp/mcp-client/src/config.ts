@@ -22,16 +22,23 @@ const DEFAULT_CLOSE_TIMEOUT_MS = 5_000
 /** Default cap on each tool summary in an on-demand server's prompt catalog. */
 const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 160
 
+/** Deployment defaults for bounded discovery pages. */
+const DEFAULT_TOOL_SEARCH_PAGE_SIZE = 20
+const DEFAULT_TOOL_SEARCH_MAX_BYTES = 16_384
+
 /** Valid `serverName`, kept below the public tool-name budget. */
 export const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 
+type DefaultedClientField = 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs'
+  | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength' | 'toolSearchPageSize' | 'toolSearchMaxBytes'
+
 /** {@link StdioConfig} before defaults. */
-type StdioConfigInput = Omit<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>
-  & Partial<Pick<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>
+type StdioConfigInput = Omit<StdioConfig, 'args' | 'env' | 'cwd' | DefaultedClientField>
+  & Partial<Pick<StdioConfig, 'args' | 'env' | 'cwd' | DefaultedClientField>>
 
 /** {@link StreamableHttpConfig} before defaults. */
-type StreamableHttpConfigInput = Omit<StreamableHttpConfig, 'oauth' | 'headers' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>
-  & Partial<Pick<StreamableHttpConfig, 'headers' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>
+type StreamableHttpConfigInput = Omit<StreamableHttpConfig, 'oauth' | 'headers' | DefaultedClientField>
+  & Partial<Pick<StreamableHttpConfig, 'headers' | DefaultedClientField>>
   & { oauth?: McpOAuthConfigInput }
 
 /** One server's configuration before defaults. */
@@ -64,8 +71,10 @@ export const StdioSchema = z.object({
   failOnStartupError: z.boolean().default(false),
   maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
   reconnect: ReconnectSchema,
-  toolLoading: z.union(['eager', 'on-demand']).default('eager'),
+  toolLoading: z.union(['eager', 'on-demand', 'search']).default('eager'),
   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
+  toolSearchPageSize: z.natural().min(1).max(100).default(DEFAULT_TOOL_SEARCH_PAGE_SIZE),
+  toolSearchMaxBytes: z.natural().min(256).max(1_048_576).default(DEFAULT_TOOL_SEARCH_MAX_BYTES),
 }) as z<StdioConfigInput, StdioConfig>
 
 /** Schema of {@link StreamableHttpConfig}. */
@@ -82,8 +91,10 @@ export const StreamableHttpSchema = z.object({
   failOnStartupError: z.boolean().default(false),
   maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
   reconnect: ReconnectSchema,
-  toolLoading: z.union(['eager', 'on-demand']).default('eager'),
+  toolLoading: z.union(['eager', 'on-demand', 'search']).default('eager'),
   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
+  toolSearchPageSize: z.natural().min(1).max(100).default(DEFAULT_TOOL_SEARCH_PAGE_SIZE),
+  toolSearchMaxBytes: z.natural().min(256).max(1_048_576).default(DEFAULT_TOOL_SEARCH_MAX_BYTES),
 }) as z<StreamableHttpConfigInput, StreamableHttpConfig>
 /* jscpd:ignore-end */
 

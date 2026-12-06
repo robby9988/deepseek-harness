@@ -2351,8 +2351,15 @@ export interface Config {
 export interface Config {
   /** Streamable HTTP MCP endpoint; defaults to Linear's hosted server. */
   url: string
-  /** `on-demand` (default) keeps Linear's tools hidden from each agent until it loads them; `eager` sends all of them. */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` (default) lists a prompt catalog; `search` discovers bounded pages;
+   * both load selected tools per agent. `eager` sends all definitions.
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Optional search page item limit; the MCP client defaults to 20. */
+  toolSearchPageSize?: number
+  /** Optional complete search page UTF-8 byte limit; the MCP client defaults to 16384. */
+  toolSearchMaxBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-linear -->
@@ -2848,7 +2855,7 @@ export interface LspLocalServerConfig {
 ## `@deepseek-ai/dsh-mcp-client`
 
 - `inject`: `tools`
-- `source`: [`packages/mcp/mcp-client/src/index.ts:136`](../packages/mcp/mcp-client/src/index.ts)
+- `source`: [`packages/mcp/mcp-client/src/index.ts:144`](../packages/mcp/mcp-client/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for one stdio or Streamable HTTP MCP server. */
@@ -2886,10 +2893,14 @@ export interface StdioConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
-  /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
+  /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
   catalogDescriptionMaxLength: number
+  /** Maximum tools returned by one search page (default 20). */
+  toolSearchPageSize: number
+  /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
+  toolSearchMaxBytes: number
 }
 
 /** Config for connecting to an MCP server over Streamable HTTP (SSE). */
@@ -2922,10 +2933,14 @@ export interface StreamableHttpConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
-  /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
+  /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
   catalogDescriptionMaxLength: number
+  /** Maximum tools returned by one search page (default 20). */
+  toolSearchPageSize: number
+  /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
+  toolSearchMaxBytes: number
 }
 
 /** Automatic reconnect policy for one MCP server connection. */
@@ -3005,8 +3020,12 @@ export interface McpManagedServerEntry {
   closeTimeoutMs?: number
   /** Reconnect policy; the MCP client host validates it, and omission uses the mcp-client defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` keeps the server's tools out of every tool list until an agent loads them; default `eager`. */
-  toolLoading: 'eager' | 'on-demand'
+  /** `on-demand` publishes a prompt catalog; `search` discovers bounded pages before loading; default `eager`. */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Search page item limit; omission uses the MCP client default of 20. */
+  toolSearchPageSize?: number
+  /** Search page UTF-8 byte limit; omission uses the MCP client default of 16384. */
+  toolSearchMaxBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-mcp-manager -->
@@ -3041,8 +3060,15 @@ export interface Config {
 export interface Config {
   /** Streamable HTTP MCP endpoint; defaults to Notion's hosted server. */
   url: string
-  /** `on-demand` (default) keeps Notion's tools hidden from each agent until it loads them; `eager` sends all of them. */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` (default) lists a prompt catalog; `search` discovers bounded pages;
+   * both load selected tools per agent. `eager` sends all definitions.
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Optional search page item limit; the MCP client defaults to 20. */
+  toolSearchPageSize?: number
+  /** Optional complete search page UTF-8 byte limit; the MCP client defaults to 16384. */
+  toolSearchMaxBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-notion -->
@@ -4425,8 +4451,15 @@ export interface Config {
 export interface Config {
   /** Streamable HTTP MCP endpoint; defaults to Tencent Docs' hosted server. */
   url: string
-  /** `on-demand` (default) keeps Tencent Docs' tools hidden from each agent until it loads them; `eager` sends all of them. */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` (default) lists a prompt catalog; `search` discovers bounded pages;
+   * both load selected tools per agent. `eager` sends all definitions.
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Optional search page item limit; the MCP client defaults to 20. */
+  toolSearchPageSize?: number
+  /** Optional complete search page UTF-8 byte limit; the MCP client defaults to 16384. */
+  toolSearchMaxBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tencent-docs -->

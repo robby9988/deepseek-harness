@@ -70,6 +70,14 @@ export default defineConfig([
   },
   {
     ...shared,
+    name: 'mcp-tool-discovery',
+    entry: { 'prompt-cost.worker': 'mcp-tool-discovery/prompt-cost.worker.ts' },
+    outDir: '.dsh-build/mcp-tool-discovery',
+    clean: true,
+    tsconfig: 'tsconfig.host.json',
+  },
+  {
+    ...shared,
     entry: { 'session-open.worker': 'session-open/session-open.worker.ts' },
     outDir: '.dsh-build/session-open',
     clean: true,

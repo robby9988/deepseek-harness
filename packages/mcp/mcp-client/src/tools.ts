@@ -170,8 +170,8 @@ export function publicToolName(serverName: string, rawName: string): string {
  *    (network error or duplicate raw name) rejects
  *    and leaves the previous generation registered untouched.
  * 2. Swap: dispose the previous generation, register the new one; an
- *    on-demand server publishes it to its loader, which registers only the
- *    loader tool and the tools agents loaded. A registry
+ *    deferred server publishes it to its loader, which registers the
+ *    discovery controls and the tools agents loaded. A registry
  *    conflict here can only mean a foreign registration squats on this
  *    server's `mcp__<serverName>__` namespace — the partial generation is
  *    rolled back (zero tools from this server), logged, and rejected so the
@@ -213,6 +213,10 @@ export async function syncTools(
     }
     if (publicName === opts.loader?.name) {
       ctx.logger.warn(`mcp-client(${opts.serverName}): server tool "${tool.name}" is not offered because its name is the on-demand loader's`)
+      continue
+    }
+    if (publicName === opts.loader?.searchName) {
+      ctx.logger.warn(`mcp-client(${opts.serverName}): server tool "${tool.name}" is not offered because its name is the discovery tool's`)
       continue
     }
     // The bridge checks structured output itself: the SDK reports its local check as a

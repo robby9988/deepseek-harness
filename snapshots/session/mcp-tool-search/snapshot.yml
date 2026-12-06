@@ -1,0 +1,9 @@
+version: 1
+scenario: mcp-tool-search
+profile: headless
+composition: mcp-tool-search
+recording: authored
+header:
+  class: mcp-tool-search
+  pin: true
+  changes: 1
