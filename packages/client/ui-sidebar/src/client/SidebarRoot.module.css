@@ -470,8 +470,25 @@
   font-size: 14px;
   font-weight: 500;
   line-height: 22px;
+  box-shadow: var(--dsw-elevation-catchlight), 0 1px 2px rgba(23, 22, 20, 0.04);
   cursor: pointer;
   overflow: hidden;
+  transition:
+    background-color 120ms var(--ds-ease-detent),
+    transform 100ms var(--ds-ease-detent);
+}
+
+.newSession:active {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .newSession {
+    transition: none;
+  }
+  .newSession:active {
+    transform: none;
+  }
 }
 
 @media (hover: hover) {
@@ -692,6 +709,10 @@
 .panelEntryActive,
 .panelEntry:has(:focus-visible) {
   background-color: var(--dsw-alias-interactive-bg-hover);
+}
+
+.panelEntryActive {
+  box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary);
 }
 
 .panelUnpin {
