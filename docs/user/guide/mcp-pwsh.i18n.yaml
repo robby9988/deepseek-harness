@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for mcp-pwsh.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/user/guide/mcp-pwsh.md
+/discover-mcp-tools-in-windows-powershell:
+  en: b9747272b05b19c5
+  zh: 0c9613ac25262428
+/discover-mcp-tools-in-windows-powershell/enable-the-adapter:
+  en: 881c01bffb54c78e
+  zh: c23b448634f87242
+/discover-mcp-tools-in-windows-powershell/discover-a-tool:
+  en: 778c3895fdade61a
+  zh: 5acacfda0a8bd206
+/discover-mcp-tools-in-windows-powershell/load-then-invoke:
+  en: 5063f9d615aacc73
+  zh: 6edc16f4ab200fde
+/discover-mcp-tools-in-windows-powershell/read-resources-explicitly:
+  en: 227db342fb626e3b
+  zh: 2e07e2c31245a6b6
+/discover-mcp-tools-in-windows-powershell/disable-or-recover:
+  en: 751f11469ad2a341
+  zh: ebd5b1e8eb26e3c9

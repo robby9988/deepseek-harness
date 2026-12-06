@@ -258,6 +258,7 @@
     "@deepseek-ai/dsh-tencent-meeting": "workspace:*",
     "@deepseek-ai/dsh-mcp-client": "workspace:*",
     "@deepseek-ai/dsh-mcp-manager": "workspace:*",
+    "@deepseek-ai/dsh-mcp-pwsh": "workspace:*",
     "@deepseek-ai/dsh-linear": "workspace:*",
     "@deepseek-ai/dsh-notion": "workspace:*",
     "@deepseek-ai/dsh-tencent-docs": "workspace:*",

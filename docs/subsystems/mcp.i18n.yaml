@@ -24,8 +24,11 @@
   en: df9cc13a5d6eb923
   zh: 3276d65c19d4c446
 /mcp/resource-provider-types:
-  en: 16ae356364b54262
-  zh: 28fa0c87dbbd5e88
+  en: b7656dc60169fbf0
+  zh: ea831c9e033c3161
+/mcp/powershell-discovery-adapters:
+  en: 99105c97afe5b18c
+  zh: 0e490857db6e7c83
 /mcp/limits:
   en: 27a59706525c88ed
   zh: 1fb1684bc03bb6ae

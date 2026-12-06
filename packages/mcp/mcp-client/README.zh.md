@@ -70,8 +70,8 @@ kind: "package-reference"
 | `reconnect.maxAttempts` | `10` | 每次中断内连续失败尝试次数上限，超出后放弃 |
 | `toolLoading` | `eager` | `eager` 提供全部定义；`on-demand` 列出提示词目录；`search` 先通过有界搜索结果发现名称，再加载工具 |
 | `catalogDescriptionMaxLength` | `160` | 按需提示词目录或搜索结果中每个工具摘要的最大字符数 |
-| `toolSearchPageSize` | `20` | 每页搜索结果的最大数量，范围为 `1` 至 `100`；仅适用于 `search` |
-| `toolSearchMaxBytes` | `16,384` | 完整搜索结果的最大 UTF-8 字节数，范围为 `256` 至 `1,048,576`；仅适用于 `search` |
+| `toolSearchPageSize` | `20` | 每页搜索结果的最大数量，范围为 `1` 至 `100`；用于 `search` 与可选元数据目录 |
+| `toolSearchMaxBytes` | `16,384` | 完整搜索结果的最大 UTF-8 字节数，范围为 `256` 至 `1,048,576`；用于 `search` 与可选元数据目录 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-mcp-client)是每个受支持字段的穷尽式真源。
 
@@ -121,6 +121,15 @@ kind: "package-reference"
 
 `toolSearchPageSize` 限制结果数量，`toolSearchMaxBytes` 限制包含游标在内的完整 JSON 结果。一页可以减少工具数量以满足字节上限。单条结果无法放入时，搜索以 `MCP_TOOL_SEARCH_PAGE_TOO_LARGE` 失败；此时增加字节上限，或减小 `catalogDescriptionMaxLength`。原始名称不会被截断。游标只能用于相同的大小写规范化查询与当前工具列表代次；无效游标以 `MCP_TOOL_SEARCH_CURSOR_INVALID` 失败，刷新或重连后需不带游标重新开始搜索。此模式会省略服务器自己名为 `load_tools` 或 `search_tools` 的工具，并记录一条警告。
 
+<a id="host-metadata-directory"></a>
+### 宿主元数据目录
+
+宿主适配器可用 `ctx.plugin(McpToolDirectory, {})` 挂载导出的 `McpToolDirectory`，并读取 `ctx.mcpToolDirectory`。它接入已经连接及之后添加的客户端。读取返回服务器名称、有界搜索页面，或包含原始名称与公开名称的独立 schema 副本；不会连接、加载或执行工具。响应不含传输配置、请求头、环境与 OAuth 凭据。服务器编写的描述和 schema 仍属于服务器内容。
+
+每次读取均采用调用 Agent 的工具作用域。延迟加载目录跟随精确的搜索入口（`search`）或加载器（`on-demand`）；eager 目录只包含当前可见的定义。较近的服务器注册遮蔽继承的服务器。`loadedToolName` 仅在注册表仍解析到客户端的同一个定义时返回名称；消费者必须通过原工具管线派发。目录本身不授予执行权限。
+
+目录搜索复用服务器的页面与摘要预算。游标绑定单个 Agent、查询与可见代次，独立于模型侧 `search_tools` 的游标。代次或 eager 工具可见性变化会使其失效。服务的 `maxSchemaBytes` 默认为 `262,144`，限制完整 schema 响应的 UTF-8 字节数；`outputSchema` 描述包含 `content` 和 `structuredContent` 的规范结果。目录或工具不可用时分别以 `MCP_CATALOG_UNAVAILABLE` 或 `MCP_CATALOG_TOOL_UNAVAILABLE` 失败；schema 过大时以 `MCP_CATALOG_SCHEMA_TOO_LARGE` 失败。断开连接会撤回元数据，即使旧工具仍留在列表中；客户端或服务卸载后访问也随之移除。
+
 <a id="runtime-templates-and-credentials"></a>
 ### 运行时模板与凭据
 
@@ -166,9 +175,11 @@ kind: "package-reference"
 | [`src/generation.ts`](src/generation.ts) | 传输归属、取消、待处理工作与关闭确认 |
 | [`src/credentials.ts`](src/credentials.ts) | 运行时模板绑定，并替换每个已解析的值 |
 | [`src/templates.ts`](src/templates.ts) | 凭据模板语法、替换与引用发现 |
-| [`src/server-context.ts`](src/server-context.ts) | 资源提供方注册与字面服务器指令 |
+| [`src/server-context.ts`](src/server-context.ts) | 目录与资源注册，以及字面服务器指令 |
 | [`src/tools.ts`](src/tools.ts) | 工具桥接：发现、命名、注册交换、执行、图片投影 |
 | [`src/tool-loading.ts`](src/tool-loading.ts) | 工具发现、加载器说明及每个 agent 已加载的工具 |
+| [`src/catalog.ts`](src/catalog.ts) | 作用域元数据读取与已加载定义身份检查 |
+| [`src/catalog-source.ts`](src/catalog-source.ts) | 连接拥有的目录发布与撤回 |
 | [`src/tool-search.ts`](src/tool-search.ts) | 有界元数据搜索与按代次失效的续读游标 |
 | [`src/transport.ts`](src/transport.ts) | 传输工厂：带清洗环境的 stdio spawn、Streamable HTTP |
 | [`src/status.ts`](src/status.ts) | 以 Fiber 为键的状态单元，保留最终清理结果 |
@@ -256,7 +267,7 @@ SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器�
 
 #### Token 影响
 
-加载前，`on-demand` 的开销是加载器定义加每个工具一行目录；`search` 的开销是两个定义加固定说明，与服务器提供的工具数量无关。搜索结果以有界页面加入历史。两种模式都用 `catalogDescriptionMaxLength` 限制摘要，每个已加载工具都会把完整定义加入该 agent 的请求。服务器指令与资源发现仍有各自的开销。
+加载前，`on-demand` 的开销是加载器定义加每个工具一行目录；`search` 的开销是两个定义加固定说明，与服务器提供的工具数量无关。搜索结果以有界页面加入历史。两种模式都用 `catalogDescriptionMaxLength` 限制摘要，每个已加载工具都会把完整定义加入该 agent 的请求。服务器指令与资源发现仍有各自的开销。`McpToolDirectory` 不添加工具或提示词文本；由消费者记录展示给模型的元数据。
 
 #### KV Cache 影响
 
@@ -290,6 +301,7 @@ SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器�
 - **无效的协议结果或输出 schema 由 SDK 拒绝**——桥接器不接受旧式 `toolResult` 替代结果，也不绕过已声明的 schema 校验。
 - **OAuth 授权需要浏览器能直接访问 Host Web 服务器**——回调地址是该服务器自身的源地址：监听地址加端口，启用 TLS 时使用 HTTPS。只能通过代理或 Web 应用的 `publicUrl` 访问 DSH 的浏览器无法完成授权。动态客户端注册以该回调地址区分，监听地址或端口改变、或端口随机分配时，下一次显式授权会注册新的客户端；退出登录会保留之前的注册记录。
 - **按需与搜索加载不受工具限制约束**——已加载的工具位于调用方 agent 自己的作用域，`tools.restrict()` 的 allow 与 deny 掩码不过滤它们，而且 `allow` 掩码会拒绝继承工具列表中不存在的名称。要按名称禁止可加载的工具，使用执行 guard（`tools.guard`）。PTC 模式下程序在开始时绑定工具，`run_code` 内加载的工具要到下一个程序才能调用。
+- **宿主元数据目录要求 native 工具入口**——选择 PTC 根注册表的 Agent 无法通过 `McpToolDirectory` 看到其底层 MCP 绑定。目录本身不提供 PowerShell Provider 或 IPC 传输。
 - **目录可能在重启后比其服务器存留更久**——只有当前进程见过的来源才会被检测为退役，因此在没有该服务器加载器的进程中恢复的会话会保留它见过的目录，且不会收到通知（[来源生命周期](../../core/system-prompt/README.zh.md#known-limitations-and-deferred-work)）。
 - **要求基于任务的 MCP 工具在调用时被拒绝**——要求使用基于任务的执行（task-based execution）扩展的工具会抛出异常而非被桥接；该扩展未实现。
 

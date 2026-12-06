@@ -30,6 +30,8 @@ import type { McpOAuthConfig } from './oauth-options.ts'
 import type {} from '@deepseek-ai/dsh-tools'
 
 export { createMcpToolDefinition } from './tools.ts'
+export { McpToolDirectory, McpCatalogError } from './catalog.ts'
+export type { McpCatalogConfig, McpCatalogServer, McpCatalogSearch, McpCatalogToolSchema, McpCatalogErrorCode, McpToolSearchPage } from './catalog.ts'
 export { McpLocalError, McpToolError } from './diagnostic.ts'
 export type { McpLocalErrorCode, McpToolErrorCode } from './diagnostic.ts'
 export type { McpResult, McpToolDefinitionOptions } from './tools.ts'

@@ -269,8 +269,16 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Scoped MCP resource access',
     mode: 'seam',
     implementations: ['mcp-client'],
-    consumers: ['mcp-resources'],
+    consumers: ['mcp-resources', 'mcp-pwsh'],
     note: 'Connection-owned providers serve shared resource tools in the calling agent scope.',
+  },
+  {
+    key: 'mcpToolDirectory',
+    pkg: 'mcp-client',
+    title: 'Scoped MCP tool directory',
+    mode: 'service',
+    consumers: ['mcp-pwsh'],
+    note: 'Connection-owned generations expose bounded metadata and complete schemas in the caller Agent scope; exact loaded definition checks never grant execution authority.',
   },
   {
     key: 'browserUse',

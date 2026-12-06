@@ -1133,7 +1133,7 @@ Source: [`packages/core/session/src/types.ts:382`](../packages/core/session/src/
  * is an `isError` outcome).
  * Log-only: `deriveMessages()` ignores it, so sub-calls never re-enter
  * model context; persistence and UIs get every call. Appended inside the
- * parent `run_code`'s execution (the bridge drains in-flight dispatches
+ * parent program's execution (the bridge drains in-flight dispatches
  * before returning), so its execution-enclosure relation holds by
  * construction.
  */
@@ -1148,9 +1148,9 @@ Source: [`packages/core/tool-registry-ptc/src/types.ts:61`](../packages/core/too
 
 ```ts persistence-catalog
 /**
- * One sub-dispatch STARTING inside a `run_code` program: the parent
- * `run_code` call id, the opaque sub-call id (new calls use
- * `<parent>:ptc:<n>`, numbered in submission order), and the tool `name` with its
+ * One sub-dispatch STARTING inside a program tool such as `run_code`
+ * or `pwsh`: the parent call id, the opaque sub-call id allocated by that
+ * program dispatcher, and the tool `name` with its
  * JSON-normalized `arguments` — the exact value dispatched, normalized
  * BEFORE dispatch, so this append can never fail on payload shape.
  * Appended when the scheduler actually starts the call (not at

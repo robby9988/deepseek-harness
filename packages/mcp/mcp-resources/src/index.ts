@@ -75,6 +75,15 @@ export class McpResourceRuntime extends Service {
   }
 
   /**
+   * List registered resource server names in one caller's scope without contacting them.
+   * @param scope - Calling Agent or preset scope, as used by resource tool execution.
+   * @returns A detached, sorted list matching the server-name prompt; tool restrictions still govern every operation.
+   */
+  servers(scope: ScopeKey): string[] {
+    return [...this.layers.merge(scope, layer => layer.servers).keys()].sort()
+  }
+
+  /**
    * Register one server and expose resource tools while that scope has providers.
    * @param server - configured server name, unique in this scope.
    * @param provider - connection-owned resource operations.

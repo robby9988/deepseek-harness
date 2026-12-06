@@ -64,6 +64,10 @@ kind: "package-reference"
 
 -----
 
+### 命令扩展
+
+按作用域分发的 `pwsh-persistent/command` waterfall（瀑布式事件）向扩展提供精确的 Agent、会话、ToolRunContext、截止时间，以及仅在首条模型命令之前有效的初始化能力。扩展委托执行一次，在返回前撤销自己的权限并等待其工作完成。捕获的重置回调只会关闭对应会话，因此旧回调无法重置替换后的会话。`pwsh-persistent/session-close` 清理与终端清理一同等待完成。[MCP PowerShell 适配器](../../mcp/mcp-pwsh/README.zh.md)通过这些钩子工作，不改变 Shell 的沙箱。
+
 <a id="understand-the-implementation"></a>
 ## 理解实现
 

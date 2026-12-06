@@ -2857,7 +2857,7 @@ export interface LspLocalServerConfig {
 ## `@deepseek-ai/dsh-mcp-client`
 
 - `inject`: `tools`
-- `source`: [`packages/mcp/mcp-client/src/index.ts:144`](../packages/mcp/mcp-client/src/index.ts)
+- `source`: [`packages/mcp/mcp-client/src/index.ts:146`](../packages/mcp/mcp-client/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for one stdio or Streamable HTTP MCP server. */
@@ -3031,6 +3031,41 @@ export interface McpManagedServerEntry {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-mcp-manager -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-mcp-pwsh -->
+<a id="deepseek-aidsh-mcp-pwsh"></a>
+
+## `@deepseek-ai/dsh-mcp-pwsh`
+
+- `inject`: `tools` · `subprocess`
+- `source`: [`packages/mcp/mcp-pwsh/src/index.ts:24`](../packages/mcp/mcp-pwsh/src/index.ts)
+
+```ts config-catalog
+/** Deployment-selected discovery mode and bounded local relay resources. */
+export interface Config {
+  /** `legacy` leaves the existing search/load tools and shell unchanged. */
+  discoveryMode?: 'filesystem' | 'legacy'
+  /** Trusted host-side Windows PowerShell executable (default powershell.exe). */
+  relayCommand?: string
+  /** Full pipe request JSON plus LF, in UTF-8 bytes (default 65536). */
+  maxRequestBytes?: number
+  /** Full pipe response JSON plus LF, in UTF-8 bytes (default 262144). */
+  maxResponseBytes?: number
+  /** Maximum requests, including metadata and rejected calls, per shell command. */
+  maxCalls?: number
+  /** Deadline for one gateway request, including approval (default 60000). */
+  requestTimeoutMs?: number
+  /** Maximum command-scoped MCP authority lifetime (default 300000). */
+  leaseTimeoutMs?: number
+  /** Budget for relay launch and Provider initialization (default 30000). */
+  startupTimeoutMs?: number
+  /** Native pipe connection deadline (default 15000). */
+  connectTimeoutMs?: number
+  /** Managed process termination grace (default 1000). */
+  graceMs?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-mcp-pwsh -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-message-feedback -->
 <a id="deepseek-aidsh-message-feedback"></a>
@@ -5082,7 +5117,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-pwsh-persistent`
 
 - `inject`: `tools` · `terminals` · `workingDirectory`
-- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts:458`](../packages/shell/tool-pwsh-persistent/src/index.ts)
+- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts:508`](../packages/shell/tool-pwsh-persistent/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the persistent pwsh tool. */

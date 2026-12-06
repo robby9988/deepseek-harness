@@ -124,6 +124,11 @@ export class McpToolLoader {
     return this.offered.size
   }
 
+  /** Exact entry whose visibility admits this generation's tool metadata. */
+  get discoveryTool(): ToolDefinition {
+    return this.searchTool ?? this.tool
+  }
+
   /**
    * Publish one generation: register the discovery controls, then restore each agent's tools the generation still offers.
    * @param tools - the generation's tool definitions by raw name, without names reserved for discovery controls.

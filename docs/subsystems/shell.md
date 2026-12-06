@@ -234,6 +234,10 @@ interface ShellProcessRead {
 
 `ShellExecutor` owns `resolve`, foreground `run`, background-process `start`, and the `sandboxMode` capability fact. `dsh-bash-local` owns command defaulting, timeout/abort classification, the terminal environment, and the background read merge; managed-range termination, bounded collectors, spill files, credential scrubbing, and disposal quiescence are the [subprocess service](subprocess.md)'s. `dsh-tool-bash` owns model-facing rendering and adapts background handles into the [generic job runtime](jobs.md). `dsh-shell` owns the shell tools' shared exit-status contract: the exported `parseExitStatus`/`ParsedExitStatus` inverts the `[exit code: N]` / `[killed by signal: X]` markers `dsh-tool-bash`'s `renderResult` and `dsh-tool-pwsh`'s `renderPwshResult` append, and both tools' `presentResult` use it to split the rendered text into the terminal card's output body and its exit-status pill.
 
+## Persistent PowerShell extensions
+
+`PersistentPwshCommand` binds a serialized command to its exact Agent, terminal session, `ToolRunContext`, and cancellation deadline. Its trusted initializer is usable only before the first model command; its reset capability names that session rather than any later replacement. The awaited command waterfall owns extension authority until delegation and cleanup settle, and `pwsh-persistent/session-close` releases per-session resources. See the [persistent tool reference](../../packages/shell/tool-pwsh-persistent/README.md).
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -311,4 +315,48 @@ list(): BashEnvVariableInfo[]
 Types: [DshEnvironment](subprocess.md) · [ToolExecution](tools.md)
 
 Source: [`packages/shell/shell-env/src/index.ts`](../../packages/shell/shell-env/src/index.ts)
+
+<a id="pwsh-persistent-events"></a>
+
+### `pwsh-persistent/*` events
+
+<a id="pwsh-persistentcommand--waterfall"></a>
+
+#### `pwsh-persistent/command` — waterfall
+
+Wrap one serialized command. Extensions delegate once, keep authority inside this awaited lifetime, and revoke and drain it before returning.
+
+```ts cordis-catalog
+/**
+ * Wrap one serialized command. Extensions delegate once, keep authority
+ * inside this awaited lifetime, and revoke and drain it before returning.
+ * @param command - exact owner, shell, execution context, and initialization capability.
+ * @mode waterfall
+ */
+'pwsh-persistent/command'(this: Scoped<ToolsService>, command: PersistentPwshCommand, next: () => Promise<string>): Promise<string>
+```
+
+Types: [Scoped](scope.md) · [ToolsService](tools.md)
+
+Source: [`packages/shell/tool-pwsh-persistent/src/events.ts`](../../packages/shell/tool-pwsh-persistent/src/events.ts)
+
+<a id="pwsh-persistentsession-close--parallel"></a>
+
+#### `pwsh-persistent/session-close` — parallel
+
+Release extension resources when a shell is reset, exits, or is disposed.
+
+```ts cordis-catalog
+/**
+ * Release extension resources when a shell is reset, exits, or is disposed.
+ * @param owner - exact shell owner.
+ * @param sessionId - session being closed, including one no longer in the terminal registry.
+ * @mode parallel
+ */
+'pwsh-persistent/session-close'(this: Scoped<ToolsService>, owner: Agent, sessionId: TerminalSessionId): Promise<void>
+```
+
+Types: [Agent](core.md) · [Scoped](scope.md) · [TerminalSessionId](terminal.md) · [ToolsService](tools.md)
+
+Source: [`packages/shell/tool-pwsh-persistent/src/events.ts`](../../packages/shell/tool-pwsh-persistent/src/events.ts)
 <!-- END GENERATED cordis-surface -->

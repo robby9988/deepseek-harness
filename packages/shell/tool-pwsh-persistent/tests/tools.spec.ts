@@ -337,6 +337,77 @@ async function setup(
 }
 
 describe('tool-pwsh-persistent', () => {
+  it('initializes only a pristine shell and revokes retained initialization before model commands', async () => {
+    const { ctx, owner, stub } = await setup()
+    const seen: boolean[] = []
+    let saved: ToolPwshPersistent.PersistentPwshCommand | undefined
+    ctx.on('pwsh-persistent/command', async (run, next) => {
+      seen.push(run.fresh)
+      saved = run
+      expect(run.owner).toBe(owner)
+      expect(run.exec.agent).toBe(owner)
+      if (run.fresh) expect(await run.initialize('trusted bootstrap')).toBe('hello from stub')
+      const result = await next()
+      expect(() => run.initialize('late bootstrap')).toThrow('before the first command')
+      return result
+    })
+    expect(text(await call(ctx, owner, 'first model command'))).toBe('hello from stub')
+    expect(() => saved?.initialize('retained bootstrap')).toThrow('before the first command')
+    expect(text(await call(ctx, owner, 'second model command'))).toBe('hello from stub')
+    expect(seen).toEqual([true, false])
+    expect(stub.sessions[0]?.sends).toBe(3)
+  })
+
+  it('awaits extension teardown and prevents an old reset callback from closing a replacement shell', async () => {
+    const { ctx, owner, stub } = await setup()
+    let saved: ToolPwshPersistent.PersistentPwshCommand | undefined
+    ctx.on('pwsh-persistent/command', async (run, next) => { saved ??= run; return next() })
+    await call(ctx, owner, 'first')
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const detach = ctx.on('pwsh-persistent/session-close', async () => { entered.resolve(undefined); await release.promise })
+    const closed = vi.fn()
+    const reset = saved!.reset('extension reset').then(closed)
+    await entered.promise
+    expect(closed).not.toHaveBeenCalled()
+    release.resolve(undefined)
+    await reset
+    detach()
+    expect(text(await call(ctx, owner, 'replacement'))).toBe('hello from stub')
+    await saved!.reset('stale callback')
+    expect(stub.sessions).toHaveLength(2)
+    expect(stub.sessions[1]?.closed).toEqual([])
+  })
+
+  it('waits for extension teardown and preserves both errors when the terminal and extension fail to close', async () => {
+    const { ctx, owner, stub } = await setup()
+    let saved: ToolPwshPersistent.PersistentPwshCommand | undefined
+    ctx.on('pwsh-persistent/command', async (run, next) => { saved = run; return next() })
+    await call(ctx, owner, 'first')
+    const terminalFailure = new Error('Terminal process did not close')
+    const extensionFailure = new Error('MCP extension did not close')
+    vi.spyOn(stub.sessions[0]!, 'close').mockRejectedValueOnce(terminalFailure)
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    ctx.on('pwsh-persistent/session-close', async () => {
+      entered.resolve(undefined)
+      await release.promise
+      throw extensionFailure
+    })
+    const reset = saved!.reset('extension reset')
+    const settled = vi.fn()
+    void reset.then(settled, settled)
+    const assertion = expect(reset).rejects.toMatchObject({
+      name: 'AggregateError', message: 'persistent PowerShell cleanup failed',
+      errors: [terminalFailure, expect.objectContaining({ name: 'AggregateError', errors: [extensionFailure] })],
+    })
+    await entered.promise
+    expect(settled).not.toHaveBeenCalled()
+    release.resolve(undefined)
+    await assertion
+    expect(settled).toHaveBeenCalledOnce()
+  })
+
   it('registers a configurable schema and reuses one owner shell', async () => {
     const { ctx, owner, stub, fiber } = await setup({
       backendType: 'stub',

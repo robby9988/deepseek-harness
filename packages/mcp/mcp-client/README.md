@@ -70,8 +70,8 @@ Add one entry per server; nothing else is required. After the harness starts, th
 | `reconnect.maxAttempts` | `10` | Consecutive failed attempts per outage before giving up |
 | `toolLoading` | `eager` | `eager` exposes all definitions; `on-demand` lists a prompt catalog; `search` discovers names through bounded search results before loading |
 | `catalogDescriptionMaxLength` | `160` | Maximum characters of each tool summary in the on-demand prompt catalog or search results |
-| `toolSearchPageSize` | `20` | Maximum results per search page, from `1` to `100`; applies only to `search` |
-| `toolSearchMaxBytes` | `16,384` | Maximum UTF-8 bytes of a complete search result, from `256` to `1,048,576`; applies only to `search` |
+| `toolSearchPageSize` | `20` | Maximum results per search page, from `1` to `100`; used by `search` and the optional metadata directory |
+| `toolSearchMaxBytes` | `16,384` | Maximum UTF-8 bytes of a complete search result, from `256` to `1,048,576`; used by `search` and the optional metadata directory |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-client) is the exhaustive source for every accepted field.
 
@@ -121,6 +121,15 @@ Set `toolLoading: search` to replace the per-tool prompt catalog with fixed disc
 
 `toolSearchPageSize` limits the number of results, and `toolSearchMaxBytes` limits the complete JSON result, including its cursor. A page can contain fewer tools to fit the byte limit. If one result cannot fit, the search fails with `MCP_TOOL_SEARCH_PAGE_TOO_LARGE`; increase the byte limit or shorten `catalogDescriptionMaxLength`. Raw names are never truncated. Reuse a cursor only with the same case-normalized query and current tool-list generation; an invalid cursor fails with `MCP_TOOL_SEARCH_CURSOR_INVALID`, so after a refresh or reconnect start a new search without it. Server tools named `load_tools` or `search_tools` are omitted in this mode with a logged warning.
 
+<a id="host-metadata-directory"></a>
+### Host metadata directory
+
+Host adapters can mount the exported `McpToolDirectory` with `ctx.plugin(McpToolDirectory, {})` and read `ctx.mcpToolDirectory`. It attaches to already connected and later clients. Reads return server names, bounded search pages, or a detached schema with raw and public names; they do not connect, load, or execute tools. Responses omit transport configuration, request headers, environment, and OAuth credentials. Server-authored descriptions and schemas remain server content.
+
+Every read uses the calling Agent’s tool scope. Deferred catalogs follow the exact search entry (`search`) or loader (`on-demand`); eager catalogs contain only current, visible definitions. Nearer server registrations shadow inherited ones. `loadedToolName` returns a name only while the registry resolves the client’s exact definition; consumers must dispatch through the original tool pipeline. The directory grants no execution authority.
+
+Directory search reuses the server’s page and summary budgets. Cursors belong to one Agent, query, and visible generation, separately from model-facing `search_tools` cursors. A changed generation or eager-tool visibility invalidates them. The service’s `maxSchemaBytes` defaults to `262,144` and bounds the complete UTF-8 schema response; `outputSchema` describes the canonical result with `content` and `structuredContent`. Unavailable catalogs or tools fail with `MCP_CATALOG_UNAVAILABLE` or `MCP_CATALOG_TOOL_UNAVAILABLE`; oversized schemas fail with `MCP_CATALOG_SCHEMA_TOO_LARGE`. Disconnection withdraws metadata even when old tools remain listed; client or service disposal removes access.
+
 <a id="runtime-templates-and-credentials"></a>
 ### Runtime templates and credentials
 
@@ -166,9 +175,11 @@ This section explains the design decisions behind the bridge and points at the c
 | [`src/generation.ts`](src/generation.ts) | Transport ownership, cancellation, pending work, and confirmed closure |
 | [`src/credentials.ts`](src/credentials.ts) | Runtime template binding and redaction of every resolved value |
 | [`src/templates.ts`](src/templates.ts) | Credential template syntax, substitution, and reference discovery |
-| [`src/server-context.ts`](src/server-context.ts) | Resource-provider registration and literal server instructions |
+| [`src/server-context.ts`](src/server-context.ts) | Directory and resource registrations, plus literal server instructions |
 | [`src/tools.ts`](src/tools.ts) | Tool bridge: discovery, naming, registration swap, execution, image projection |
 | [`src/tool-loading.ts`](src/tool-loading.ts) | Tool discovery, loader guidance, and each agent's loaded tools |
+| [`src/catalog.ts`](src/catalog.ts) | Scoped metadata reads and loaded-definition identity checks |
+| [`src/catalog-source.ts`](src/catalog-source.ts) | Connection-owned directory publication and withdrawal |
 | [`src/tool-search.ts`](src/tool-search.ts) | Bounded metadata search and generation-bound continuations |
 | [`src/transport.ts`](src/transport.ts) | Transport factory: stdio spawn with scrubbed env, Streamable HTTP |
 | [`src/status.ts`](src/status.ts) | Status cell keyed by Fiber, retaining its final cleanup result |
@@ -256,7 +267,7 @@ With `on-demand`, the server contributes `mcp__<serverName>__load_tools` and a s
 
 #### Token effect
 
-Before loading, `on-demand` costs the loader definition and one catalog line per tool; `search` costs two definitions and fixed guidance, independently of the number of offered tools. Search results add bounded pages to history. Both modes cap summaries with `catalogDescriptionMaxLength`, and each loaded tool adds its full definition to that agent's requests. Server instructions and resource discovery retain their separate costs.
+Before loading, `on-demand` costs the loader definition and one catalog line per tool; `search` costs two definitions and fixed guidance, independently of the number of offered tools. Search results add bounded pages to history. Both modes cap summaries with `catalogDescriptionMaxLength`, and each loaded tool adds its full definition to that agent's requests. Server instructions and resource discovery retain their separate costs. `McpToolDirectory` adds no tools or prompt text; its consumer owns recording metadata shown to the model.
 
 #### KV Cache effect
 
@@ -290,6 +301,7 @@ These limits describe what you cannot do with this plugin and when it needs oper
 - **Invalid protocol results or output schemas fail through the SDK** — the bridge does not accept legacy `toolResult` substitutes or bypass advertised schema validation.
 - **OAuth authorization needs a browser that reaches the Host web server directly** — the callback is that server's own origin: its bind address and port, over HTTPS when it serves TLS. A browser that reaches DSH only through a proxy or the Web app's `publicUrl` cannot finish authorization. A dynamic client registration is keyed by that callback, so a changed bind address or port, or a random port, registers a new client at the next explicit authorization; sign-out keeps the previous registration record.
 - **On-demand and search loading are outside tool restrictions** — loaded tools live in the calling agent's own scope, which `tools.restrict()` allow and deny masks do not filter, and an `allow` mask rejects names absent from the inherited tool list. Deny a loadable tool by name with an execution guard (`tools.guard`). In PTC mode a program binds its tools when it starts, so a tool loaded inside `run_code` becomes callable from the next program.
+- **The host metadata directory requires native tool entries** — an Agent selecting a PTC root sees no underlying MCP bindings through `McpToolDirectory`. The directory itself supplies no PowerShell provider or IPC transport.
 - **A catalog can outlive its server across restarts** — a retirement is detected only for a source this process saw, so a Session resumed in a process without the server's loader keeps the catalog it saw without a notice ([source lifecycle](../../core/system-prompt/README.md#known-limitations-and-deferred-work)).
 - **Task-required MCP tools are rejected at call time** — a tool that requires the task-based execution extension throws instead of bridging; the extension is not implemented.
 

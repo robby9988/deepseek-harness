@@ -64,6 +64,10 @@ A call without an owning agent session fails with `pwsh requires an owning agent
 
 -----
 
+### Command extensions
+
+The scoped `pwsh-persistent/command` waterfall gives an extension the exact Agent, session, ToolRunContext, deadline, and an initialization capability valid only before the first model command. An extension delegates once and revokes and drains its own authority before returning. The captured reset callback closes only that exact session, so a stale callback cannot reset its replacement. `pwsh-persistent/session-close` cleanup is awaited with terminal teardown. The [MCP PowerShell adapter](../../mcp/mcp-pwsh/README.md) uses these hooks without changing the shell's sandbox.
+
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 

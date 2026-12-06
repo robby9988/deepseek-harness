@@ -234,6 +234,10 @@ interface ShellProcessRead {
 
 `ShellExecutor` 拥有 `resolve`、前台 `run`、后台进程 `start` 以及 `sandboxMode` 能力事实。`dsh-bash-local` 拥有命令默认值补全、超时/中止分类、终端环境以及后台读取合并；managed-range 终止、有界收集器、spill 文件、凭据清除与 dispose（资源释放）后完全停稳归[子进程服务](subprocess.zh.md)所有。`dsh-tool-bash` 拥有面向模型的渲染，并将后台句柄适配到[通用任务运行时](jobs.zh.md)。`dsh-shell` 拥有 shell 工具共享的退出状态约定：导出的 `parseExitStatus`/`ParsedExitStatus` 是 `dsh-tool-bash` 的 `renderResult` 与 `dsh-tool-pwsh` 的 `renderPwshResult` 所追加的 `[exit code: N]` / `[killed by signal: X]` 标记的逆解析，两个工具的 `presentResult` 都用它把渲染文本拆分为 terminal 卡的输出正文与退出状态 pill。
 
+## 持久化 PowerShell 扩展
+
+`PersistentPwshCommand` 将串行命令绑定到精确的 Agent、终端会话、`ToolRunContext` 及取消截止时间。受信任的初始化器仅在首条模型命令之前可用；重置能力指向该会话，而非后续替换会话。命令 waterfall 会等待委托执行与清理完成，在此期间拥有扩展权限；`pwsh-persistent/session-close` 负责释放每个会话的资源。参见[持久化工具参考](../../packages/shell/tool-pwsh-persistent/README.zh.md)。
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -311,4 +315,48 @@ list(): BashEnvVariableInfo[]
 Types: [DshEnvironment](subprocess.zh.md) · [ToolExecution](tools.zh.md)
 
 Source: [`packages/shell/shell-env/src/index.ts`](../../packages/shell/shell-env/src/index.ts)
+
+<a id="pwsh-persistent-events"></a>
+
+### `pwsh-persistent/*` events
+
+<a id="pwsh-persistentcommand--waterfall"></a>
+
+#### `pwsh-persistent/command` — waterfall
+
+Wrap one serialized command. Extensions delegate once, keep authority inside this awaited lifetime, and revoke and drain it before returning.
+
+```ts cordis-catalog
+/**
+ * Wrap one serialized command. Extensions delegate once, keep authority
+ * inside this awaited lifetime, and revoke and drain it before returning.
+ * @param command - exact owner, shell, execution context, and initialization capability.
+ * @mode waterfall
+ */
+'pwsh-persistent/command'(this: Scoped<ToolsService>, command: PersistentPwshCommand, next: () => Promise<string>): Promise<string>
+```
+
+Types: [Scoped](scope.zh.md) · [ToolsService](tools.zh.md)
+
+Source: [`packages/shell/tool-pwsh-persistent/src/events.ts`](../../packages/shell/tool-pwsh-persistent/src/events.ts)
+
+<a id="pwsh-persistentsession-close--parallel"></a>
+
+#### `pwsh-persistent/session-close` — parallel
+
+Release extension resources when a shell is reset, exits, or is disposed.
+
+```ts cordis-catalog
+/**
+ * Release extension resources when a shell is reset, exits, or is disposed.
+ * @param owner - exact shell owner.
+ * @param sessionId - session being closed, including one no longer in the terminal registry.
+ * @mode parallel
+ */
+'pwsh-persistent/session-close'(this: Scoped<ToolsService>, owner: Agent, sessionId: TerminalSessionId): Promise<void>
+```
+
+Types: [Agent](core.zh.md) · [Scoped](scope.zh.md) · [TerminalSessionId](terminal.zh.md) · [ToolsService](tools.zh.md)
+
+Source: [`packages/shell/tool-pwsh-persistent/src/events.ts`](../../packages/shell/tool-pwsh-persistent/src/events.ts)
 <!-- END GENERATED cordis-surface -->
