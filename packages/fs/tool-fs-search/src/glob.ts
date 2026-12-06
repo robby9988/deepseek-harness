@@ -14,7 +14,8 @@ import { sep } from 'node:path'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, SearchResultView, ToolResult } from '@deepseek-ai/dsh-tools'
 import type { SpillRef } from '@deepseek-ai/dsh-spill'
-import { runRipgrep, toWorkdirRelative, trySaveFormattedResult } from './search-core.ts'
+import { prepareRipgrep, runRipgrep, toWorkdirRelative, trySaveFormattedResult } from './search-core.ts'
+import type { RipgrepRun } from './search-core.ts'
 import { globSearchMeta, searchViewFromMeta } from './presentation.ts'
 import { acceptedDirectCallValue } from './direct-call.ts'
 
@@ -332,6 +333,7 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
     timeoutMs: caps.timeoutMs,
     // Path listing records no file observation; over-cap spilling runs in model-ordered post-execute.
     isConcurrencySafe: () => true,
+    accessMode: 'read',
     output: {
       schema: {
         type: 'object',

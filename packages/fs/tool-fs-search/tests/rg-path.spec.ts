@@ -23,7 +23,10 @@ vi.mock('@vscode/ripgrep', () => new Proxy({}, {
 
 describe('lazy packaged-ripgrep resolution', () => {
   it('fails the first search call with SEARCH_FAILED instead of failing module load', async () => {
-    // The resolution rejects before any spawn, so no subprocess service is needed.
+    // Capture a provider, then prove lazy package resolution fails before spawn.
+    const ctx = new Context()
+    const spawn = vi.fn(() => { throw new Error('spawn must not run') })
+    ctx.provide('subprocess', { spawn })
     const controller = new AbortController()
     const callId = brandString<ToolCallId>('missing-platform-package')
     const exec: ToolExecution = {

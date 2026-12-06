@@ -5416,7 +5416,7 @@ export interface Config {
 - `source`: [`packages/core/tools/src/index.ts:41`](../packages/core/tools/src/index.ts)
 
 ```ts config-catalog
-/** Optional process-local diagnostics; tool execution behavior is unchanged. */
+/** Optional tool diagnostics and batch execution optimizations; all are disabled when omitted. */
 export interface Config {
   /** Removed; choose a native or PTC root registry instead. */
   mode?: never

@@ -3173,7 +3173,8 @@ it('settles every unowned call when cancellation precedes the batch', async () =
   try {
     let invoked = false
     ctx.tools.register(defineTool({
-      ...echoTool,
+      name: echoTool.name,
+      description: echoTool.description,
       parameters: {},
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
       async execute() { invoked = true; return 'unexpected' },

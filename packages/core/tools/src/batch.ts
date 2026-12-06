@@ -2,8 +2,9 @@
  * Schedules one assistant step's tool calls. Exclusive calls form barriers;
  * parallel calls use a bounded rolling pool and are reclassified before start.
  * Dispatch may overlap, while policy, results, and result context remain
- * model-ordered. Abort or an internal scheduler failure stops replenishment
- * and drains started calls.
+ * model-ordered. Opt-in resource leases serialize conflicting sibling calls
+ * through ordered settlement; separate batches do not share leases. Abort or
+ * an internal scheduler failure stops replenishment and drains started calls.
  *
  * Abort records synthetic error results for skipped calls so replay stays
  * valid. A terminal scheduler failure rejects after draining; the owning step
@@ -30,7 +31,7 @@ interface PlannedCall {
 }
 
 /** Settled dispatch awaiting model-order finalization. */
-type Slot = ScheduledToolDispatch & { exec: ToolRunContext }
+type Slot = ScheduledToolDispatch & { exec: ToolRunContext; release?: () => void }
 
 /** One scheduler group outcome, including a drained cancellation. */
 interface GroupOutcome {
@@ -108,7 +109,9 @@ function parseArguments(raw: string): unknown {
 /**
  * Run one exclusive barrier or parallel pool. Later calls are reclassified
  * before start; an exclusive reclassification waits for the current pool to
- * drain and remains for the caller's next barrier. Results and contexts commit
+ * drain and remains for the caller's next barrier. Resource admission also
+ * reclassifies the captured definition after policy; a newly exclusive call
+ * drains the pool, runs alone, and ends this group. Results and contexts commit
  * in model order. Abort stops starts, drains and commits started calls, accepts
  * their contexts into the owning batch, records results for skipped calls, and
  * returns an aborted outcome. Scheduler failure drains dispatches and rejects
@@ -131,6 +134,14 @@ async function runGroup(
   let aborted: boolean = signal.aborted
   let concluded = false
   let schedulerFailure: { error: unknown } | undefined
+  const locks = mode.kind === 'parallel' && mode.resources !== undefined ? new ResourceLockManager() : undefined
+  const lockCancellation = locks === undefined ? undefined : new AbortController()
+  const lockSignal = lockCancellation === undefined ? signal : AbortSignal.any([signal, lockCancellation.signal])
+  let preparedBarrier = false
+  const fail = (error: unknown): void => {
+    schedulerFailure ??= { error }
+    lockCancellation?.abort(error)
+  }
   const throwSchedulerFailure = (): void => {
     if (schedulerFailure !== undefined) throw schedulerFailure.error
   }
@@ -160,16 +171,28 @@ async function runGroup(
     throwSchedulerFailure()
     switch (prepared.kind) {
       case 'dispatch': {
-        const promise = pipeline.dispatch(prepared.exec).then(
-          (outcome) => {
-            slots[index] = { ...outcome, exec: prepared.exec }
-            return index
-          },
-          (error: unknown) => {
-            schedulerFailure ??= { error }
-            return index
-          },
-        )
+        let resources: ResourceLockRequest | undefined
+        if (locks !== undefined) {
+          const preparedMode = pipeline.executionMode(prepared.exec)
+          if (preparedMode.kind === 'parallel' && preparedMode.resources !== undefined) {
+            resources = preparedMode.resources
+          } else {
+            preparedBarrier = true
+            while (inFlight.size > 0) await settleNext()
+          }
+        }
+        const promise = locks !== undefined
+          ? dispatchWithResources(index, prepared.exec, resources)
+          : pipeline.dispatch(prepared.exec).then(
+            (outcome) => {
+              slots[index] = { ...outcome, exec: prepared.exec }
+              return index
+            },
+            (error: unknown) => {
+              fail(error)
+              return index
+            },
+          )
         inFlight.set(index, promise)
         break
       }
@@ -206,20 +229,16 @@ async function runGroup(
   try {
     await fillPool()
     while (inFlight.size > 0) {
-      const settledIndex = await Promise.race(inFlight.values())
-      inFlight.delete(settledIndex)
-      throwSchedulerFailure()
-      await commitReady()
-      throwSchedulerFailure()
-      // Abort may arrive while a tool or ordered commit awaits.
-
-      if (signal.aborted) aborted = true
+      await settleNext()
       await fillPool()
     }
   } catch (error: unknown) {
-    schedulerFailure ??= { error }
+    fail(error)
     await Promise.allSettled(inFlight.values())
-    throw schedulerFailure.error
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- fail records the original scheduler failure
+    throw schedulerFailure!.error
+  } finally {
+    if (locks !== undefined) for (const slot of slots) slot?.release?.()
   }
 
   if (aborted) {

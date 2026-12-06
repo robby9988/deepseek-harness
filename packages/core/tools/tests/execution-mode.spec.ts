@@ -23,8 +23,8 @@ async function setup() {
 }
 
 /** Classify through the definitions `ctx.tools` resolves for the call's scope. */
-function pipeline(ctx: Context): ToolExecutionPipeline {
-  return new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
+function pipeline(ctx: Context, resourceScheduling = false): ToolExecutionPipeline {
+  return new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) }, { resourceScheduling })
 }
 
 function exec(name: string, args: unknown): ToolExecutionInput {
