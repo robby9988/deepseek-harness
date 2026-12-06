@@ -515,3 +515,29 @@ html[data-platform='darwin'] body[data-ds-dark-theme] {
   --dsw-specific-sidebar-wash-bottom: rgb(143 137 184 / 0.07);
   --dsw-specific-sidebar-wash-top: rgb(122 155 240 / 0.08);
 }
+
+/* Optical Signal Workbench: Low-Key Obsidian × Signal Crimson Dark Palette */
+body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: oklch(0.105 0.006 20);
+  --dsw-alias-bg-layer-1: oklch(0.138 0.007 20);
+  --dsw-alias-bg-layer-2: oklch(0.162 0.008 20);
+  --dsw-alias-bg-layer-3: oklch(0.185 0.008 20);
+  --dsw-alias-bg-module-platform: oklch(0.125 0.006 20);
+  --dsw-specific-sidebar-fill: oklch(0.095 0.006 20);
+  --dsw-specific-input-major: oklch(0.138 0.007 20);
+  --dsw-alias-border-l1: rgb(255 245 245 / 7.5%);
+  --dsw-alias-border-l2: rgb(255 245 245 / 13.5%);
+  --dsw-alias-border-l3: rgb(255 245 245 / 19%);
+  --dsw-alias-border-l4: rgb(255 245 245 / 24%);
+  --dsw-alias-brand-primary-new-colorprimary-new-color: #e5484d;
+  --dsw-alias-button-info-fill: #e5484d;
+  --dsw-alias-button-info-hover: #ff5c61;
+  --dsw-alias-link: #ff5c61;
+  --dsw-alias-state-business-primary: #ff5c61;
+  --dsw-alias-toast-action: #ff5c61;
+  --dsw-alias-trajectory-accent: #ff5c61;
+  --dsw-alias-chart-messages: #e5484d;
+  --dsw-alias-chart-tools: #ff8a65;
+  --dsw-alias-label-deep-diving: color-mix(in srgb, #ff5c61 65%, var(--dsw-alias-label-secondary));
+  --dsw-alias-label-deep-diving-shimmer: color-mix(in srgb, #ff8a65 70%, #ff5c61);
+}
