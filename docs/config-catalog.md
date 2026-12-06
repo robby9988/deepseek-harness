@@ -5654,6 +5654,42 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-wecom -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-windows-desktop -->
+<a id="deepseek-aidsh-windows-desktop"></a>
+
+## `@deepseek-ai/dsh-windows-desktop`
+
+- `inject`: `tools` · `subprocess`
+- `source`: [`packages/connector/windows-desktop/src/index.ts:17`](../packages/connector/windows-desktop/src/index.ts)
+
+```ts config-catalog
+/** Settings validated before acquiring desktop access. */
+export interface Config extends DesktopConfig {}
+
+/** Deployment limits and explicit access to desktop mutations. */
+export interface DesktopConfig {
+  /** Windows PowerShell or PowerShell 7 executable name or absolute path. */
+  executable: string
+  /** Deadline for a dispatched request, including worker startup, in milliseconds. */
+  timeoutMs: number
+  /** Maximum time to confirm the managed worker range has exited, in milliseconds. */
+  shutdownTimeoutMs: number
+  /** Maximum listed items or scanned Word paragraphs per request. */
+  maxItems: number
+  /** Maximum cells in a contiguous Excel range. */
+  maxCells: number
+  /** Maximum characters in a text input or individual cell value. */
+  maxTextChars: number
+  /** Maximum UTF-8 bytes in a complete worker response frame. */
+  maxResultBytes: number
+  /** Maximum UTF-8 bytes in a complete worker request frame. */
+  maxRequestBytes: number
+  /** Expose mutation tools while retaining mandatory per-call host approval. */
+  enableMutations: boolean
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-windows-desktop -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-workflow-ptc -->
 <a id="deepseek-aidsh-workflow-ptc"></a>
 

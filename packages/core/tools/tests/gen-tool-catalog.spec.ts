@@ -39,8 +39,9 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'str_replace_editor', 'subagent', 'subagent_oar', 'team_task_create',
       'team_task_get', 'team_task_list', 'team_task_update', 'terminal_close', 'terminal_list',
       'terminal_open', 'terminal_read', 'terminal_send', 'terminal_signal', 'todo_write',
-      'update_goal', 'user_terminal_list', 'user_terminal_read', 'wait_agent', 'web_fetch', 'web_search', 'workflow',
-      'write',
+      'update_goal', 'user_terminal_list', 'user_terminal_read', 'wait_agent', 'web_fetch', 'web_search',
+      'windows_clipboard_write', 'windows_desktop_query', 'windows_excel_read', 'windows_excel_write',
+      'windows_office_list', 'windows_outlook_draft', 'windows_word_outline', 'workflow', 'write',
     ])
     // Every tool carries a JSON-Schema `parameters` object (what the model sees).
     for (const entry of catalog) {
@@ -53,6 +54,11 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     const parameters = worktree?.schemas.find(schema => schema.name === 'enter_worktree')?.parameters
     expect(parameters).toHaveProperty('properties.name.type', 'string')
     expect(parameters?.required ?? []).not.toContain('name')
+    const desktop = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-windows-desktop')
+    expect(desktop?.sources.windows_excel_write).toBe('packages/connector/windows-desktop/src/tools.ts')
+    expect(desktop?.schemas.find(schema => schema.name === 'windows_office_list')?.parameters)
+      .toHaveProperty('properties.application.enum', ['excel', 'word'])
+    expect(desktop?.note).toContain('the default is read-only')
   })
 
   it('resolves a runtime-spread enum to its literal members (the payoff over AST)', async () => {

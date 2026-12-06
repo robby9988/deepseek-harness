@@ -1,0 +1,271 @@
+/** Serialized, bounded JSON requests to a dedicated STA PowerShell process. */
+import { randomUUID } from 'node:crypto'
+import type { Writable } from 'node:stream'
+import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
+import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
+import { WindowsDesktopError } from './error.ts'
+import { WINDOWS_DESKTOP_SCRIPT } from './script.ts'
+import type { DesktopConfig, DesktopOperation } from './types.ts'
+
+// The script travels over stdin so it cannot exceed Windows' command-line limit.
+const BOOTSTRAP = "$ErrorActionPreference='Stop'; [Console]::InputEncoding=New-Object Text.UTF8Encoding($false); [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))"
+
+interface PendingReply {
+  id: string
+  resolve(value: Record<string, JsonValue>): void
+  reject(error: unknown): void
+}
+
+interface WorkerProcess {
+  process: SubprocessHandle
+  buffer: Buffer
+  pending: PendingReply | undefined
+  fault: WindowsDesktopError | undefined
+  closing: Promise<void> | undefined
+}
+
+interface LiveWorker extends WorkerProcess {
+  input: Writable
+}
+
+function isRecord(value: unknown): value is Record<string, JsonValue> {
+  return isJsonValue(value) && value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function remoteError(value: Record<string, JsonValue>): WindowsDesktopError {
+  if (!isRecord(value.error) || typeof value.error.message !== 'string') {
+    return new WindowsDesktopError('The desktop worker returned an invalid error.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR')
+  }
+  const { code, message } = value.error
+  switch (code) {
+    case 'WINDOWS_DESKTOP_NOT_RUNNING':
+    case 'WINDOWS_DESKTOP_STALE_DOCUMENT':
+    case 'WINDOWS_DESKTOP_OPERATION_FAILED':
+    case 'WINDOWS_DESKTOP_INVALID_ARGS':
+    case 'WINDOWS_DESKTOP_OUTPUT_LIMIT':
+      return new WindowsDesktopError(message, code)
+    default:
+      return new WindowsDesktopError('The desktop worker returned an unrecognized error.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR')
+  }
+}
+
+function isMutation(operation: DesktopOperation): boolean {
+  return operation === 'excel_write' || operation === 'outlook_draft' || operation === 'clipboard_write'
+}
+
+async function withSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted()
+  const cancelled = Promise.withResolvers<never>()
+  const abort = (): void => { cancelled.reject(signal.reason) }
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    return await Promise.race([promise, cancelled.promise])
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+}
+
+/** Owns one Agent's COM references until disposal or an interrupted request. */
+export class DesktopWorker {
+  private live: LiveWorker | undefined
+  private tail: Promise<void> = Promise.resolve()
+  private readonly lifecycle = new AbortController()
+  private disposal: Promise<void> | undefined
+  private unusable: WindowsDesktopError | undefined
+
+  constructor(private readonly subprocess: Pick<SubprocessRuntime, 'resolveExecutable' | 'spawn'>, private readonly config: DesktopConfig) {}
+
+  /**
+   * Queue a fixed desktop operation; cancellation prevents queued work from dispatching.
+   * @param operation - allowlisted worker operation.
+   * @param args - validated JSON arguments, never executable PowerShell.
+   * @param signal - caller-owned cancellation.
+   * @returns the worker's validated JSON object.
+   */
+  request(
+    operation: DesktopOperation, args: Readonly<Record<string, JsonValue>>, signal: AbortSignal,
+  ): Promise<Record<string, JsonValue>> {
+    const combined = AbortSignal.any([signal, this.lifecycle.signal])
+    const run = this.tail.then(() => this.perform(operation, args, combined))
+    this.tail = run.then(() => undefined, () => undefined)
+    return run
+  }
+
+  private fail(live: WorkerProcess, error: WindowsDesktopError): void {
+    live.fault ??= error
+    live.pending?.reject(error)
+  }
+
+  private receive(live: LiveWorker, chunk: Buffer | string): void {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8')
+    if (live.buffer.length + bytes.length > this.config.maxResultBytes) {
+      this.fail(live, new WindowsDesktopError('Desktop output exceeded maxResultBytes.', 'WINDOWS_DESKTOP_OUTPUT_LIMIT'))
+      live.process.terminate()
+      return
+    }
+    live.buffer = Buffer.concat([live.buffer, bytes])
+    const end = live.buffer.indexOf(10)
+    if (end < 0) return
+    const line = live.buffer.subarray(0, end).toString('utf8')
+    const remaining = live.buffer.subarray(end + 1)
+    const pending = live.pending
+    if (pending === undefined || remaining.length > 0) {
+      this.fail(live, new WindowsDesktopError('Unexpected desktop worker output.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'))
+      live.process.terminate()
+      return
+    }
+    live.buffer = Buffer.alloc(0)
+    let value: unknown
+    try {
+      value = JSON.parse(line)
+    } catch (cause) {
+      this.fail(live, new WindowsDesktopError('Invalid desktop worker JSON.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR', { cause }))
+      return
+    }
+    if (!isRecord(value) || value.id !== pending.id || typeof value.ok !== 'boolean') {
+      this.fail(live, new WindowsDesktopError('Desktop response does not match its request.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'))
+    } else if (!value.ok) {
+      pending.reject(remoteError(value))
+    } else if (!isRecord(value.value)) {
+      this.fail(live, new WindowsDesktopError('Desktop response must contain a JSON object.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'))
+    } else {
+      pending.resolve(value.value)
+    }
+  }
+
+  private async start(signal: AbortSignal): Promise<LiveWorker> {
+    if (this.unusable !== undefined) throw this.unusable
+    if (this.live !== undefined) {
+      if (this.live.fault === undefined) return this.live
+      await this.stop(this.live)
+    }
+    const executable = await this.subprocess.resolveExecutable(this.config.executable, {}, signal)
+    signal.throwIfAborted()
+    const process = this.subprocess.spawn({
+      argv: [executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', Buffer.from(BOOTSTRAP, 'utf16le').toString('base64')],
+      cwd: globalThis.process.cwd(),
+      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: this.config.maxResultBytes } },
+      graceMs: this.config.shutdownTimeoutMs,
+      // The request deadline kills only a failed worker; successful requests retain it.
+      signal: this.lifecycle.signal,
+      env: {},
+    })
+    const owned: WorkerProcess = { process, buffer: Buffer.alloc(0), pending: undefined, fault: undefined, closing: undefined }
+    void process.done.then(
+      () => { this.fail(owned, new WindowsDesktopError('The desktop worker exited. List documents again before continuing.', 'WINDOWS_DESKTOP_UNAVAILABLE')) },
+      (cause: unknown) => {
+        this.fail(owned, new WindowsDesktopError('The desktop worker failed to start or exited unexpectedly.', 'WINDOWS_DESKTOP_UNAVAILABLE', { cause }))
+      },
+    )
+    if (process.stdin === undefined || process.stdout === undefined) {
+      await this.stop(owned)
+      throw new WindowsDesktopError('The subprocess provider did not expose desktop protocol streams.', 'WINDOWS_DESKTOP_UNAVAILABLE')
+    }
+    const live: LiveWorker = Object.assign(owned, { input: process.stdin })
+    this.live = live
+    process.stdout.on('data', (chunk: Buffer | string) => { this.receive(live, chunk) })
+    process.stdout.on('error', (cause) => {
+      this.fail(live, new WindowsDesktopError('Desktop output failed.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR', { cause }))
+    })
+    process.stdin.on('error', (cause) => {
+      this.fail(live, new WindowsDesktopError('Desktop input failed.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR', { cause }))
+    })
+    process.stdin.write(Buffer.from(WINDOWS_DESKTOP_SCRIPT, 'utf8').toString('base64') + '\n')
+    return live
+  }
+
+  private async perform(
+    operation: DesktopOperation, args: Readonly<Record<string, JsonValue>>, upstream: AbortSignal,
+  ): Promise<Record<string, JsonValue>> {
+    upstream.throwIfAborted()
+    const id = randomUUID()
+    const request = JSON.stringify({
+      id, operation, args,
+      limits: {
+        maxItems: this.config.maxItems, maxCells: this.config.maxCells,
+        maxTextChars: this.config.maxTextChars, maxResultBytes: this.config.maxResultBytes,
+      },
+    }) + '\n'
+    if (Buffer.byteLength(request, 'utf8') > this.config.maxRequestBytes) {
+      throw new WindowsDesktopError('Desktop request exceeds maxRequestBytes.', 'WINDOWS_DESKTOP_INVALID_ARGS')
+    }
+    using limit = deadline(upstream, this.config.timeoutMs, 'WINDOWS_DESKTOP_TIMEOUT')
+    let dispatched = false
+    try {
+      const live = await this.start(limit.signal)
+      limit.signal.throwIfAborted()
+      if (live.fault !== undefined) throw live.fault
+      const response = Promise.withResolvers<Record<string, JsonValue>>()
+      live.pending = { id, ...response }
+      try {
+        // Observe the rejection before writing: an in-memory provider may reply synchronously.
+        const waiting = withSignal(response.promise, limit.signal)
+        dispatched = true
+        try {
+          live.input.write(request, (error) => {
+            if (error !== null && error !== undefined) response.reject(error)
+          })
+        } catch (cause) {
+          response.reject(cause)
+        }
+        const value = await waiting
+        limit.signal.throwIfAborted()
+        return value
+      } finally {
+        live.pending = undefined
+      }
+    } catch (cause) {
+      const remoteFailure = cause instanceof WindowsDesktopError
+        && ['WINDOWS_DESKTOP_NOT_RUNNING', 'WINDOWS_DESKTOP_STALE_DOCUMENT', 'WINDOWS_DESKTOP_INVALID_ARGS', 'WINDOWS_DESKTOP_OPERATION_FAILED'].includes(cause.code)
+      const effectUnknown = dispatched && isMutation(operation)
+        && !(cause instanceof WindowsDesktopError && ['WINDOWS_DESKTOP_NOT_RUNNING', 'WINDOWS_DESKTOP_STALE_DOCUMENT', 'WINDOWS_DESKTOP_INVALID_ARGS'].includes(cause.code))
+      if (!remoteFailure && this.live !== undefined) {
+        try {
+          await this.stop(this.live)
+        } catch (cleanupError) {
+          if (!effectUnknown) throw cleanupError
+          throw new WindowsDesktopError('The desktop write outcome is unknown and worker exit could not be confirmed. Inspect the target application and PowerShell process before reloading; further requests are disabled.', 'WINDOWS_DESKTOP_CLEANUP_FAILED', { cause: new AggregateError([cause, cleanupError]) })
+        }
+      }
+      if (effectUnknown) {
+        throw new WindowsDesktopError('The desktop write may have completed or partially completed. Inspect the target before retrying; no rollback or automatic retry was performed.', 'WINDOWS_DESKTOP_OUTCOME_UNKNOWN', { cause })
+      }
+      if (timeoutOf(limit.signal, 'WINDOWS_DESKTOP_TIMEOUT') !== undefined) {
+        throw new WindowsDesktopError('The desktop request timed out. Its worker was stopped; list documents again before continuing.', 'WINDOWS_DESKTOP_TIMEOUT', { cause })
+      }
+      if (upstream.aborted) throw upstream.reason
+      if (cause instanceof WindowsDesktopError) throw cause
+      throw new WindowsDesktopError('Unable to execute the desktop request. Check PowerShell availability and the desktop session.', 'WINDOWS_DESKTOP_UNAVAILABLE', { cause })
+    }
+  }
+
+  private stop(live: WorkerProcess): Promise<void> {
+    live.closing ??= (async () => {
+      using limit = deadline(undefined, this.config.shutdownTimeoutMs, 'WINDOWS_DESKTOP_CLEANUP_TIMEOUT')
+      try {
+        live.process.terminate()
+        const exited = await live.process.waitForExit(limit.signal)
+        if (!exited) throw new Error('The subprocess provider could not confirm worker exit')
+        await withSignal(live.process.done.then(() => undefined, () => undefined), limit.signal)
+      } catch (cause) {
+        this.unusable = new WindowsDesktopError('Desktop worker exit could not be confirmed. Further requests are disabled; inspect the PowerShell process before reloading this plugin.', 'WINDOWS_DESKTOP_CLEANUP_FAILED', { cause })
+        throw this.unusable
+      } finally {
+        if (this.live === live) this.live = undefined
+      }
+    })()
+    return live.closing
+  }
+
+  /** Stop queued work and wait for the worker's managed process range to exit. */
+  dispose(): Promise<void> {
+    this.disposal ??= (async () => {
+      this.lifecycle.abort(new WindowsDesktopError('The desktop worker was disposed.', 'WINDOWS_DESKTOP_DISPOSED'))
+      await this.tail
+      if (this.live !== undefined) await this.stop(this.live)
+      if (this.unusable !== undefined) throw this.unusable
+    })()
+    return this.disposal
+  }
+}

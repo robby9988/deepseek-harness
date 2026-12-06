@@ -67,6 +67,8 @@ import * as ToolGoal from '@deepseek-ai/dsh-tool-goal'
 import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
 import type { ImToolHost } from '@deepseek-ai/dsh-im/src/tools.ts'
 import { applyTools as applyImTools } from '@deepseek-ai/dsh-im/src/tools.ts'
+import { resolveDesktopConfig } from '@deepseek-ai/dsh-windows-desktop/src/config.ts'
+import { registerDesktopTools } from '@deepseek-ai/dsh-windows-desktop/src/tools.ts'
 import * as ToolSchedule from '@deepseek-ai/dsh-tool-schedule'
 import ScheduleService from '@deepseek-ai/dsh-schedule'
 import Lsp from '@deepseek-ai/dsh-lsp'
@@ -780,6 +782,25 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.',
+  },
+  {
+    pkg: '@deepseek-ai/dsh-windows-desktop',
+    dir: 'windows-desktop',
+    source: 'packages/connector/windows-desktop/src/tools.ts',
+    requires: ['ctx.tools', 'ctx.subprocess', 'a calling Agent', 'ctx.approval (writes)'],
+    writes: ['tool/call', 'tool/result', 'approval/asked + approval/decided (writes)', 'attached Excel cells, Outlook drafts, or Windows clipboard (approved writes)'],
+    mount(ctx) {
+      // Harvest every capability without probing Windows, attaching Office, or spawning a worker.
+      registerDesktopTools(ctx, resolveDesktopConfig({ enableMutations: true }), {
+        excel: true,
+        word: true,
+        outlook: true,
+      }, () => {
+        throw new Error('gen-tool-catalog: desktop execution is unavailable during schema harvest')
+      })
+      return Promise.resolve()
+    },
+    note: 'Optional Windows connector. This catalog includes all Office capabilities and enabled mutations; the default is read-only, and installed COM registrations determine the available Office tools. Each write requires host approval. The connector does not send email, paste into a window, or explicitly save an attached document; Office AutoSave, add-ins, or draft synchronization may still persist changes.',
   },
 ]
 
