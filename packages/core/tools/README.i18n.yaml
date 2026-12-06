@@ -30,11 +30,17 @@
   en: 90fbb9e40d131f3f
   zh: ea492758b97874b5
 /deepseek-ai-dsh-tools/use-this-package/enforce-policy-on-calls:
-  en: 43e0a952c1991f81
-  zh: cf1451c91294fbef
+  en: cbfe8317565ac62d
+  zh: 1e71c66941e50881
+/deepseek-ai-dsh-tools/use-this-package/schedule-sibling-resources:
+  en: c2fc51b51d67a69a
+  zh: 31858c7bd64af225
+/deepseek-ai-dsh-tools/use-this-package/share-prepared-reads:
+  en: 1bd77c41fb08a0ee
+  zh: 0ae352f309edeaf8
 /deepseek-ai-dsh-tools/use-this-package/measure-tool-execution:
-  en: 97bdc95029cb57dd
-  zh: 3a851db0cc755876
+  en: 37aac41a3c0a0c83
+  zh: 57371c076d932c8b
 /deepseek-ai-dsh-tools/use-this-package/host-presentation-descriptors:
   en: 258e16bb367229e5
   zh: 7c1eb91062b4e4ad

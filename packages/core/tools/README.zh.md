@@ -97,6 +97,19 @@ ctx.tools.register(defineTool({
 
 工具的 `projectContent` 在执行后策略之前安装执行期间准备的图文内容。策略仍可替换或阻止这些内容；`finalizeContent` 保留为策略之后的最终内容处理。
 
+### 调度同批次资源
+
+在 `dsh-tools` 配置中设置 `resourceScheduling: true`，即可依据定义中的 `accessMode` 和可选的 `lockKeys(args)` 调度同批次调用。默认值为 `false`，保留 `isConcurrencySafe` 调度方式。显式声明的读取可以并发；访问同一资源的调用在任意一方写入时互斥。不同资源集合可在现有批次并发上限内并发。资源键由工具作者负责：必须包含执行环境的命名空间，并覆盖别名和所有受影响资源。执行器不会从参数名推断路径。缺失或空的键集合覆盖全部资源；全局写入及分类器失败仍作为独占屏障。未声明访问元数据的原有并行工具以读取模式覆盖全部资源。
+
+资源锁由单次 `ctx.tools.execute()` 批次持有，并持续到有序执行后策略、结果最终处理和结果提交完成。冲突请求保持准入顺序；互不相关的请求可以越过受阻请求。取消会移除等待中的请求，并在释放锁之前等待已启动的工作结束。锁不协调不同批次、Agent 或嵌套 PTC 程序调用。工具可用性、审批、守卫和原始结果顺序仍然有效。[批次所有权决策](../../../.agents/notes/implemented/architecture/2026-12-06-batch-resource-scheduling.zh.md)解释了这些限制。
+
+<a id="share-prepared-reads"></a>
+### 共享准备后的读取
+
+设置 `singleflight: true` 可合并单个根批次内相同且仍在执行的读取，默认值为 `false`。符合条件的定义声明 `accessMode: 'read'` 和 `prepareRead(args, exec)`，对每个调用独立校验和准备后返回 `PreparedToolRead`。其 scope 是捕获的提供方或权限所有者的精确身份；其键包含参数未体现的已解析输入，例如工作目录。只有返回的 `run(signal)` 被共享；它不得使用调用身份、记录特定调用者的观察状态、延后附加上下文或结束轮次。它返回与 `execute` 相同的规范值。仅声明读取模式不会让整个工具主体变得可共享。
+
+每次调用保留自己的策略、执行包装层、输出校验、渲染、最终结果和指标。最后一个未取消的参与者取消时，共享读取收到取消信号；每个参与者都会等待该读取的工作完全结束，包括自身已经取消的情况。已完成的值和失败均不缓存，新调用不会加入正在取消的读取。只有本来就允许并发的调用才可能命中。共享不跨越批次或 PTC 程序调用。`glob` 工具将工作目录准备与可共享的搜索读取分离；记录文件观察状态的工具保留普通执行路径。
+
 <a id="execution-metrics"></a>
 ### 测量工具执行
 
@@ -148,6 +161,8 @@ ctx.tools.register(defineTool({
 - [`src/native-registry.ts`](src/native-registry.ts) — `NativeToolRegistry`，其条目是可由模型调用的工具。
 - [`src/pipeline.ts`](src/pipeline.ts) — 共享的 `prepare`、`dispatch`、`complete` 阶段、阶段结果类型与批次入口。
 - [`src/batch.ts`](src/batch.ts) — 并发调度、结果顺序与可选 Session 日志.
+- [`src/resource-lock.ts`](src/resource-lock.ts) — 同批调用的原子读写租约。
+- [`src/singleflight.ts`](src/singleflight.ts) — 活跃的准备后获取与参与调用的取消。
 - [`src/events.ts`](src/events.ts) — 共享执行策略事件.
 - [`src/metrics.ts`](src/metrics.ts) — 可选的耗时测量与不可变指标类型。
 - [`src/schema.ts`](src/schema.ts) — 类型化工具定义与面向模型的 schema 投影。

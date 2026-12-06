@@ -96,6 +96,19 @@ A provider whose tool depends on Agent state includes an `AgentToolRegistry` (ex
 
 A tool’s `projectContent` installs execution-prepared content before post-execute policies. Policies may still replace or block it; `finalizeContent` remains the final content transform after those policies.
 
+### Schedule sibling resources
+
+Set `resourceScheduling: true` in the `dsh-tools` configuration to schedule sibling calls using a definition's `accessMode` and optional `lockKeys(args)`. The default is `false`, which retains `isConcurrencySafe` scheduling. Explicit readers may overlap; calls touching the same resource exclude one another when either writes. Different resource sets may overlap within the existing batch concurrency limit. Resource keys belong to tool authors: include the execution-world namespace and cover aliases and every affected resource. The executor does not infer paths from argument names. Missing or empty keys cover every resource; a global writer and a failed classifier remain exclusive barriers. Legacy parallel tools without access metadata cover every resource as readers.
+
+Resource leases belong to one `ctx.tools.execute()` batch and remain held through ordered post-execute policy, result finalization, and result commit. Conflicting requests retain admission order; independent requests may pass a blocked request. Cancellation removes waiting requests and drains started work before release. Locks do not coordinate separate batches, Agents, or nested PTC program calls. Tool availability, approval, guards, and original result order remain authoritative. The [batch ownership decision](../../../.agents/notes/implemented/architecture/2026-12-06-batch-resource-scheduling.md) explains these limits.
+
+<a id="share-prepared-reads"></a>
+### Share prepared reads
+
+Set `singleflight: true` to merge identical active acquisitions within one root batch. The default is `false`. An eligible definition declares `accessMode: 'read'` and `prepareRead(args, exec)`, which validates and prepares every caller independently before returning a `PreparedToolRead`. Its scope is the exact captured provider or authority owner; its key includes resolved inputs that the arguments do not capture, such as the working directory. Only the returned `run(signal)` is shared; it must not use call identity, record caller-specific observations, defer context, or conclude a turn. It returns the same canonical value as `execute`. A read declaration alone never makes an entire tool body shareable.
+
+Every call retains its own policy, execution wrappers, output validation, rendering, final result, and metrics. The last cancelled participant aborts the shared acquisition; each participant waits for that acquisition to reach quiescence, even after its own cancellation. Completed values and failures are not cached, and new calls do not join a cancelling acquisition. Calls must already be eligible to overlap for a hit to occur. Sharing does not cross batches or PTC program calls. The `glob` tool separates working-directory preparation from its shared search acquisition; tools that record file observations retain their ordinary execution path.
+
 <a id="execution-metrics"></a>
 ### Measure tool execution
 
@@ -147,6 +160,8 @@ The registry holds typed `ToolDefinition`s in scoped layers and projects them on
 - [`src/native-registry.ts`](src/native-registry.ts) — `NativeToolRegistry`, whose entries are model-callable tools.
 - [`src/pipeline.ts`](src/pipeline.ts) — Shared `prepare`, `dispatch`, and `complete` stages, their result types, and the batch entry point.
 - [`src/batch.ts`](src/batch.ts) — Concurrency, ordered results and optional Session logging.
+- [`src/resource-lock.ts`](src/resource-lock.ts) — Atomic sibling read/write leases.
+- [`src/singleflight.ts`](src/singleflight.ts) — Active prepared acquisitions and participant cancellation.
 - [`src/events.ts`](src/events.ts) — Shared execution policy events.
 - [`src/metrics.ts`](src/metrics.ts) — Opt-in elapsed-time measurement and immutable metric types.
 - [`src/schema.ts`](src/schema.ts) — Typed tool definitions and model-facing schema projection.
