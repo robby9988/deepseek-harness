@@ -107,7 +107,7 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 }
 
 describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader composition', () => {
-  it('preserves cwd and environment across calls', async () => {
+  it.each([false, true])('preserves cwd, environment, and output with event-driven readiness %s', async (eventDrivenReadiness) => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-persistent-pwsh-loader-')))
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, [
@@ -149,6 +149,7 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       "- name: '@deepseek-ai/dsh-tool-pwsh-persistent'",
       '  config:',
       '    timeoutMs: 300000',
+      `    eventDrivenReadiness: ${String(eventDrivenReadiness)}`,
       '',
     ].join('\n'))
 
@@ -250,6 +251,9 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       "$h = @'\nalpha\nbeta\n'@\nWrite-Output $h",
     ))
     expect(hereString).toBe('alpha\nbeta')
+
+    const nonzero = text(await execute('nonzero', 'Write-Output "status"; $global:LASTEXITCODE = 7'))
+    expect(nonzero).toBe('status\n[exit code: 7]')
 
     const large = text(await execute('large-output', '1..12050 | ForEach-Object { $_ }'))
     expect(large.startsWith('1\n2\n3\n')).toBe(true)

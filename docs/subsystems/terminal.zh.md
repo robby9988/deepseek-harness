@@ -60,6 +60,31 @@ interface TerminalBackendSession {
 
 一个活跃会话同时只接受一个活动发送。该操作向通用后台任务提供读取后即推进的输出游标，并向前台调用方提供最终结果。`TerminalReadResult` 则为有界的会话 scrollback 单独分页。
 
+可选的 `promptAfter` 标识下一次受控提示符之前的一条唯一输出行。支持此提示的后端只有收到该行及随后完整的提示符，并完成协议排空与前台状态检查后，才返回 `stdin_read`，检查无需等待通常的静默延时。静默、超时、退出与取消仍为等待提供上界；普通交互式 stdin 就绪应省略此提示。其他后端可以忽略它。该提示不创建额外的等待原因。shell 后端会在预留发送或写入之前，以错误码为 `INVALID_PROMPT_ANCHOR` 的 `TerminalError` 拒绝无效标记文本。其[就绪模型](../../packages/terminal/terminal-bash/README.zh.md#readiness-model)定义匹配与取消行为。
+
+```ts type-equiv
+/** Input for one line-oriented terminal interaction. */
+interface TerminalSendRequest {
+  /** UTF-8 text to write. */
+  text: string
+  /** Whether to write the backend's Enter sequence after {@link text}. */
+  submit: boolean
+  /** Cancellation for the wait; backends also interrupt the foreground command. */
+  signal?: AbortSignal
+  /**
+   * Optional per-send literal line emitted before the next controlled prompt.
+   * Supporting backends require the line and subsequent complete prompt for
+   * `stdin_read`, after draining terminal replies and verifying foreground
+   * ownership, without the prompt's idle fence. Other backends may ignore it.
+   * Use a unique marker of 1–128 UTF-16 code units without C0 controls or DEL.
+   * The complete output line may have trailing ASCII spaces before its newline.
+   * Silence, timeout, exit, and cancellation still bound the wait. Omit the hint
+   * for interactive stdin readiness or to preserve the backend's existing path.
+   */
+  promptAfter?: string
+}
+```
+
 ```ts type-equiv
 /** Live backend-owned send; exactly one may be active per PTY session. */
 interface TerminalSendOperation {

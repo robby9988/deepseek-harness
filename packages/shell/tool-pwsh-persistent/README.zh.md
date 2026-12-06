@@ -33,6 +33,7 @@ kind: "package-reference"
 
 当工作依赖跨调用 PowerShell 状态时选择持久工具；当每条命令都应从已知、干净的环境开始时选择 `dsh-tool-pwsh`。这里不支持需要交互 stdin 的命令——读取输入的前台子进程会一直阻塞到命令超时，随后重置 shell——因此交互工作属于 terminal 工具。
 
+<a id="minimal-configuration"></a>
 ### 最小配置
 
 默认的 `shell` 后端通过配置了 `shellDialect: pwsh` 的 `dsh-terminal-bash` 实例启动 PowerShell shell；部署方可以注册其他 pwsh 方言 PTY 后端并按名称选择。
@@ -50,11 +51,14 @@ kind: "package-reference"
 | `backendType` | `shell` | 用于每个 agent shell 的已注册 PTY 后端 |
 | `timeoutMs` | `300,000` | 单条命令的墙钟上限；超时关闭 shell |
 | `maxOutputChars` | `16,000` | 保留的命令输出字符上限；固定诊断信息在其后追加 |
+| `eventDrivenReadiness` | `false` | 将后端 `stdin_read` 绑定到私有命令标记，并请求事件驱动提示符检查 |
 | `description` | `Run commands in a persistent PowerShell shell. State, including the current directory and exported environment variables, persists across calls for this agent.` | 面向模型的环境约定；部署方可描述自己的环境 |
 | `pipeFallback` | `false` | 仅在分配前 PTY 实现不可用时，通过已组合的 PowerShell shell 提供方执行一次 |
 | `enableSudo` | `false` | Windows 上审批、子进程和沙箱策略服务齐备时公布 `pwsh_sudo` |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-pwsh-persistent)是每个受支持字段及其 JSDoc 的穷尽式真源。
+
+启用 `eventDrivenReadiness: true` 时，shell 后端观察到本次命令的私有标记及随后的完整提示符，即可用 `stdin_read` 结算。忽略此提示的后端沿用常规就绪行为。两种设置下，工具均等待本次命令的完成状态、shell 退出、取消或截止时间。
 
 ### 显式回退与 Windows sudo
 
@@ -105,6 +109,8 @@ kind: "package-reference"
 ### 命令流程
 
 首条命令通过 `ctx.terminals.spawn` 生成 shell，其 pwsh 启动流程安装受控的 `prompt` 函数，并只在该 shell 达到就绪后返回。随后每条命令都包装成一行物理文本——`Write-Output` 起始标记、用反引号转义进双引号字符串的命令体、`Write-Output` 结束标记加退出状态——因此 PSReadLine 对换行包装的回显无法伪造完成。解析器允许状态码数字后的 ASCII 空格，但仍要求以 LF 或 CRLF 结束。命令输出中的空格保持不变。包装源码通过拼接独立字符串字面量构造标记，因此 PSReadLine 的部分重绘也不包含实际输出的完整标记。工具以 1,000 行一页轮询 scrollback，等待完整的结束标记状态行。即使 START 已到达，内核 stdin 等待也不代表命令完成；后续空读取共享原截止时间，不重新提交命令。每次让出 25 ms 以限制轮询频率，两次读取之间到达的完成结果会在下一次终端 send 开始前被消费。部分结果排除观测到起始标记之前的输出。超时会中止截止时间、捕获部分输出并重置 shell。
+
+启用 `eventDrivenReadiness` 时，包装器在结束标记状态后打印第三条唯一的 READY 行，并将其作为 `TerminalSendRequest.promptAfter` 传入。包装器由分开的字符串构造该字面值，避免回显源码包含可匹配的 READY 行。后端仍负责提示符识别、输入所有权与协议排空；READY 行本身不能结算发送。正常完成的结果通过原有结束标记提取排除 READY。超时与 shell 退出输出在已保留完整状态行时使用同一提取逻辑，否则继续应用现有部分输出规则。[就绪决策](../../../.agents/notes/implemented/architecture/2026-12-06-terminal-prompt-after-readiness.zh.md)记录顺序要求与验证限制。
 
 </details>
 
@@ -164,6 +170,7 @@ kind: "package-reference"
 这些限制说明工具何时不合适或需要特别小心。它们是当前包约束，不是任务积压。
 
 - **工具需要拥有者 agent 与带 pwsh 方言的真实 terminal 后端**——Windows ConPTY 或 POSIX pwsh。
+- **事件驱动就绪取决于终端后端。** 命令标记之后必须出现完整的受控提示符。
 - **输入回显不可避免**——PowerShell 的 PSReadLine 会把提交的输入渲染回终端流，而且没有 `stty -echo` 等价物。完整结果通过实际输出的标记提取；部分结果要求先观测到起始标记，并排除更早的源码回显。
 - **模型命令内的原始 ESC 字符不受支持**——PSReadLine 会在执行前消费它们。包装器会转义它需要的控制字节（`[char]27` 构造的 OSC 标记、正文的反引号转义）。
 - **模型重定义 `prompt` 函数会移除就绪标记**——shell 随后在静默层级而非标记快路径上结算。

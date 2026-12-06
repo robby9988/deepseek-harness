@@ -40,11 +40,13 @@ interface ResolvedConfig {
   description: string
   pipeFallback: boolean
   enableSudo: boolean
+  eventDrivenReadiness: boolean
 }
 
 interface CommandMarkers {
   start: string
   end: string
+  promptAnchor?: string
 }
 
 interface RetainedOutput {
@@ -126,11 +128,12 @@ function maybeTruncate(content: string, maxOutputChars: number, incomplete = fal
     : truncateWithoutSplittingSurrogatePair(content, maxOutputChars) + TRUNCATED_MESSAGE
 }
 
-function markers(): CommandMarkers {
+function markers(eventDrivenReadiness: boolean): CommandMarkers {
   const nonce = randomUUID()
   return {
     start: `__DSH_PERSISTENT_PWSH_START_${nonce}__`,
     end: `__DSH_PERSISTENT_PWSH_END_${nonce}:`,
+    ...eventDrivenReadiness ? { promptAnchor: `__DSH_PERSISTENT_PWSH_READY_${nonce}__` } : {},
   }
 }
 
@@ -161,7 +164,9 @@ function wrapCommand(command: string, marker: CommandMarkers): string {
   const start = `'${prefix}' + '${marker.start.slice(prefix.length)}'`
   const end = `'${prefix}' + '${marker.end.slice(prefix.length)}'`
   const body = quoteForPwsh(command)
-  return `Write-Output (${start}); $LASTEXITCODE = $null; $__s = 1; try { Invoke-Expression "${body}"; $__ok = $? } catch { $__ok = $false }; if ($null -ne $LASTEXITCODE) { $__s = [int]$LASTEXITCODE } else { $__s = if ($__ok) { 0 } else { 1 } }; Write-Output (${end} + $__s)`
+  const anchor = marker.promptAnchor
+  const ready = anchor === undefined ? '' : `; Write-Output ('${prefix}' + '${anchor.slice(prefix.length)}')`
+  return `Write-Output (${start}); $LASTEXITCODE = $null; $__s = 1; try { Invoke-Expression "${body}"; $__ok = $? } catch { $__ok = $false }; if ($null -ne $LASTEXITCODE) { $__s = [int]$LASTEXITCODE } else { $__s = if ($__ok) { 0 } else { 1 } }; Write-Output (${end} + $__s)${ready}`
 }
 
 function trimTrailingNewline(text: string): string {
@@ -207,6 +212,10 @@ function partialOutput(
   fallback: string,
   fallbackTruncated = false,
 ): CapturedOutput {
+  if (marker.promptAnchor !== undefined) {
+    const complete = commandOutput(snapshot, marker, wrapper)
+    if (complete !== undefined) return complete
+  }
   const start = outputStart(snapshot.text, marker)
   if (start !== undefined) {
     return {
@@ -447,7 +456,7 @@ async function executeInSession(
   config: ResolvedConfig,
   signal: AbortSignal,
 ): Promise<string> {
-  const marker = markers()
+  const marker = markers(config.eventDrivenReadiness)
   const wrapped = wrapCommand(command, marker)
   const isAborted = (): boolean => signal.aborted
   let first = true
@@ -515,6 +524,7 @@ async function executeInSession(
         text: first ? wrapped : '',
         submit: first,
         signal,
+        ...marker.promptAnchor === undefined ? {} : { promptAfter: marker.promptAnchor },
       })
       first = false
       result = await operation.done
@@ -623,6 +633,8 @@ export interface Config {
   pipeFallback?: boolean
   /** Advertise approval-gated Windows inline sudo while approval, subprocess and sandboxPolicy are available; default false. */
   enableSudo?: boolean
+  /** Skip the prompt idle fence after verified per-command readiness (default false). */
+  eventDrivenReadiness?: boolean
 }
 
 /** Runtime configuration schema for the persistent pwsh tool. */
@@ -633,6 +645,7 @@ export const Config: z<Config> = z.object({
   description: z.string().default(DEFAULT_DESCRIPTION),
   pipeFallback: z.boolean().default(false),
   enableSudo: z.boolean().default(false),
+  eventDrivenReadiness: z.boolean().default(false),
 })
 
 /** Register one owner-scoped persistent `pwsh` tool. */
@@ -644,6 +657,7 @@ export function apply(ctx: Context, config: Config): void {
     description: config.description ?? DEFAULT_DESCRIPTION,
     pipeFallback: config.pipeFallback ?? false,
     enableSudo: config.enableSudo ?? false,
+    eventDrivenReadiness: config.eventDrivenReadiness ?? false,
   }
   if (resolved.backendType.trim().length === 0) {
     throw new Error('tool-pwsh-persistent: backendType must be non-empty')

@@ -155,6 +155,51 @@ class BoundedTextBuffer {
   }
 }
 
+/** Match one bounded literal line without retaining unrelated command output. */
+class PromptAnchor {
+  private cursor = 0
+  private rejected = false
+  matched = false
+
+  constructor(private readonly marker: string) {
+    // This is a protocol identity, not retained output: bound it independently
+    // of deployment output budgets and reject line/control delimiters.
+    if (marker.length === 0 || marker.length > 128 || /[\x00-\x1f\x7f]/.test(marker)) {
+      throw new TerminalError(
+        'PTY promptAfter must contain 1–128 UTF-16 code units without C0 controls or DEL; omit the hint or provide a unique literal line',
+        'INVALID_PROMPT_ANCHOR',
+      )
+    }
+  }
+
+  append(text: string): void {
+    if (this.matched) return
+    let start = 0
+    while (start < text.length) {
+      const newline = text.indexOf('\n', start)
+      const end = newline < 0 ? text.length : newline
+      if (!this.rejected) {
+        const count = Math.min(this.marker.length - this.cursor, end - start)
+        if (text.slice(start, start + count) !== this.marker.slice(this.cursor, this.cursor + count)) {
+          this.rejected = true
+        } else {
+          this.cursor += count
+          // PTYs may pad a rendered line, but tabs and other whitespace are data.
+          if (/[^ ]/.test(text.slice(start + count, end))) this.rejected = true
+        }
+      }
+      if (newline < 0) return
+      if (!this.rejected && this.cursor === this.marker.length) {
+        this.matched = true
+        return
+      }
+      this.cursor = 0
+      this.rejected = false
+      start = newline + 1
+    }
+  }
+}
+
 class LocalSendOperation implements TerminalSendOperation {
   private readonly output: BoundedTextBuffer
   private readonly promise: PromiseWithResolvers<TerminalSendResult>
@@ -162,12 +207,15 @@ class LocalSendOperation implements TerminalSendOperation {
   private cancellationRequested = false
   private initialForegroundLeftWait: boolean
   private initialForegroundPgid: number | undefined
+  private promptAnchor: PromptAnchor | undefined
 
   constructor(
     maxBytes: number,
     readonly startedAt: number,
     private readonly onCancel: () => void,
+    promptAfter?: string,
   ) {
+    this.promptAnchor = promptAfter === undefined ? undefined : new PromptAnchor(promptAfter)
     this.output = new BoundedTextBuffer(maxBytes)
     this.promise = Promise.withResolvers<TerminalSendResult>()
     this.initialForegroundLeftWait = true
@@ -185,8 +233,22 @@ class LocalSendOperation implements TerminalSendOperation {
     return this.cancellationRequested
   }
 
+  get promptAnchored(): boolean {
+    return this.promptAnchor?.matched === true
+  }
+
+  get hasPromptAnchor(): boolean {
+    return this.promptAnchor !== undefined
+  }
+
+  discardPromptAnchor(): void {
+    this.promptAnchor = undefined
+  }
+
   append(text: string): void {
-    if (!this.finished) this.output.append(text)
+    if (this.finished) return
+    this.output.append(text)
+    this.promptAnchor?.append(text)
   }
 
   settle(waitReason: TerminalWaitReason, sessionStatus: TerminalSessionStatus, inheritedTruncation: boolean): void {
@@ -228,6 +290,7 @@ class LocalSendOperation implements TerminalSendOperation {
   cancel(): boolean {
     if (this.finished) return false
     this.cancellationRequested = true
+    this.discardPromptAnchor()
     this.onCancel()
     return true
   }
@@ -347,6 +410,7 @@ export class LocalPtySession implements TerminalBackendSession {
       this.config.maxReadBytes,
       Date.now(),
       () => { this.interrupt(operation) },
+      request.promptAfter,
     )
     this.active = operation
     this.resetReadinessEvidence()
@@ -414,7 +478,8 @@ export class LocalPtySession implements TerminalBackendSession {
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- awaited provider writes can close the session.
       if (this.active === operation && !this.closing) {
         this.pollingReady = operation
-        this.schedulePoll(operation)
+        if (this.hasAnchoredPrompt(operation)) this.wakeReadiness()
+        else this.schedulePoll(operation)
       }
     } catch (error: unknown) {
       if (this.active === operation && !this.closing) {
@@ -458,6 +523,9 @@ export class LocalPtySession implements TerminalBackendSession {
 
   async signal(signal: TerminalSignal): Promise<TerminalSignalResult> {
     if (this.closing) throw new TerminalError('PTY session is closing', 'SESSION_CLOSING')
+    // An out-of-band signal can generate a delayed prompt unrelated to this
+    // command's normal completion. Keep the existing polling path for this send.
+    this.active?.discardPromptAnchor()
     const targetPgid = await this.terminal.signalForeground(signal)
     return { delivered: true, targetPgid }
   }
@@ -517,6 +585,9 @@ export class LocalPtySession implements TerminalBackendSession {
       if (sanitized.promptTail.length > remaining) this.promptTail = `${CONTROLLED_PROMPT}\0`
       this.promptTextSeen = this.promptTail === CONTROLLED_PROMPT
     }
+    // Update the whole tail before waking: later output in this very chunk can
+    // invalidate an otherwise complete prompt.
+    this.wakeReadiness()
   }
 
   private async onExit(outcome: SubprocessOutcome): Promise<void> {
@@ -551,6 +622,22 @@ export class LocalPtySession implements TerminalBackendSession {
     }, delayMs)
   }
 
+  private hasAnchoredPrompt(operation: LocalSendOperation): boolean {
+    return this.active === operation && this.pollingReady === operation
+      && !operation.settled && !operation.cancelRequested && !this.closing
+      && this.interrupting !== operation && this.activeWrite === undefined
+      && operation.promptAnchored && this.promptSeen && this.promptTextSeen
+      && !this.sanitizer.hasPendingControlSequence
+  }
+
+  private wakeReadiness(): void {
+    const operation = this.active
+    if (operation === undefined || this.polling || !this.hasAnchoredPrompt(operation)) return
+    if (this.activeTimer !== undefined) clearTimeout(this.activeTimer)
+    this.activeTimer = undefined
+    void this.pollReadiness(operation)
+  }
+
   private async pollReadiness(operation: LocalSendOperation): Promise<void> {
     if (this.active !== operation || this.polling) return
     this.polling = true
@@ -571,7 +658,11 @@ export class LocalPtySession implements TerminalBackendSession {
       if (this.promptSeen && foreground !== undefined && this.shellPgid === undefined) {
         this.shellPgid = foreground.processGroupId
       }
-      if (this.promptSeen && this.promptTextSeen && idleFor >= this.config.pollIntervalMs
+      const promptReady = operation.hasPromptAnchor
+        ? foreground !== undefined && this.shellPgid !== undefined && this.hasAnchoredPrompt(operation)
+        : idleFor >= this.config.pollIntervalMs
+      if (this.promptSeen && this.promptTextSeen
+        && promptReady
         && foreground?.processGroupId === this.shellPgid) {
         this.settleActive('stdin_read')
         return
@@ -580,7 +671,10 @@ export class LocalPtySession implements TerminalBackendSession {
       const startupHasOutput = !this.initializing || !this.scrollback.isEmpty
       const acceptsStdinWait = startupHasOutput && foreground !== undefined
         && operation.acceptsStdinWait(foreground.processGroupId, foreground.inputWaiting)
-      if (elapsed >= this.config.exactProbeAfterMs && acceptsStdinWait) {
+      // A foreground thread can read stdin before this command's trailing
+      // output is delivered. A requested marker identifies the prompt that
+      // belongs to this send; generic input-wait evidence cannot substitute for it.
+      if (!operation.hasPromptAnchor && elapsed >= this.config.exactProbeAfterMs && acceptsStdinWait) {
         this.settleActive('stdin_read')
         return
       }

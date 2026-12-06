@@ -18,11 +18,11 @@
   en: bf14301b0954a49f
   zh: fc1387e6cd7f6bc9
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/when-to-choose-it:
-  en: bf8a28b21acb1dbd
-  zh: 452afa796b0ae38e
+  en: f60a19b0ba4ab046
+  zh: ed99aca4024669f9
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/minimal-configuration:
-  en: 6d30be3e8e6b241a
-  zh: ce6c7d07fe959cbf
+  en: 7426b715afbb3cf3
+  zh: d5cf51770e249f8d
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/explicit-fallback-and-windows-sudo:
   en: 7a63be4397ed5174
   zh: f47da44f6b7712bc
@@ -45,8 +45,8 @@
   en: e26d40808c7b82c5
   zh: 56c8f3004b8fe385
 /deepseek-ai-dsh-tool-pwsh-persistent/understand-the-implementation/command-flow:
-  en: 076c9890b569cdc0
-  zh: 570f0e8db7479d3e
+  en: 782832b2fe45e233
+  zh: d38bde00400b4b44
 /deepseek-ai-dsh-tool-pwsh-persistent/further-exploration:
   en: e836ecbf7370bc76
   zh: 84fed68318df81ff
@@ -78,8 +78,8 @@
   en: ba6a48888c3361e5
   zh: 3a8f648053555dc9
 /deepseek-ai-dsh-tool-pwsh-persistent/known-limitations-and-deferred-work:
-  en: adf617bf49f679f2
-  zh: 0735d957411479e7
+  en: 2c0e85dce0c6842d
+  zh: 4b75523345035b31
 /deepseek-ai-dsh-tool-pwsh-persistent/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

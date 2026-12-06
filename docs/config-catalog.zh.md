@@ -5258,7 +5258,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-pwsh-persistent`
 
 - `inject`: `tools` · `terminals` · `workingDirectory`
-- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts:613`](../packages/shell/tool-pwsh-persistent/src/index.ts)
+- `source`: [`packages/shell/tool-pwsh-persistent/src/index.ts:623`](../packages/shell/tool-pwsh-persistent/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the persistent pwsh tool. */
@@ -5275,6 +5275,8 @@ export interface Config {
   pipeFallback?: boolean
   /** Advertise approval-gated Windows inline sudo while approval, subprocess and sandboxPolicy are available; default false. */
   enableSudo?: boolean
+  /** Skip the prompt idle fence after verified per-command readiness (default false). */
+  eventDrivenReadiness?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-pwsh-persistent -->

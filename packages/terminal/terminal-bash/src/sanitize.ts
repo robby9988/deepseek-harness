@@ -30,6 +30,11 @@ export class TerminalSanitizer {
 
   constructor(private readonly maxPendingBytes: number) {}
 
+  /** Whether an incomplete or over-limit control sequence still needs its terminator. */
+  get hasPendingControlSequence(): boolean {
+    return this.pending.length > 0 || this.discardMode !== undefined
+  }
+
   /**
    * Consume one decoded `node-pty` data chunk.
    * @param chunk - decoded terminal data.

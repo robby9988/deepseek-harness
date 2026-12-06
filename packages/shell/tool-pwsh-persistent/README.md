@@ -33,6 +33,7 @@ Load this plugin in any composition where the agent should keep PowerShell state
 
 Choose the persistent tool when work depends on cross-call PowerShell state, and choose `dsh-tool-pwsh` when every command should start from a known, clean environment. Commands that need interactive stdin are unsupported here — a foreground child that reads input blocks until the command timeout, which resets the shell — so interactive work belongs to the terminal tools.
 
+<a id="minimal-configuration"></a>
 ### Minimal configuration
 
 The default `shell` backend starts a PowerShell shell through a `dsh-terminal-bash` instance configured with `shellDialect: pwsh`; deployments may register another pwsh-dialect PTY backend and select it by name.
@@ -50,11 +51,14 @@ The default `shell` backend starts a PowerShell shell through a `dsh-terminal-ba
 | `backendType` | `shell` | Registered PTY backend used for each agent's shell |
 | `timeoutMs` | `300,000` | Wall-clock limit for one command; timeout closes the shell |
 | `maxOutputChars` | `16,000` | Maximum retained command-output characters; fixed diagnostics are added afterward |
+| `eventDrivenReadiness` | `false` | Bind backend `stdin_read` to a private command marker and request event-driven prompt checks |
 | `description` | `Run commands in a persistent PowerShell shell. State, including the current directory and exported environment variables, persists across calls for this agent.` | Model-facing environment contract; deployments may describe their environment |
 | `pipeFallback` | `false` | Run once through a composed PowerShell shell provider only when the PTY implementation was unavailable before allocation |
 | `enableSudo` | `false` | On Windows, advertise `pwsh_sudo` while approval, subprocess and sandbox-policy services are available |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-pwsh-persistent) is the exhaustive source for every accepted field and its JSDoc.
+
+With `eventDrivenReadiness: true`, the shell backend can settle `stdin_read` once it observes the current command's private marker and the subsequent complete prompt. Backends that ignore the hint keep their ordinary readiness behavior. Both settings require the tool's own command completion status, shell exit, cancellation, or deadline.
 
 ### Explicit fallback and Windows sudo
 
@@ -105,6 +109,8 @@ This section explains the design decisions behind the tool and points at the cod
 ### Command flow
 
 A first command spawns the shell through `ctx.terminals.spawn`, whose pwsh startup installs the controlled `prompt` function and returns only once the shell reached readiness. Each command is wrapped into one physical line — `Write-Output` of the start marker, the body escaped with backtick escapes into a double-quoted string, and `Write-Output` of the end marker plus the exit status — so PSReadLine's echo of a wrapped line cannot fabricate completion. The parser accepts ASCII-space padding after the status digits but still requires LF or CRLF. Spaces in command output remain unchanged. The source builds each marker from separate string literals, so even a partial PSReadLine redraw cannot contain the emitted marker. The tool polls scrollback in 1,000-line pages for the complete end-marker status line. Kernel stdin waits are not command completion, even after START; further empty reads share the original deadline and never resubmit the command. A 25 ms yield bounds polling frequency, and completion arriving between reads is consumed before another terminal send begins. Output before an observed start marker is excluded from partial results. A timeout aborts the deadline, captures the partial output, and resets the shell.
+
+When `eventDrivenReadiness` is enabled, the wrapper prints a third unique READY line after the end-marker status and passes it as `TerminalSendRequest.promptAfter`. The wrapper constructs that literal from separate strings so its echoed source does not contain a matching READY line. The backend still owns prompt recognition, input ownership, and protocol draining; the READY line alone cannot settle the send. Completed results exclude READY through the existing end-marker extraction. Timeout and shell-exit output use the same extraction when a complete status line is already retained; otherwise the existing partial-output rules apply. The [readiness decision](../../../.agents/notes/implemented/architecture/2026-12-06-terminal-prompt-after-readiness.md) records the ordering requirements and verification limits.
 
 </details>
 
@@ -164,6 +170,7 @@ Append-only tool results follow the reusable request prefix.
 These limits define when the tool is a poor fit or needs special care. They are current package constraints, not a task backlog.
 
 - **The tool requires an owning Agent and a real terminal backend with a pwsh dialect** — Windows ConPTY or a POSIX pwsh.
+- **Event-driven readiness depends on the terminal backend.** It requires a complete controlled prompt after the command marker.
 - **Input echo is unavoidable** — PowerShell's PSReadLine renders submitted input back into the terminal stream, and there is no `stty -echo` equivalent. Complete results use emitted markers; partial results require an observed start marker and exclude earlier source echo.
 - **Raw ESC characters inside model commands are unsupported** — PSReadLine consumes them before execution. The wrapper escapes the control bytes it needs (`[char]27`-built OSC markers, backtick escapes for the body).
 - **A model redefinition of the `prompt` function removes the readiness marker** — the shell then settles on the silence tier instead of the marker fast path.

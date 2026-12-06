@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for 2026-12-06-terminal-prompt-after-readiness.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-06-terminal-prompt-after-readiness.md
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check:
+  en: 954fcd9b257a2a83
+  zh: 83f376c6b42d71f3
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check/problem:
+  en: 0e29eb44d2d363e4
+  zh: 5b779fa19aa52a30
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check/decision:
+  en: b92ea027f80d2b3f
+  zh: 5fcbb984fc697307
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check/readiness-and-operation-ownership:
+  en: dbe3cb3785606bdb
+  zh: 17fd33dff862a9c9
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check/observed-default-path-defect:
+  en: 4db0b1de9c4acff6
+  zh: 1924d924adc1b8a2
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check/alternatives-considered:
+  en: 1aa5650822192898
+  zh: 36beb824d834ab99
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check/consequences:
+  en: 5b23e2bcc31c6146
+  zh: 110df2713374b29a
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check/verification:
+  en: 014fc3a447d092c2
+  zh: 26fb3b373bcc51ff
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check/measurement-design:
+  en: 4e79d09f245c790a
+  zh: cffd12dacc9b1748
+/agent-note-a-per-send-output-marker-permits-an-earlier-prompt-check/measurement-design/measured-comparison-on-linux:
+  en: 017180e2a3fa8bfd
+  zh: a58e81eb0b101425
