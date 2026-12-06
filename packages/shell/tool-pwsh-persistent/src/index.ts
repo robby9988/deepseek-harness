@@ -10,10 +10,14 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import { truncateWithoutSplittingSurrogatePair } from '@deepseek-ai/dsh-output-retention'
 import type { TerminalReadResult, TerminalSessionId } from '@deepseek-ai/dsh-terminal'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
-import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError, ToolContextUnavailableError, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { PersistentPwshCommand } from './events.ts'
+
+export type { PersistentPwshCommand } from './events.ts'
 
 // TODO: Replace the file-search advice; arbitrary command output need not come from a searchable file.
 const TRUNCATED_MESSAGE = '<response clipped><NOTE>To save on context only part of this file has been shown to you. You should retry this tool after you have searched inside the file with Select-String in order to find the line numbers of what you are looking for.</NOTE>'
@@ -50,9 +54,14 @@ interface CapturedOutput {
   exitCode?: number
 }
 
+interface PersistentShell {
+  readonly id: TerminalSessionId
+  fresh: boolean
+}
+
 interface PersistentShells {
-  get(owner: Agent, signal: AbortSignal): Promise<TerminalSessionId>
-  reset(owner: Agent, reason: string): Promise<void>
+  get(owner: Agent, signal: AbortSignal): Promise<PersistentShell>
+  reset(owner: Agent, reason: string, expected?: TerminalSessionId): Promise<void>
 }
 
 function maybeTruncate(content: string, maxOutputChars: number, incomplete = false): string {
@@ -245,15 +254,23 @@ async function respondToSessionExit(
 }
 
 function persistentShells(ctx: Context, config: ResolvedConfig): PersistentShells {
-  const pending = new WeakMap<Agent, Promise<TerminalSessionId>>()
+  const pending = new WeakMap<Agent, Promise<PersistentShell>>()
   const live = new Map<Agent, TerminalSessionId>()
-  const creating = new Set<Promise<TerminalSessionId>>()
+  const creating = new Set<Promise<PersistentShell>>()
   const ownerCleanupInstalled = new WeakSet<Agent>()
   const lifecycle = new AbortController()
 
   const close = async (owner: Agent, id: TerminalSessionId, reason: string): Promise<void> => {
-    if (!ctx.terminals.list(owner).some(snapshot => snapshot.sessionId === id)) return
-    await ctx.terminals.kill(owner, id, reason)
+    const results = await Promise.allSettled([
+      ctx.terminals.list(owner).some(snapshot => snapshot.sessionId === id)
+        ? ctx.terminals.kill(owner, id, reason)
+        : Promise.resolve(false),
+      ctx.parallel(scopeTarget(ctx.tools, owner), 'pwsh-persistent/session-close', owner, id),
+    ])
+    const failures: unknown[] = []
+    for (const result of results) if (result.status === 'rejected') failures.push(result.reason)
+    if (failures.length === 1) throw failures[0]
+    if (failures.length > 1) throw new AggregateError(failures, 'persistent PowerShell cleanup failed')
   }
 
   ctx.effect(() => async () => {
@@ -264,14 +281,15 @@ function persistentShells(ctx: Context, config: ResolvedConfig): PersistentShell
     live.clear()
   }, 'tool-pwsh-persistent shell cleanup')
 
-  const reset = async (owner: Agent, reason: string): Promise<void> => {
+  const reset = async (owner: Agent, reason: string, expected?: TerminalSessionId): Promise<void> => {
+    if (expected !== undefined && live.get(owner) !== expected) return
     pending.delete(owner)
     const id = live.get(owner)
     live.delete(owner)
     if (id !== undefined) await close(owner, id, reason)
   }
 
-  const get = (owner: Agent, signal: AbortSignal): Promise<TerminalSessionId> => {
+  const get = (owner: Agent, signal: AbortSignal): Promise<PersistentShell> => {
     const existing = pending.get(owner)
     if (existing !== undefined) return existing
     const combinedSignal = AbortSignal.any([signal, lifecycle.signal])
@@ -290,7 +308,7 @@ function persistentShells(ctx: Context, config: ResolvedConfig): PersistentShell
             live.delete(owner)
           }, 'tool-pwsh-persistent owner cache cleanup')
         }
-        return spawned.sessionId
+        return { id: spawned.sessionId, fresh: true }
       } catch (error: unknown) {
         await reset(owner, 'persistent pwsh initialization failed')
         throw error
@@ -313,17 +331,49 @@ async function executeCommand(
   owner: Agent,
   command: string,
   config: ResolvedConfig,
-  upstream: AbortSignal,
+  exec: ToolRunContext,
 ): Promise<string> {
-  using commandDeadline = deadline(upstream, config.timeoutMs, TIMEOUT_CODE)
-  let id: TerminalSessionId
+  using commandDeadline = deadline(exec.signal, config.timeoutMs, TIMEOUT_CODE)
+  let shell: PersistentShell
   try {
-    id = await shells.get(owner, commandDeadline.signal)
+    shell = await shells.get(owner, commandDeadline.signal)
   } catch (error: unknown) {
     // Initialization owns rollback; only this caller's cancellation becomes ABORTED.
-    if (upstream.aborted && error === upstream.reason) return ''
+    if (exec.signal.aborted && error === exec.signal.reason) return ''
     throw error
   }
+  const fresh = shell.fresh
+  shell.fresh = false
+  let initializing = fresh
+  const run: PersistentPwshCommand = {
+    owner, sessionId: shell.id, exec, signal: commandDeadline.signal, fresh,
+    initialize: (script, signal) => {
+      if (!initializing) throw new ToolContextUnavailableError('PowerShell initialization is only available before the first command')
+      commandDeadline.signal.throwIfAborted()
+      const initializationSignal = signal === undefined ? commandDeadline.signal : AbortSignal.any([commandDeadline.signal, signal])
+      return executeInSession(ctx, shells, owner, shell.id, script, config, initializationSignal)
+    },
+    reset: reason => shells.reset(owner, reason, shell.id),
+  }
+  try {
+    return await ctx.waterfall(scopeTarget(ctx.tools, owner), 'pwsh-persistent/command', run, () => {
+      initializing = false
+      return executeInSession(ctx, shells, owner, shell.id, command, config, commandDeadline.signal)
+    })
+  } finally {
+    initializing = false
+  }
+}
+
+async function executeInSession(
+  ctx: Context,
+  shells: PersistentShells,
+  owner: Agent,
+  id: TerminalSessionId,
+  command: string,
+  config: ResolvedConfig,
+  signal: AbortSignal,
+): Promise<string> {
   const marker = markers()
   const wrapped = wrapCommand(command, marker)
   let first = true
@@ -347,7 +397,7 @@ async function executeCommand(
       operation = ctx.terminals.startSend(owner, id, {
         text: first ? wrapped : '',
         submit: first,
-        signal: commandDeadline.signal,
+        signal,
       })
       first = false
       result = await operation.done
@@ -359,7 +409,7 @@ async function executeCommand(
     fallback = incremental.delta.length > 0 ? fallback + incremental.delta : result.viewport
     fallbackTruncated ||= incremental.truncated || result.truncated
     const latest = ctx.terminals.read(owner, id, { offset: 0, count: SCROLLBACK_PAGE_LINES })
-    const timedOut = timeoutOf(commandDeadline.signal, TIMEOUT_CODE)
+    const timedOut = timeoutOf(signal, TIMEOUT_CODE)
     if (timedOut !== undefined) {
       const snapshot = retainedScrollback(ctx, owner, id, latest)
       const partial = renderCaptured(
@@ -374,7 +424,7 @@ async function executeCommand(
         SHELL_RESET_MESSAGE,
       ].join('\n')
     }
-    if (commandDeadline.signal.aborted) {
+    if (signal.aborted) {
       await shells.reset(owner, 'persistent pwsh command aborted')
       // ToolRuntime publishes ABORTED after this cancelled invocation settles.
       return ''
@@ -444,7 +494,7 @@ function registerPersistentPwsh(ctx: Context, config: ResolvedConfig): void {
       if (owner === undefined) throw new ToolContextUnavailableError('pwsh requires an owning agent session')
       return serialized(owner, async () => {
         if (exec.signal.aborted) return '' // ToolRuntime publishes ABORTED after settlement.
-        return executeCommand(ctx, shells, owner, args.command, config, exec.signal)
+        return executeCommand(ctx, shells, owner, args.command, config, exec)
       })
     },
     presentCall: args => ({ card: 'terminal', title: args.command }),

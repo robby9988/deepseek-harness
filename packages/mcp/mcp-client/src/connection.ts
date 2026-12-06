@@ -33,6 +33,7 @@ import { McpTemplateBinding } from './credentials.ts'
 import { MissingTemplateValue } from './templates.ts'
 import { McpSessionRefused, McpToolRegistrationError, syncTools } from './tools.ts'
 import { McpToolLoader } from './tool-loading.ts'
+import { McpCatalogSource } from './catalog-source.ts'
 import type { McpToolSend, ToolDisposers } from './tools.ts'
 import type { Config } from './index.ts'
 
@@ -147,6 +148,11 @@ export function startConnection(
   const diagnostic = (error: unknown, operation: string): string => binding.diagnostic(error, operation)
   const lifetime = new AbortController()
   const readiness = Promise.withResolvers<ConnectionOutcome>()
+  const catalog = new McpCatalogSource(config.toolLoading, {
+    descriptionMaxLength: config.catalogDescriptionMaxLength,
+    pageSize: config.toolSearchPageSize,
+    maxBytes: config.toolSearchMaxBytes,
+  })
   const loader = config.toolLoading === 'eager' ? undefined
     : new McpToolLoader(ctx, config.serverName, config.catalogDescriptionMaxLength, status,
       config.toolLoading === 'search' ? { pageSize: config.toolSearchPageSize, maxBytes: config.toolSearchMaxBytes } : undefined)
@@ -202,6 +208,7 @@ export function startConnection(
   }
 
   function clearTools(): void {
+    catalog.clear()
     for (const dispose of disposers.values()) {
       try { dispose() }
       catch (error) {
@@ -240,6 +247,7 @@ export function startConnection(
           ...binding.redacting ? { redact: (text: string) => binding.redact(text) } : {},
           ...loader === undefined ? {} : { loader },
           registrar: status,
+          catalog,
         }, disposers, () => isCurrent(record))
       })
     })
@@ -496,6 +504,7 @@ export function startConnection(
 
   return {
     ready: readiness.promise,
+    catalog,
     instructions: () => serverInstructions,
     resources: {
       async request(request, exec): Promise<JsonValue> {

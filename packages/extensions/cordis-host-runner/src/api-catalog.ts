@@ -2837,10 +2837,57 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Scoped resource access plus three tools shared by configured MCP servers.',
     methods: [
       {
+        signature: 'servers(scope: ScopeKey): string[]',
+        description: 'List registered resource server names in one caller\'s scope without contacting them.',
+        parameters: [{ name: 'scope', description: 'Calling Agent or preset scope, as used by resource tool execution.' }],
+        returns: 'A detached, sorted list matching the server-name prompt; tool restrictions still govern every operation.',
+      },
+      {
         signature: 'register(server: string, provider: McpResourceProvider): () => void',
         description: 'Register one server and expose resource tools while that scope has providers.',
         parameters: [{ name: 'server', description: 'configured server name, unique in this scope.' }, { name: 'provider', description: 'connection-owned resource operations.' }],
         returns: 'the effect disposer for this exact registration.',
+      },
+    ],
+  },
+  {
+    key: 'mcpToolDirectory',
+    summary: 'Optional metadata service.',
+    description: 'Optional metadata service. Deferred catalogs follow their exact discovery entry\'s visibility; eager catalogs contain only the Agent\'s current entries. A PTC root exposes no MCP entries, so this service reveals none of its bindings.',
+    methods: [
+      {
+        signature: 'register(server: string, source: McpCatalogSource): () => void',
+        description: 'Contribute a client\'s producer state for that client\'s scope and lifetime.',
+        parameters: [{ name: 'server', description: 'Configured server identity.' }, { name: 'source', description: 'Connection-owned definitions, never returned to consumers.' }],
+        returns: 'The exact registration disposer.',
+      },
+      {
+        signature: 'servers(agent: Agent): McpCatalogServer[]',
+        description: 'List server identities without transport settings or network requests.',
+        parameters: [{ name: 'agent', description: 'Exact caller whose tool scope determines visibility.' }],
+        returns: 'Servers in name order; disconnected or hidden catalogs are absent.',
+        throws: ['McpCatalogError after this service is disposed.'],
+      },
+      {
+        signature: 'search(agent: Agent, server: string, options: McpCatalogSearch = {}): McpToolSearchPage',
+        description: 'Search the caller-visible generation using the server\'s existing page budgets.',
+        parameters: [{ name: 'agent', description: 'Exact calling Agent.' }, { name: 'server', description: 'Configured server identity.' }, { name: 'options', description: 'Literal query and optional continuation; omission lists tools.' }],
+        returns: 'A detached, bounded search page without schemas or loaded tools.',
+        throws: ['McpCatalogError for an unavailable catalog; McpToolSearchError for an invalid cursor or oversized item.'],
+      },
+      {
+        signature: 'schema(agent: Agent, server: string, rawName: string): McpCatalogToolSchema',
+        description: 'Read one full schema without adding it to the model\'s tool list.',
+        parameters: [{ name: 'agent', description: 'Exact calling Agent.' }, { name: 'server', description: 'Configured server identity.' }, { name: 'rawName', description: 'Literal name from a catalog page.' }],
+        returns: 'Detached metadata including the canonical public name and result schema.',
+        throws: ['McpCatalogError for an unavailable tool or a complete response exceeding maxSchemaBytes.'],
+      },
+      {
+        signature: 'loadedToolName(agent: Agent, server: string, rawName: string): string | undefined',
+        description: 'Resolve a loaded tool by exact current definition identity, without granting execution.',
+        parameters: [{ name: 'agent', description: 'Exact calling Agent.' }, { name: 'server', description: 'Configured server identity.' }, { name: 'rawName', description: 'Original MCP tool name.' }],
+        returns: 'Its public name only while this Agent\'s registry resolves that same definition; otherwise undefined.',
+        throws: ['McpCatalogError after this service is disposed. Callers must re-resolve through the original execution pipeline.'],
       },
     ],
   },
@@ -6228,6 +6275,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'pwsh-persistent/command',
+    mode: 'waterfall',
+    signature: '\'pwsh-persistent/command\'(this: Scoped<ToolsService>, command: PersistentPwshCommand, next: () => Promise<string>): Promise<string>',
+    summary: 'Wrap one serialized command.',
+    description: 'Wrap one serialized command. Extensions delegate once, keep authority inside this awaited lifetime, and revoke and drain it before returning.',
+    parameters: [{ name: 'command', description: 'exact owner, shell, execution context, and initialization capability.' }],
+  },
+  {
+    name: 'pwsh-persistent/session-close',
+    mode: 'parallel',
+    signature: '\'pwsh-persistent/session-close\'(this: Scoped<ToolsService>, owner: Agent, sessionId: TerminalSessionId): Promise<void>',
+    summary: 'Release extension resources when a shell is reset, exits, or is disposed.',
+    description: 'Release extension resources when a shell is reset, exits, or is disposed.',
+    parameters: [{ name: 'owner', description: 'exact shell owner.' }, { name: 'sessionId', description: 'session being closed, including one no longer in the terminal registry.' }],
+  },
+  {
     name: 'schedule/changed',
     mode: 'emit',
     signature: '\'schedule/changed\'(): void',
@@ -6391,8 +6454,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'tools/ptc-dispatch-log',
     mode: 'waterfall',
     signature: '\'tools/ptc-dispatch-log\'(this: Scoped<ToolsService>, dispatch: PtcDispatchLog, next: () => Promise<ContentBlock[]>): Promise<ContentBlock[]>',
-    summary: 'Allow a listener to replace content in the DURABLE LOG COPY of one `run_code` sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event.',
-    description: 'Allow a listener to replace content in the DURABLE LOG COPY of one `run_code` sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event. `next()` keeps the content unchanged; a listener may return replacement blocks (e.g. the spill policy\'s preview + locator for an oversized text result). Only the logged copy is affected — the program already received the complete value, and the model sees neither. A throwing listener is contained: the bridge falls back to logging the original settled content. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s dispatches.',
+    summary: 'Allow a listener to replace content in the DURABLE LOG COPY of one program sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event.',
+    description: 'Allow a listener to replace content in the DURABLE LOG COPY of one program sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event. `next()` keeps the content unchanged; a listener may return replacement blocks (e.g. the spill policy\'s preview + locator for an oversized text result). Only the logged copy is affected — the program already received the complete value, and the model sees neither. A throwing listener is contained: the bridge falls back to logging the original settled content. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s dispatches.',
     parameters: [{ name: 'dispatch', description: 'the parent execution, sub-call identity, and the settled content to log.' }],
   },
   {
@@ -9084,6 +9147,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type McpAuthorizationReason = \'missing\' | \'expired\' | \'binding\' | \'rejected\' | \'scope\';',
   },
   {
+    name: 'McpCatalogGeneration',
+    declaration: 'export interface McpCatalogGeneration {\n    readonly tools: ReadonlyMap<string, ToolDefinition>;\n    readonly discovery?: ToolDefinition;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'McpCatalogSearch',
+    declaration: 'export interface McpCatalogSearch {\n    query?: string;\n    cursor?: string;\n}',
+  },
+  {
+    name: 'McpCatalogServer',
+    declaration: 'export interface McpCatalogServer {\n    name: string;\n    toolLoading: \'eager\' | \'on-demand\' | \'search\';\n    toolCount: number;\n}',
+  },
+  {
+    name: 'McpCatalogSource',
+    declaration: 'export class McpCatalogSource {\n    constructor(readonly toolLoading: \'eager\' | \'on-demand\' | \'search\', readonly searchOptions: McpToolSearchOptions);\n    publish(tools: ReadonlyMap<string, ToolDefinition>, signal: AbortSignal, discovery?: ToolDefinition): void;\n    clear(): void;\n    current(): McpCatalogGeneration | undefined;\n}',
+  },
+  {
+    name: 'McpCatalogToolSchema',
+    declaration: 'export interface McpCatalogToolSchema {\n    name: string;\n    publicName: string;\n    description: string;\n    inputSchema: JsonValue;\n    outputSchema: JsonValue;\n}',
+  },
+  {
     name: 'McpCloseResult',
     declaration: 'export interface McpCloseResult {\n    closeConfirmed: boolean;\n    cleanupError?: string;\n}',
   },
@@ -9154,6 +9237,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'McpServerRegistration',
     declaration: 'export type McpServerRegistration = Omit<EntryInput, \'enabled\'>;',
+  },
+  {
+    name: 'McpToolSearchCursor',
+    declaration: 'export type McpToolSearchCursor = Branded<\'McpToolSearchCursor\'>;',
+  },
+  {
+    name: 'McpToolSearchOptions',
+    declaration: 'export interface McpToolSearchOptions {\n    descriptionMaxLength: number;\n    pageSize: number;\n    maxBytes: number;\n}',
+  },
+  {
+    name: 'McpToolSearchPage',
+    declaration: 'export interface McpToolSearchPage {\n    tools: Array<{\n        name: string;\n        description: string;\n    }>;\n    total: number;\n    nextCursor?: McpToolSearchCursor;\n}',
   },
   {
     name: 'Mergeability',
@@ -9526,6 +9621,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PermissionSelection',
     declaration: 'export interface PermissionSelection {\n    currentValue: string;\n}',
+  },
+  {
+    name: 'PersistentPwshCommand',
+    declaration: 'export interface PersistentPwshCommand {\n    readonly owner: Agent;\n    readonly sessionId: TerminalSessionId;\n    readonly exec: ToolRunContext;\n    readonly signal: AbortSignal;\n    readonly fresh: boolean;\n    initialize(script: string, signal?: AbortSignal): Promise<string>;\n    reset(reason: string): Promise<void>;\n}',
   },
   {
     name: 'PiAiCompatProfile',
@@ -11329,7 +11428,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StreamableHttpConfig',
-    declaration: 'export interface StreamableHttpConfig {\n    oauth?: McpOAuthConfig;\n    transport: \'streamable-http\';\n    serverName: string;\n    url: string;\n    headers: Record<string, string>;\n    toolCallTimeoutMs: number;\n    startupTimeoutMs?: number;\n    closeTimeoutMs: number;\n    expandTemplates: boolean;\n    failOnStartupError: boolean;\n    maxInstructionBytes?: number;\n    reconnect?: ReconnectConfig;\n    toolLoading: \'eager\' | \'on-demand\';\n    catalogDescriptionMaxLength: number;\n}',
+    declaration: 'export interface StreamableHttpConfig {\n    oauth?: McpOAuthConfig;\n    transport: \'streamable-http\';\n    serverName: string;\n    url: string;\n    headers: Record<string, string>;\n    toolCallTimeoutMs: number;\n    startupTimeoutMs?: number;\n    closeTimeoutMs: number;\n    expandTemplates: boolean;\n    failOnStartupError: boolean;\n    maxInstructionBytes?: number;\n    reconnect?: ReconnectConfig;\n    toolLoading: \'eager\' | \'on-demand\' | \'search\';\n    catalogDescriptionMaxLength: number;\n    toolSearchPageSize: number;\n    toolSearchMaxBytes: number;\n}',
   },
   {
     name: 'StreamChunk',

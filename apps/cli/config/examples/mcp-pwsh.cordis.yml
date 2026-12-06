@@ -1,0 +1,26 @@
+# Optional Windows adapter for the standard native-tool profiles. Configure
+# existing MCP server rows with toolLoading: search to avoid eager schemas.
+# The current sandbox and approval policy remain deployment-owned.
+- id: tool-pwsh
+  disabled: true
+
+- insert:
+    - id: mcp-pwsh-terminals
+      name: '@deepseek-ai/dsh-terminal'
+      disabled: !!js process.platform !== 'win32'
+    - id: mcp-pwsh-terminal-backend
+      name: '@deepseek-ai/dsh-terminal-bash'
+      disabled: !!js process.platform !== 'win32'
+      config:
+        backendType: mcp-pwsh
+        shellDialect: pwsh
+    - id: mcp-pwsh-tool
+      name: '@deepseek-ai/dsh-tool-pwsh-persistent'
+      disabled: !!js process.platform !== 'win32'
+      config:
+        backendType: mcp-pwsh
+    - id: mcp-pwsh
+      name: '@deepseek-ai/dsh-mcp-pwsh'
+      disabled: !!js process.platform !== 'win32'
+      config:
+        discoveryMode: filesystem

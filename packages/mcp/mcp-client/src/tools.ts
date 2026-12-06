@@ -27,6 +27,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { describeError, McpLocalError, mcpRequestError, McpToolError } from './diagnostic.ts'
 import type { McpToolRegistrar } from './status.ts'
 import type { McpToolLoader } from './tool-loading.ts'
+import type { McpCatalogSource } from './catalog-source.ts'
 
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
@@ -43,6 +44,8 @@ export interface ToolBridgeOptions {
   redact?: (text: string) => string
   /** On-demand loading: the generation is published to this loader instead of the tool registry. */
   loader?: McpToolLoader
+  /** Optional metadata publication owned by the same connection generation. */
+  catalog?: McpCatalogSource
   /** Registers the generation's tools and records them for the instance's status handle. */
   registrar: McpToolRegistrar
   /** Supervised connection: lets a call the server refused for its session be sent once more after the reconnect. */
@@ -280,6 +283,7 @@ export async function syncTools(
   // publish. The listing above is the slow await an abandonment can overtake;
   // state is published at its commit point or not at all.
   if (!eligible()) return previous
+  opts.catalog?.clear()
   for (const dispose of previous.values()) dispose()
   const disposers: ToolDisposers = new Map()
   try {
@@ -299,6 +303,9 @@ export async function syncTools(
     ctx.logger.error(`mcp-client(${opts.serverName}): tool registration failed, no tools registered: ${String(error)}`)
     throw new McpToolRegistrationError('MCP tool registration failed', { cause: error })
   }
+  opts.catalog?.publish(
+    new Map([...definitions.values()].map(({ rawName, definition }) => [rawName, definition])), opts.signal, opts.loader?.discoveryTool,
+  )
   opts.recovery?.publish(sends)
   return disposers
 }
