@@ -1,0 +1,10 @@
+version: 1
+scenario: windows-desktop-unload-approval-service
+profile: headless
+composition: windows-desktop-unload-approval-service
+recording: authored
+permission: workspace-write
+header:
+  class: windows-desktop-unload-approval-service
+  pin: true
+  systemPromptSource: text-turn

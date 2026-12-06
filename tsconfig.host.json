@@ -639,6 +639,7 @@
     { "path": "./packages/mcp/mcp-account" },
     { "path": "./packages/mcp/mcp-resources" },
     { "path": "./packages/connector/linear" },
+    { "path": "./packages/connector/windows-desktop" },
     { "path": "./packages/connector/notion" },
     { "path": "./packages/connector/tencent-docs" },
     { "path": "./packages/host/directory-picker" },

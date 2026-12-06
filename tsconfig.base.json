@@ -44,6 +44,7 @@
       "@deepseek-ai/dsh-im-bundle/src/*": ["./packages/experimental/im-bundle/src/*"],
       "@deepseek-ai/dsh-im": ["./packages/experimental/im/src/index.ts"],
       "@deepseek-ai/dsh-im/src/*": ["./packages/experimental/im/src/*"],
+      "@deepseek-ai/dsh-windows-desktop/src/*": ["./packages/connector/windows-desktop/src/*"],
       // The IM plugin tier. Their npm names carry the `im-` infix while
       // their directories do not, so the generated region below cannot map them and
       // these hand-written aliases are the only source-level resolution they get.
@@ -679,6 +680,7 @@
       "@deepseek-ai/dsh-webhook-github": ["./packages/experimental/webhook-github/src"],
       "@deepseek-ai/dsh-wecom": ["./packages/connector/wecom/src"],
       "@deepseek-ai/dsh-win32-process": ["./packages/subprocess/win32-process/src"],
+      "@deepseek-ai/dsh-windows-desktop": ["./packages/connector/windows-desktop/src"],
       "@deepseek-ai/dsh-workflow": ["./packages/workflow/workflow/src"],
       "@deepseek-ai/dsh-workflow-ptc": ["./packages/workflow/workflow-ptc/src"],
       "@deepseek-ai/dsh-working-directory": ["./packages/session/working-directory/src"],

@@ -1,0 +1,9 @@
+version: 1
+scenario: windows-desktop-read
+profile: headless
+composition: windows-desktop-read
+recording: authored
+header:
+  class: windows-desktop-read
+  pin: true
+  systemPromptSource: text-turn

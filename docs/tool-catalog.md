@@ -52,6 +52,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
+| `@deepseek-ai/dsh-windows-desktop` | `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_office_list`, `windows_outlook_draft`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, or Windows clipboard (approved writes)` | - | Optional Windows connector. This catalog includes all Office capabilities and enabled mutations; the default is read-only, and installed COM registrations determine the available Office tools. Each write requires host approval. The connector does not send email, paste into a window, or explicitly save an attached document; Office AutoSave, add-ins, or draft synchronization may still persist changes. |
 
 <a id="deepseek-aidsh-im"></a>
 
@@ -2867,3 +2868,232 @@ Search the web for current information. Returns an optional summary answer and a
 Source: [`packages/web/tool-web/src/index.ts`](../packages/web/tool-web/src/index.ts)
 
 web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.
+
+<a id="deepseek-aidsh-windows-desktop"></a>
+
+## `@deepseek-ai/dsh-windows-desktop`
+
+### `windows_clipboard_write`
+
+After user approval, replace the Windows clipboard with an HTML fragment plus plain text, or local file paths. Does not paste, press keys, send a message, or move the files.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "enum": [
+        "html",
+        "files"
+      ]
+    },
+    "html": {
+      "type": "string",
+      "description": "HTML fragment, required for html format. Supply the fragment only, without a CF_HTML header."
+    },
+    "text": {
+      "type": "string",
+      "description": "Plain-text equivalent, required for html format."
+    },
+    "paths": {
+      "type": "array",
+      "description": "Absolute local file paths, required for files format. UNC, device paths, and alternate data streams are not accepted.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "format"
+  ]
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_desktop_query`
+
+Read bounded local Windows process, foreground-window, hardware, or network status. Does not execute commands or change system settings.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "enum": [
+        "processes",
+        "foreground",
+        "hardware",
+        "network"
+      ]
+    }
+  },
+  "required": [
+    "query"
+  ]
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_excel_read`
+
+Read values from one bounded range in an attached Excel workbook, including unsaved edits. List open workbooks first to obtain a document id.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "Document id returned by windows_office_list in this conversation. List again after a worker restart."
+    },
+    "sheet": {
+      "type": "string",
+      "description": "Exact worksheet name."
+    },
+    "range": {
+      "type": "string",
+      "description": "One bounded A1 cell or rectangular range, such as A1:C20. Whole rows, whole columns, names, and external references are not accepted."
+    }
+  },
+  "required": [
+    "documentId",
+    "sheet",
+    "range"
+  ]
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_excel_write`
+
+After user approval, replace values in one attached Excel range without saving the workbook. Values must exactly match the range dimensions. Strings starting with =, +, -, or @ after whitespace are rejected; formulas are not supported. A timeout can leave the write outcome unknown: inspect the workbook before retrying.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "Document id returned by windows_office_list in this conversation. List again after a worker restart."
+    },
+    "sheet": {
+      "type": "string",
+      "description": "Exact worksheet name."
+    },
+    "range": {
+      "type": "string",
+      "description": "One bounded A1 cell or rectangular range, such as A1:C20. Whole rows, whole columns, names, and external references are not accepted."
+    },
+    "values": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "required": [
+    "documentId",
+    "sheet",
+    "range",
+    "values"
+  ]
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_office_list`
+
+List documents in an already-running Excel or Word instance, including unsaved documents. Does not launch Office or open files. Returned document ids belong to this conversation and are replaced by the next list of that application.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "application": {
+      "type": "string",
+      "enum": [
+        "excel",
+        "word"
+      ]
+    }
+  },
+  "required": [
+    "application"
+  ]
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_outlook_draft`
+
+After user approval, save a plain-text draft in an already-running classic Outlook instance. Does not send mail, add attachments, or launch Outlook. Inspect Drafts before retrying an uncertain outcome.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "subject": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string",
+      "description": "Optional draft recipient text; no message is sent."
+    }
+  },
+  "required": [
+    "subject",
+    "body"
+  ]
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_word_outline`
+
+Read a bounded heading outline from an already-open Word document. List open documents first to obtain a document id.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "Document id returned by windows_office_list in this conversation. List again after a worker restart."
+    }
+  },
+  "required": [
+    "documentId"
+  ]
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+Optional Windows connector. This catalog includes all Office capabilities and enabled mutations; the default is read-only, and installed COM registrations determine the available Office tools. Each write requires host approval. The connector does not send email, paste into a window, or explicitly save an attached document; Office AutoSave, add-ins, or draft synchronization may still persist changes.

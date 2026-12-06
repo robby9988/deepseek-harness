@@ -9,8 +9,8 @@
   en: 066f9812e4654a0e
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: 96423cbb6364fc3b
-  zh: 125137d0b1315723
+  en: 1cd45b8f3800d230
+  zh: a8cbdac9c1a17400
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -360,5 +360,29 @@
   en: 8673f203aea9bdf2
   zh: 4e17783ffdf34c83
 /tool-schema-catalog/deepseek-ai-dsh-tool-web/web-search:
-  en: cc1ad38bf0006710
-  zh: 324eacb827a09e93
+  en: c0a4e8dca34ea090
+  zh: a4e4493e874eef6b
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop:
+  en: 28af108caacd6314
+  zh: 28af108caacd6314
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-clipboard-write:
+  en: ecc701ccdac1ce42
+  zh: 947a61c52f0a5a3d
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-desktop-query:
+  en: fc277be00aa10fad
+  zh: 2972e90759eb1a07
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-excel-read:
+  en: f1e6dc6b8111cf95
+  zh: aebee2e7fee37e80
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-excel-write:
+  en: 316e721879d036db
+  zh: 71721bb600bee1bb
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-office-list:
+  en: 5d56140e5b911030
+  zh: ba473c563348c21e
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-outlook-draft:
+  en: d10dce5c80ef7ec5
+  zh: 7d18b1066b446dbe
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-word-outline:
+  en: 5c9616fb5ea38d08
+  zh: 72110c75e33fa43c

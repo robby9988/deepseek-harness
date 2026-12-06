@@ -56,6 +56,7 @@
 | `@deepseek-ai/dsh-tool-workflow` | `workflow` | `ctx.tools`、`ctx.workflowEngine`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents the script children)` | `tool/call`、`tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`、`web_search` | `ctx.tools`、`ctx.web`、`ctx.systemPrompt`、`ctx.agents` | `tool/call`、`tool/result` | - | web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。 |
+| `@deepseek-ai/dsh-windows-desktop` | `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_office_list`, `windows_outlook_draft`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, or Windows clipboard (approved writes)` | - | 可选的 Windows 连接器。本目录展示全部 Office 能力及已启用的写入工具；默认配置只读，可用 Office 工具由已安装的 COM 注册信息决定。每次写入都需要宿主审批。连接器不会发送邮件、向窗口粘贴或显式保存已连接文档；Office AutoSave、加载项或草稿同步仍可能使修改持久化。 |
 
 <a id="deepseek-aidsh-im"></a>
 
@@ -2874,3 +2875,232 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 来源：[`packages/web/tool-web/src/index.ts`](../packages/web/tool-web/src/index.ts)
 
 web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。
+
+<a id="deepseek-aidsh-windows-desktop"></a>
+
+## `@deepseek-ai/dsh-windows-desktop`
+
+### `windows_clipboard_write`
+
+经用户审批后，将 Windows 剪贴板替换为 HTML 片段及纯文本，或本地文件路径。不会粘贴、按键、发送消息或移动文件。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "enum": [
+        "html",
+        "files"
+      ]
+    },
+    "html": {
+      "type": "string",
+      "description": "HTML fragment, required for html format. Supply the fragment only, without a CF_HTML header."
+    },
+    "text": {
+      "type": "string",
+      "description": "Plain-text equivalent, required for html format."
+    },
+    "paths": {
+      "type": "array",
+      "description": "Absolute local file paths, required for files format. UNC, device paths, and alternate data streams are not accepted.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "format"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_desktop_query`
+
+读取数量受限的本地 Windows 进程、前景窗口、硬件或网络状态。不会执行命令或修改系统设置。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "enum": [
+        "processes",
+        "foreground",
+        "hardware",
+        "network"
+      ]
+    }
+  },
+  "required": [
+    "query"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_excel_read`
+
+读取已连接 Excel 工作簿中一个有界区域的值，包括未保存的修改。先列出已打开的工作簿以取得文档 id。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "Document id returned by windows_office_list in this conversation. List again after a worker restart."
+    },
+    "sheet": {
+      "type": "string",
+      "description": "Exact worksheet name."
+    },
+    "range": {
+      "type": "string",
+      "description": "One bounded A1 cell or rectangular range, such as A1:C20. Whole rows, whole columns, names, and external references are not accepted."
+    }
+  },
+  "required": [
+    "documentId",
+    "sheet",
+    "range"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_excel_write`
+
+经用户审批后，替换已连接 Excel 区域的值，不保存工作簿。值的矩阵尺寸必须与区域精确匹配。拒绝去掉前导空白后以 =、+、- 或 @ 开头的字符串；不支持公式。超时可能使写入结果未知：重试前应检查工作簿。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "Document id returned by windows_office_list in this conversation. List again after a worker restart."
+    },
+    "sheet": {
+      "type": "string",
+      "description": "Exact worksheet name."
+    },
+    "range": {
+      "type": "string",
+      "description": "One bounded A1 cell or rectangular range, such as A1:C20. Whole rows, whole columns, names, and external references are not accepted."
+    },
+    "values": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "required": [
+    "documentId",
+    "sheet",
+    "range",
+    "values"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_office_list`
+
+列出已运行 Excel 或 Word 实例中的文档，包括未保存文档。不会启动 Office 或打开文件。返回的文档 id 属于本次对话，再次列出同一应用时会被替换。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "application": {
+      "type": "string",
+      "enum": [
+        "excel",
+        "word"
+      ]
+    }
+  },
+  "required": [
+    "application"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_outlook_draft`
+
+经用户审批后，在已运行的经典 Outlook 实例中保存纯文本草稿。不会发送邮件、添加附件或启动 Outlook。结果不确定时，应先检查草稿文件夹再重试。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "subject": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string",
+      "description": "Optional draft recipient text; no message is sent."
+    }
+  },
+  "required": [
+    "subject",
+    "body"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_word_outline`
+
+读取已打开 Word 文档中数量受限的标题大纲。先列出已打开文档以取得文档 id。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "Document id returned by windows_office_list in this conversation. List again after a worker restart."
+    }
+  },
+  "required": [
+    "documentId"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+可选的 Windows 连接器。本目录展示全部 Office 能力及已启用的写入工具；默认配置只读，可用 Office 工具由已安装的 COM 注册信息决定。每次写入都需要宿主审批。连接器不会发送邮件、向窗口粘贴或显式保存已连接文档；Office AutoSave、加载项或草稿同步仍可能使修改持久化。

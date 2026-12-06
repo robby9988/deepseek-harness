@@ -1,0 +1,67 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/connector/windows-desktop/README.md
+/:
+  en: 104779c82f24bc81
+  zh: d5756c1c316652c3
+/deepseek-ai-dsh-windows-desktop:
+  en: 9d8449f62f7d9337
+  zh: 01caf6afe8a3d99b
+/deepseek-ai-dsh-windows-desktop/summary:
+  en: 7c47226d646d1d69
+  zh: dde4e39e9153df4e
+/deepseek-ai-dsh-windows-desktop/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 5acc0d3807846b6e
+/deepseek-ai-dsh-windows-desktop/use-this-package:
+  en: b06115e54f246b4c
+  zh: c4980cfac31051ff
+/deepseek-ai-dsh-windows-desktop/use-this-package/settings-and-approvals:
+  en: af680fae95ef1318
+  zh: 07a75263453ccd53
+/deepseek-ai-dsh-windows-desktop/use-this-package/attached-documents-and-clipboard-content:
+  en: 9eb8a595deea5027
+  zh: 408251514836cb45
+/deepseek-ai-dsh-windows-desktop/use-this-package/failure-and-recovery:
+  en: be4497af3d29292e
+  zh: 571d0336a0e64cd2
+/deepseek-ai-dsh-windows-desktop/understand-the-implementation:
+  en: 525daaedf48ccfbe
+  zh: cabd2ef22eddc574
+/deepseek-ai-dsh-windows-desktop/further-exploration:
+  en: b4d5dc8bdacef230
+  zh: 46de25624371b93a
+/deepseek-ai-dsh-windows-desktop/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-windows-desktop/model-experience/installed-desktop-tools:
+  en: b522165e35f87470
+  zh: 01a31c1657f6a1ea
+/deepseek-ai-dsh-windows-desktop/model-experience/installed-desktop-tools/what-the-model-sees:
+  en: 9e27282ab6396da8
+  zh: 446664b4aa9ff7c1
+/deepseek-ai-dsh-windows-desktop/model-experience/installed-desktop-tools/token-effect:
+  en: 6c35b19148e3c883
+  zh: 4b6bc321001d016a
+/deepseek-ai-dsh-windows-desktop/model-experience/installed-desktop-tools/kv-cache-effect:
+  en: 0dcdbefc371b0dce
+  zh: 87b7a07be0f2d5ec
+/deepseek-ai-dsh-windows-desktop/model-experience/desktop-operation-results:
+  en: 7747d6e0774ec657
+  zh: 2ca821bbc7015df8
+/deepseek-ai-dsh-windows-desktop/model-experience/desktop-operation-results/what-the-model-sees:
+  en: 7fe169472684d00d
+  zh: db2a8bf170af99f0
+/deepseek-ai-dsh-windows-desktop/model-experience/desktop-operation-results/token-effect:
+  en: 6e9f9c48cdbeeb74
+  zh: 405e12084ae9ffdf
+/deepseek-ai-dsh-windows-desktop/model-experience/desktop-operation-results/kv-cache-effect:
+  en: cca79d53dea1ab37
+  zh: 136d11371241f057
+/deepseek-ai-dsh-windows-desktop/known-limitations-and-deferred-work:
+  en: b9aed3397fe2a2df
+  zh: ddc2e1fc39f83318
+/deepseek-ai-dsh-windows-desktop/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: bd8a8936229e035e
