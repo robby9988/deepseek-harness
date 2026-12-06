@@ -37,6 +37,16 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** Optional process-local diagnostics; tool execution behavior is unchanged. */
+export interface Config {
+  /** Removed; choose a native or PTC root registry instead. */
+  mode?: never
+  /** Removed; configure the PTC root registry instead. */
+  maxParallelSubCalls?: never
+  /** Emit scoped `tools/metrics` events for completed pipeline calls. Disabled when omitted. */
+  executionMetrics?: boolean
+}
+
 /** One restriction compiled at registration for repeated lookup. */
 interface CompiledToolRestriction {
   readonly allow?: ReadonlySet<string>
@@ -112,9 +122,10 @@ class GuardLayer {
  */
 export class ToolsService extends Service implements ToolRegistry {
   static inject = ['systemPrompt']
-  static Config = z.object({
+  static Config: z<Config> = z.object({
     mode: z.never().description('Removed. Mount a native or PTC root tool registry instead.'),
     maxParallelSubCalls: z.never().description('Moved to the PTC tool registry configuration.'),
+    executionMetrics: z.boolean().default(false).description('Emit process-local tool pipeline timing events.'),
   })
 
   /** Emit `tools/change` from this service's own context, which outlives a caller that unloads. */
@@ -138,7 +149,7 @@ export class ToolsService extends Service implements ToolRegistry {
     getAll: scope => listToolCandidates(this.visible(scope)),
   }
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, readonly config: Config = {}) {
     super(ctx, 'tools')
     ctx.systemPrompt.tools(({ scope, toolStep }) => {
       const declared = toolStep !== undefined && toolStep.agent === scope
@@ -562,6 +573,7 @@ export * from './registry.ts'
 export * from './schema.ts'
 export * from './json-schema.ts'
 export * from './presentation.ts'
+export type { ToolExecutionMetrics, ToolExecutionPhases } from './metrics.ts'
 export type { ToolStep } from './step.ts'
 export type { AgentToolRegistry } from './agent-tools.ts'
 export type { NativeToolRegistry } from './native-registry.ts'

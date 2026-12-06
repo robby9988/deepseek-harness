@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for 2026-12-06-tool-execution-baseline.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-12-06-tool-execution-baseline.md
+/agent-note-tool-execution-timing-and-observational-baselines:
+  en: f8e30b6dbc13d31d
+  zh: 8735c634b38d811b
+/agent-note-tool-execution-timing-and-observational-baselines/problem:
+  en: 397631375bdcfbc4
+  zh: 3f17c6991dae88ef
+/agent-note-tool-execution-timing-and-observational-baselines/decision:
+  en: 1212a7782db0bedf
+  zh: 38a4df5bfbe66847
+/agent-note-tool-execution-timing-and-observational-baselines/workloads-and-timing-endpoints:
+  en: 979c2921cc0442cf
+  zh: 230d609e1fed2d89
+/agent-note-tool-execution-timing-and-observational-baselines/memory-and-statistics:
+  en: 6f6f3227b80fd6fd
+  zh: 36847a08709ab2a6
+/agent-note-tool-execution-timing-and-observational-baselines/calibration:
+  en: 08bb6cfb850b7215
+  zh: bcfe9b1e25fb4ddf
+/agent-note-tool-execution-timing-and-observational-baselines/calibration/initial-linux-observations:
+  en: e18acf27f350786e
+  zh: 5e003af9a85a220d
+/agent-note-tool-execution-timing-and-observational-baselines/calibration/disabled-path-source-comparison:
+  en: a90ab13d1717550b
+  zh: 2d79f63bd1908b12
+/agent-note-tool-execution-timing-and-observational-baselines/alternatives-considered:
+  en: 27b5e2747ecf0add
+  zh: c7631314923baee6
+/agent-note-tool-execution-timing-and-observational-baselines/consequences:
+  en: 0c1bae653ad1a22d
+  zh: bb03c6e4c17482dc

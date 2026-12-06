@@ -598,6 +598,12 @@ Call `next()` for the default or return a decision to short-circuit. Pre-policy 
 
 Post-policy may replace either content or value, never both. Content replacement preserves the canonical value and existing metadata; value replacement is revalidated and recomputes content/metadata; a block removes the value and becomes an `isError` containing corrective feedback. Content replacement is presentation policy, not confidentiality policy: a listener that must hide the programmatic value blocks or replaces it. `tools/result` receives the frozen execution and result after normalization; observers cannot transform them, and observer failures are contained. Unknown and throwing tools both become structured errors (`ToolNotFoundError` maps to `UNKNOWN_TOOL`), so the call fails without ending the turn. A tool body whose composition or call lacks a required Agent, service, or open turn throws `ToolContextUnavailableError` (`TOOL_CONTEXT_UNAVAILABLE`).
 
+## Execution timing
+
+`ToolExecutionMetrics` identifies a completed invocation by `toolName`, `callId`, and `rootCallId`, reports its final `isError` and whether its body was `dispatched`, and carries `phasesMs: ToolExecutionPhases`. Call IDs belong to their calling scope; they are not global identifiers. Enable the tools service's `executionMetrics` configuration to receive the scoped, process-local `tools/metrics` event. Its frozen payload contains no arguments or results and is not a Session event.
+
+`ToolExecutionPhases` partitions monotonic elapsed milliseconds into `prepare` (definition lookup and argument snapshot), `policy` (pre/post policy, approvals, and guards), `dispatch` (wrappers and the tool body), `finalize` (pipeline output validation, rendering, content transforms, and materialization), and `settlementWait` (gaps between pipeline stages). Their sum equals `total`, from preparation entry until the final result is frozen. Result and metric observers, batch admission before preparation, and durable result appends are outside that interval. Tool-owned argument validation, environment preparation, and in-body spill remain inside `dispatch`; the pipeline does not estimate their individual cost. Calls skipped before preparation have no timing event.
+
 ## The enforced raw JSON Schema subset
 
 Raw schemas from subagents, workflows, MCP, and dynamic registrations use the wire-level counterpart of the author DSL. `assertSupportedJsonSchema()` accepts any JSON root, `validateJsonSchemaValue()` enforces it, and `JsonSchemaError` reports every unsupported or malformed schema path. The empty annotation-only node means unconstrained lossless JSON. `oneOf` requires at least two branches and a value must match exactly one. Consumers that still require an object root call `assertObjectJsonSchema()` and carry `ObjectJsonSchema`; this is how subagent/workflow caller-defined structured output remains object-rooted without restricting the shared vocabulary.
@@ -851,6 +857,30 @@ Around-dispatch waterfall for timeout, retry, or metrics. `next()` returns a nor
  * @mode waterfall
  */
 'tools/execute'(this: Scoped<ToolsService>, exec: ToolDispatchExecution, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult>
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
+<a id="toolsmetrics--emit"></a>
+
+#### `tools/metrics` — emit
+
+Observe a completed invocation when `tools.executionMetrics` is enabled. Durations stop before result observers run. Metrics are frozen, contain no arguments or results, and are neither model-visible nor persisted in Sessions. Listener failures are contained and do not prevent later listeners from running. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by the calling Agent. Calls skipped by the batch scheduler before preparation emit no timing event.
+
+```ts cordis-catalog
+/**
+ * Observe a completed invocation when `tools.executionMetrics` is enabled.
+ * Durations stop before result observers run. Metrics are frozen, contain no
+ * arguments or results, and are neither model-visible nor persisted in Sessions.
+ * Listener failures are contained and do not prevent later listeners from running.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by the calling Agent.
+ * Calls skipped by the batch scheduler before preparation emit no timing event.
+ * @param metrics - call identity, outcome, and mutually exclusive stage durations.
+ * @mode emit
+ */
+'tools/metrics'(this: Scoped<ToolsService>, metrics: Readonly<ToolExecutionMetrics>): undefined
 ```
 
 Types: [Scoped](scope.md)

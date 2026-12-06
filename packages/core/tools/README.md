@@ -96,6 +96,28 @@ A provider whose tool depends on Agent state includes an `AgentToolRegistry` (ex
 
 A tool’s `projectContent` installs execution-prepared content before post-execute policies. Policies may still replace or block it; `finalizeContent` remains the final content transform after those policies.
 
+<a id="execution-metrics"></a>
+### Measure tool execution
+
+Set `executionMetrics: true` in the `dsh-tools` plugin's configuration to receive `tools/metrics(metrics)` after a pipeline call settles. The default is `false`; disabled pipelines allocate no timing spans and do not read the timing clock. Listeners use the same Agent scope filtering as other tool events. Each record and its phase durations are frozen; listener failures are reported without changing the tool result or preventing later listeners.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `executionMetrics` | `false` | Emit process-local timing events for completed pipeline calls. |
+
+The measurements partition elapsed wall time within one invocation. Awaited work counts toward the active phase; output validation and rendering are excluded from the enclosing dispatch or policy interval to avoid double counting.
+
+| Phase in `phasesMs` | Measured interval |
+|---|---|
+| `prepare` | Definition lookup and lossless argument snapshot; tool-owned schema validation remains in `dispatch`. |
+| `policy` | Pre/post-execute policy, approval waits, and execution guards. |
+| `dispatch` | Execution wrappers and the tool body, including provider preparation and in-body I/O. |
+| `finalize` | Pipeline output validation, rendering, content transforms, and result materialization. |
+| `settlementWait` | Time between pipeline stages, including waiting for earlier calls to settle in model order. |
+| `total` | Preparation entry through the frozen final result, before result and metric observers run. |
+
+The payload contains call identity and outcome without arguments or result values. Metrics are neither persisted in Sessions nor included in model requests. Calls skipped by the scheduler before preparation emit no metric; waiting before preparation is outside `total`. Provider preparation and spill do not have separate timers: their cost stays in the pipeline phase that performs the work. Use the [tool execution baselines](../../../benchmarks/tool-execution/README.md) for reproducible workloads and the [measurement decision](../../../.agents/notes/implemented/testing/2026-12-06-tool-execution-baseline.md) for attribution and calibration limits.
+
 ### Host presentation descriptors
 
 A tool can retain pure `presentCall()` and `presentResult()` methods for Host-local consumers. The built-in Web Client does not consume those values. It selects a renderer through `tool.call.toolview` and derives card props from raw call arguments, result content, failure state, and persisted metadata. The [Client-derived presentation decision](../../../.agents/notes/implemented/architecture/2026-08-23-client-derived-tool-presentation.md) owns this transport split.
@@ -126,6 +148,7 @@ The registry holds typed `ToolDefinition`s in scoped layers and projects them on
 - [`src/pipeline.ts`](src/pipeline.ts) — Shared `prepare`, `dispatch`, and `complete` stages, their result types, and the batch entry point.
 - [`src/batch.ts`](src/batch.ts) — Concurrency, ordered results and optional Session logging.
 - [`src/events.ts`](src/events.ts) — Shared execution policy events.
+- [`src/metrics.ts`](src/metrics.ts) — Opt-in elapsed-time measurement and immutable metric types.
 - [`src/schema.ts`](src/schema.ts) — Typed tool definitions and model-facing schema projection.
 - [`src/json-schema.ts`](src/json-schema.ts) — Supported JSON Schema validation.
 - [`src/presentation.ts`](src/presentation.ts) — Tool-card render intents.
@@ -141,7 +164,7 @@ The [PTC registry](../tool-registry-ptc/README.md) owns program transport, SDK g
 <a id="extension-points"></a>
 ### Extension points
 
-Tool plugins call `ctx.tools.register()` and their schemas flow into prompt assembly through the selected root. `tools/pre-execute` is the reorderable allow/deny/ask gate; `ctx.tools.guard()` adds monotonic owner policy after it; `tools/execute` wraps normalized canonical dispatch for timeout, retry, or metrics; `tools/post-execute` may replace content or value, block with feedback, or attach ordered contexts; `tools/result` observes the immutable final outcome. MCP servers discover tools and register them with the server's schemas.
+Tool plugins call `ctx.tools.register()` and their schemas flow into prompt assembly through the selected root. `tools/pre-execute` is the reorderable allow/deny/ask gate; `ctx.tools.guard()` adds monotonic owner policy after it; `tools/execute` wraps normalized canonical dispatch for timeout, retry, or metrics; `tools/post-execute` may replace content or value, block with feedback, or attach ordered contexts; `tools/result` observes the immutable final outcome. The opt-in `tools/metrics` event exposes pipeline timing. MCP servers discover tools and register them with the server's schemas.
 
 </details>
 
