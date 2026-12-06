@@ -2357,6 +2357,8 @@ export interface Config {
    * `on-demand` (default) lists a prompt catalog; `search` discovers bounded pages;
    * both load selected tools per agent. `eager` sends all definitions.
    */
+  /** Defer transport startup until the server's explicit connect tool is called; default `eager`. */
+  connectionMode: 'eager' | 'on-demand'
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Optional search page item limit; the MCP client defaults to 20. */
   toolSearchPageSize?: number
@@ -2896,6 +2898,8 @@ export interface StdioConfig {
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
   /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
+  /** Defer transport startup until the server's explicit connect tool is called; default `eager`. */
+  connectionMode: 'eager' | 'on-demand'
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
   catalogDescriptionMaxLength: number
@@ -2936,6 +2940,8 @@ export interface StreamableHttpConfig {
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
   /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
+  /** Defer transport startup until the server's explicit connect tool is called; default `eager`. */
+  connectionMode: 'eager' | 'on-demand'
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
   catalogDescriptionMaxLength: number
@@ -3023,6 +3029,8 @@ export interface McpManagedServerEntry {
   /** Reconnect policy; the MCP client host validates it, and omission uses the mcp-client defaults. */
   reconnect?: ReconnectConfig
   /** `on-demand` publishes a prompt catalog; `search` discovers bounded pages before loading; default `eager`. */
+  /** Defer transport startup until the server's explicit connect tool is called; default `eager`. */
+  connectionMode: 'eager' | 'on-demand'
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Search page item limit; omission uses the MCP client default of 20. */
   toolSearchPageSize?: number
@@ -3066,6 +3074,8 @@ export interface Config {
    * `on-demand` (default) lists a prompt catalog; `search` discovers bounded pages;
    * both load selected tools per agent. `eager` sends all definitions.
    */
+  /** Defer transport startup until the server's explicit connect tool is called; default `eager`. */
+  connectionMode: 'eager' | 'on-demand'
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Optional search page item limit; the MCP client defaults to 20. */
   toolSearchPageSize?: number
@@ -4457,6 +4467,8 @@ export interface Config {
    * `on-demand` (default) lists a prompt catalog; `search` discovers bounded pages;
    * both load selected tools per agent. `eager` sends all definitions.
    */
+  /** Defer transport startup until the server's explicit connect tool is called; default `eager`. */
+  connectionMode: 'eager' | 'on-demand'
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Optional search page item limit; the MCP client defaults to 20. */
   toolSearchPageSize?: number
