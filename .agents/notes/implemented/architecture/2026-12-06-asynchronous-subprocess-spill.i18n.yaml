@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-06-asynchronous-subprocess-spill.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-06-asynchronous-subprocess-spill.md
+/agent-note-local-subprocess-spill-joins-bounded-asynchronous-writes:
+  en: 1f954f52a5e90da9
+  zh: fc2ff531d3e3dedf
+/agent-note-local-subprocess-spill-joins-bounded-asynchronous-writes/problem:
+  en: 90d19a999514ecda
+  zh: f9dd1335ceee258e
+/agent-note-local-subprocess-spill-joins-bounded-asynchronous-writes/decision:
+  en: 3d796257ac0c994c
+  zh: eb0953832e424de0
+/agent-note-local-subprocess-spill-joins-bounded-asynchronous-writes/publication-and-settlement:
+  en: 20ac678dc4c78756
+  zh: 4040e1bbe8319bc0
+/agent-note-local-subprocess-spill-joins-bounded-asynchronous-writes/alternatives-considered:
+  en: d3d85efe7464afb8
+  zh: 1eeb662dbafce1c4
+/agent-note-local-subprocess-spill-joins-bounded-asynchronous-writes/consequences:
+  en: b22dd994d0fa1b0e
+  zh: 534f5b395758f3dc

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在任何于宿主机上运行子进程的组合中挂载 `dsh-subprocess-local`。它解析本地可执行文件，为普通 Linux 与 Windows 命令以及受支持的 Linux 终端会话提供由 OS 所有的受管范围，并通过 `node-pty` 提供真实终端会话；不受支持的宿主使用明确披露的较弱 fallback。它没有任何配置，因此每项处置方式、限制、终端尺寸与宽限期都随 spawn 请求来自调用方能力 seam。输出收集在内存中保留一段有界尾部，并可选地用 spill 文件恢复完整流；子进程从清理后的环境起步；dispose（资源释放）会终止并等待每个选定范围或会话完全停稳。
+挂载 `dsh-subprocess-local` 可运行宿主命令与真实终端会话。受支持的 Linux 和 Windows 启动使用由 OS 所有的受管范围；不受支持的宿主使用明确披露的较弱 fallback。调用方提供输出上限、终端尺寸和终止宽限期。输出收集保留有界尾部及可选的完整流 spill，普通进程可配置异步写入。子进程从清理后的环境起步，dispose（资源释放）会终止并等待每个选定范围或会话完全停稳。
 
 ## 目录
 
@@ -29,12 +29,19 @@ kind: "package-reference"
 
 ### 挂载提供方
 
-在与消费方相同的组合中加载本提供方。它没有任何配置字段：每项选择都随 spawn 请求到达，因此随部署变化的决策留在调用方的配置里。 `terminalEnvironment()` 在 POSIX 读取非空的 `SHELL`，缺失时使用账户登录 shell；在 Windows 读取非空的 `ComSpec`。空值会被省略，由消费者选择平台回退。
+在与消费方相同的组合中加载本提供方。提供方配置选择本地 spill I/O；进程处置方式、输出上限、终端尺寸和终止宽限期仍在每次 spawn 请求中明确给出。`terminalEnvironment()` 在 POSIX 读取非空的 `SHELL`，缺失时使用账户登录 shell；在 Windows 读取非空的 `ComSpec`。空值会被省略，由消费者选择平台回退。
 
 ```yaml
 - name: '@deepseek-ai/dsh-subprocess-local'
 - name: '@deepseek-ai/dsh-bash-local'
 ```
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `asyncSpill` | `false` | 为配置了 `spill` 上限的本地普通进程收集流使用异步写入 |
+| `asyncSpillBufferBytes` | `65536` | 每个异步步骤从一条收集流拉取的字节上限 |
+
+生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-subprocess-local)完整列出了受支持字段。缓冲区上限必须是正安全整数。
 
 ### 解析可执行文件
 
@@ -47,6 +54,10 @@ Windows 普通子进程使用私有 Job runner 内的 Rust Node-API 进程 owner
 收集模式在内存中保留一条流的最后 `maxBytes`——错误与最终结果通常聚集在末尾——并在配置了 `spill` 上限时把完整流追加到 OS 临时目录下每进程目录中的私有文件（`0700` 目录、`0600` 随机命名文件）。某条流大于 spill 上限时，会丢弃不完整的 spill，只返回带截断标记的尾部。spill 是尽力而为：当 spill 文件无法打开或追加（每进程目录被临时文件清理工具删除、`EACCES`、`EMFILE`、`ENOSPC`）时，收集器丢弃该 spill，通过插件 logger 记录一条 `error`，并继续收集内存尾部，因此结果带截断标记且没有 spill 路径。读取基于偏移量且从不消费，因此后台读取与批量读取在退出前后都可以共存。
 
 `./output` 导出向进程适配器共享该收集器与保留 spill 的存储。`snapshot()` 返回保留的原始字节及总字节数，使远程适配器能够保留偏移量，而无需转发完整的流。
+
+设置 `asyncSpill: true` 后，配置了 `spill` 上限的普通收集流使用异步文件 I/O，并在写入未完成时停止继续拉取字节。配置的步骤大小和保留尾部上限约束收集器所属的数据；操作系统管道和上游 `Readable` 各自拥有缓冲区。增量读取仍为同步操作；其尾部可能落后于正在等待磁盘操作的那一块数据。spill 路径只在流到达 EOF 且全部写入与关闭成功后发布。I/O 失败、流错误、spill 超限或强制停止管道排空都会撤销该文件，同时保留内存尾部。
+
+进程的 `done` 和提供方的正常 dispose 会等待进行中的 spill 写入与清理。既有退出后管道排空宽限期仍从直接进程退出时开始；异步背压不延长它。关闭文件会完成进程已观察到的写入，但不增加 fsync 持久性保证。设置 `asyncSpill: false` 可恢复同步收集。未配置 spill 上限的流、PTY 输出、调用方所属的原始管道、继承的描述符和 SSH helper 的收集器保留既有行为。
 
 ### 控制传输
 
@@ -91,6 +102,7 @@ Linux 普通进程和终端进程即使在 bootstrap 消费启动请求前被取
 |---|---|
 | [`src/index.ts`](src/index.ts) | 服务接线：存活句柄集合、dispose、宿主退出最终清理、可执行文件查找 |
 | [`src/spawn.ts`](src/spawn.ts) | 共享进程管道：直接结果、保尾收集、spill 文件与 fallback spawn |
+| [`src/async-output.ts`](src/async-output.ts) | 有界的本地异步收集与 spill 完成 |
 | [`src/managed-owner.ts`](src/managed-owner.ts) | 每个普通句柄使用的私有信号与等待 owner |
 | [`src/linux-scope.ts`](src/linux-scope.ts) | Linux user-systemd 能力检查、scope 启动、信号发送与完全停稳 |
 | [`src/linux-execve.ts`](src/linux-execve.ts) | Linux libc 进程映像替换与继承标准文件描述符保留 |
@@ -108,7 +120,7 @@ Linux 普通进程和终端进程即使在 bootstrap 消费启动请求前被取
 
 ### 安全不变式
 
-spill 文件以 `0600` 权限、`O_EXCL` 与随机名称在 `0700` 每进程目录下创建，可抵御共享临时目录中的符号链接植入；打开、追加或最终关闭失败时不公布 spill 路径，且绝不中断收集，因为收集运行在流的 `'data'` 监听器内，抛出的错误会杀死宿主进程。fallback 进程身份携带启动时间，因此清理绝不会跟随 PID 复用。选定的 native 路径失败时会报告错误，而不会通过 fallback 重放 argv；受管范围只有在清理完成后才从存活集合移除，否则失败仍保持可观察。宿主退出最终清理不创建 Promise 或定时器，保留宿主退出码与诊断，分别包含每个目标的失败，也不会声称已经完全停稳。
+spill 文件以 `0600` 权限、`O_EXCL` 与随机名称在 `0700` 每进程目录下创建，可抵御共享临时目录中的符号链接植入；打开、追加或最终关闭失败都会隐藏 spill 路径。同步 listener 与异步收集都会包含 spill 失败，因此恢复文件失败不会终止宿主收集。[异步 spill 决策](../../../.agents/notes/implemented/architecture/2026-12-06-asynchronous-subprocess-spill.zh.md)记录写入归属与结算方式。fallback 进程身份携带启动时间，因此清理绝不会跟随 PID 复用。选定的 native 路径失败时会报告错误，而不会通过 fallback 重放 argv；受管范围只有在清理完成后才从存活集合移除，否则失败仍保持可观察。宿主退出最终清理不创建 Promise 或定时器，保留宿主退出码与诊断，分别包含每个目标的失败，也不会声称已经完全停稳。
 
 </details>
 
@@ -155,6 +167,7 @@ spill 文件以 `0600` 权限、`O_EXCL` 与随机名称在 `0700` 每进程目�
 - **进程内清理要求退出阶段仍能执行 JavaScript**——直接 `process.exit()`、默认未捕获异常和默认未处理 rejection 会发出 Node 同步 `exit` 事件。未安装 handler 时，`SIGTERM`、`SIGINT` 或 `SIGHUP` 的默认 OS 处置不会发出该事件；应用只有安装执行正常 dispose 或调用 `process.exit()` 的 handler 才能覆盖这些信号。`SIGKILL`、fatal OOM、`process.abort()`、native crash、断电，以及任何无法运行 JavaScript 的故障，都需要外部 supervisor、容器 init 或等价的 OS owner 负责。
 - **凭据清除依赖名称启发式规则**——只匹配 `*KEY*`／`*PASSWORD*`／`*SECRET*`／`*TOKEN*`；名称不同的 secret（例如 `*PASSPHRASE*`）会继续传递，对误删变量引入白名单属于已记录的后续工作。
 - **不会删除已完成的 spill 文件**——有界的完整输出恢复文件会在 OS tmpdir 下累积，直到外部机制进行清理；每进程私有 spill 目录仅在未持有任何已完成 spill 文件时于 JavaScript 可观察的退出阶段删除。
+- **异步 spill 完成需要等待文件系统 I/O**——该选项从输出处理中移除了同步文件写入，但没有独立的文件系统截止时间。进程取消仍会等待已开始的写入与清理。强制宿主退出无法等待它们，可能留下未发布的部分文件。
 - **被删除的 spill 目录不会重建**——每进程私有目录只创建一次；被外部清理工具删除后，该进程内之后的每次 spill 都降级为内存尾部并记录一条 `error`，直到宿主重启。在 `ENOENT` 时重新创建一个新的随机目录是待办工作。
 
 <a id="dev-note"></a>

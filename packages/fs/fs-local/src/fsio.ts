@@ -15,6 +15,7 @@ import { homedir } from 'node:os'
 import { FsError, type FsTargetKey, type FsVersion, fsErrorFromErrno } from '@deepseek-ai/dsh-fs'
 import { copyFileDaclWin32, replaceFileWin32 } from './win32.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ReadTextCache } from './read-cache.ts'
 
 const BINARY_SAMPLE_BYTES = 8192
 const realpath = promisify(realpathCallback.native)
@@ -106,6 +107,8 @@ export interface FsIoInternals {
   inspectTemp?: (paths: { stagingDir: string; tempPath: string }) => void | Promise<void>
   /** Test hook after raw-read stat preflight and before bounded content I/O. */
   inspectReadBytesAfterStat?: (target: LocalTarget) => void | Promise<void>
+  /** Observe an uncached text read before its admission metadata check. */
+  inspectReadTextAfterRead?: (target: LocalTarget) => void | Promise<void>
 }
 
 /** A resolved local path: the absolute path shown to callers and its realpath identity. */
@@ -359,6 +362,13 @@ function decodeUtf8(buffer: Uint8Array, verb: 'read' | 'edit', displayPath: stri
   }
 }
 
+function decodeReadText(raw: Buffer, displayPath: string): string {
+  if (raw.subarray(0, BINARY_SAMPLE_BYTES).includes(0)) {
+    throw new FsError(`cannot read "${displayPath}": binary file`, 'FS_NOT_TEXT')
+  }
+  return decodeUtf8(raw, 'read', displayPath)
+}
+
 function decodeUtf8Stream(
   decoder: TextDecoder,
   chunk: Uint8Array | undefined,
@@ -391,16 +401,57 @@ async function statRegularFile(target: LocalTarget, verb: 'read', signal?: Abort
  * non-regular files, invalid UTF-8, and NUL-byte binary samples.
  * @param target - the resolved file to read.
  * @param signal - aborts the read (`FS_ABORTED`).
+ * @param cache - optional instance-owned retention; every lookup reopens and inspects the file.
+ * @param internals - deterministic cached-read admission race observation.
  * @returns the full decoded text, byte-for-byte (no normalization).
  */
-export async function readWholeText(target: LocalTarget, signal?: AbortSignal): Promise<string> {
+export async function readWholeText(
+  target: LocalTarget, signal?: AbortSignal, cache?: ReadTextCache, internals: FsIoInternals = {},
+): Promise<string> {
   await statRegularFile(target, 'read', signal)
+  if (cache !== undefined) return readCachedText(target, cache, internals, signal)
   const raw = await readFileAbortable(target.targetKey, target.displayPath, 'read', signal)
   throwIfAborted(signal, 'read')
-  if (raw.subarray(0, BINARY_SAMPLE_BYTES).includes(0)) {
-    throw new FsError(`cannot read "${target.displayPath}": binary file`, 'FS_NOT_TEXT')
+  return decodeReadText(raw, target.displayPath)
+}
+
+async function readCachedText(target: LocalTarget, cache: ReadTextCache, internals: FsIoInternals, signal?: AbortSignal): Promise<string> {
+  const generation = cache.generation
+  try {
+    // Opening on every lookup preserves current OS read authorization; stat alone does not.
+    const handle = await open(target.targetKey, 'r')
+    let text: string
+    let admissionVersion: FsVersion | undefined
+    try {
+      throwIfAborted(signal, 'read')
+      const before = await handle.stat({ bigint: true })
+      throwIfAborted(signal, 'read')
+      if (!before.isFile()) throw new FsError(`cannot read "${target.displayPath}": not a regular file`, 'FS_NOT_REGULAR_FILE')
+      const version = versionOf(before)
+      const retained = cache.get(target.targetKey, version)
+      if (retained !== undefined) {
+        text = retained
+      } else {
+        const raw = await handle.readFile(signal ? { signal } : {})
+        await internals.inspectReadTextAfterRead?.(target)
+        throwIfAborted(signal, 'read')
+        text = decodeReadText(raw, target.displayPath)
+        if (raw.byteLength <= cache.limits.maxFileBytes && BigInt(raw.byteLength) === before.size) {
+          const after = await handle.stat({ bigint: true })
+          throwIfAborted(signal, 'read')
+          if (versionOf(after) === version) admissionVersion = version
+        }
+      }
+    } finally {
+      await handle.close()
+    }
+    throwIfAborted(signal, 'read')
+    if (admissionVersion !== undefined) cache.put(target.targetKey, admissionVersion, text, generation)
+    return text
+  } catch (error: unknown) {
+    if (isAbortError(error)) throw new FsError('read aborted', 'FS_ABORTED')
+    throw fsErrorFromErrno('read', target.displayPath, error)
   }
-  return decodeUtf8(raw, 'read', target.displayPath)
 }
 
 /**

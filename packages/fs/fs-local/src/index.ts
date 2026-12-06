@@ -24,6 +24,7 @@ import type {
   FsInfo,
   FsPathInfo,
   FsTarget,
+  FsTargetKey,
   FsWriteIntent,
   FsWriteBytesOutcome,
   FsWriteOutcome,
@@ -48,6 +49,7 @@ import {
   writeFileAtomic,
 } from './fsio.ts'
 import type { FsIoInternals, PathInfo } from './fsio.ts'
+import { ReadTextCache } from './read-cache.ts'
 
 /** Configuration for the local filesystem backend. */
 export interface Config {
@@ -58,6 +60,14 @@ export interface Config {
    * runtime's safe allocation/decode maximum. Defaults to 10 MiB.
    */
   diffBasisMaxBytes?: number
+  /** Retain verified small readText results. Defaults to false; other read methods are unchanged. */
+  readCache?: boolean
+  /** Retained text budget, charged at two bytes per UTF-16 code unit. Defaults to 64 MiB. */
+  readCacheMaxBytes?: number
+  /** Largest raw file eligible for readText retention. Defaults to 2 MiB. */
+  readCacheMaxFileBytes?: number
+  /** Maximum retained files, including empty files. Defaults to 1024. */
+  readCacheMaxEntries?: number
 }
 
 type ResolvedConfig = Required<Config>
@@ -100,6 +110,10 @@ export class LocalFileSystem extends FileSystem {
   static Config: z<Config> = z.object({
     cwd: z.string().default(process.cwd()),
     diffBasisMaxBytes: z.number().default(DEFAULT_DIFF_BASIS_MAX_BYTES),
+    readCache: z.boolean().default(false),
+    readCacheMaxBytes: z.number().default(64 * 1024 * 1024),
+    readCacheMaxFileBytes: z.number().default(2 * 1024 * 1024),
+    readCacheMaxEntries: z.number().default(1024),
   })
 
   /** Validated config (schemastery applied the defaults before construction). */
@@ -110,6 +124,7 @@ export class LocalFileSystem extends FileSystem {
    * window can't interleave, making concurrent writes/edits deterministically
    * ordered (one wins, the rest see the new version and reject as stale). */
   private locks = new Map<string, Promise<unknown>>()
+  private readonly readCache?: ReadTextCache
 
   constructor(ctx: Context, config: Config) {
     super(ctx)
@@ -119,20 +134,42 @@ export class LocalFileSystem extends FileSystem {
       || resolved.diffBasisMaxBytes > MAX_DIFF_BASIS_BYTES) {
       throw new Error(`fs-local: diffBasisMaxBytes must be a positive safe integer no greater than ${MAX_DIFF_BASIS_BYTES}`)
     }
+    for (const field of ['readCacheMaxBytes', 'readCacheMaxFileBytes', 'readCacheMaxEntries'] as const) {
+      if (!Number.isSafeInteger(resolved[field]) || resolved[field] <= 0) {
+        throw new Error(`fs-local: ${field} must be a positive safe integer`)
+      }
+    }
     this.config = resolved
+    if (resolved.readCache) {
+      const cache = new ReadTextCache({
+        maxBytes: resolved.readCacheMaxBytes,
+        maxFileBytes: resolved.readCacheMaxFileBytes,
+        maxEntries: resolved.readCacheMaxEntries,
+      })
+      this.readCache = cache
+      ctx.effect(() => () => { cache.dispose() })
+    }
   }
 
   /** Run one mutation under the same lock ordering as multi-target operations. */
-  private withLock<T>(targetKey: string, op: () => Promise<T>): Promise<T> {
+  private withLock<T>(targetKey: FsTargetKey, op: () => Promise<T>): Promise<T> {
     return this.withLocks([targetKey], op)
   }
 
   /** Acquire distinct keys in lexical order and release inner locks before outer locks. */
-  private withLocks<T>(keys: string[], op: () => Promise<T>): Promise<T> {
+  private withLocks<T>(keys: FsTargetKey[], op: () => Promise<T>): Promise<T> {
     const ordered = [...new Set(keys)].sort()
     const acquire = async (index: number): Promise<T> => {
       const key = ordered[index]
-      if (key === undefined) return op()
+      if (key === undefined) {
+        if (this.readCache === undefined) return op()
+        this.readCache.invalidate(ordered)
+        try {
+          return await op()
+        } finally {
+          this.readCache.invalidate(ordered)
+        }
+      }
       const prior = this.locks.get(key) ?? Promise.resolve()
       const run = prior.then(() => acquire(index + 1))
       const tail = run.then(() => undefined, () => undefined)
@@ -189,7 +226,7 @@ export class LocalFileSystem extends FileSystem {
   }
 
   override async readText(target: FsTarget, signal?: AbortSignal): Promise<string> {
-    return readWholeText({ displayPath: target.displayPath, targetKey: target.targetKey }, signal)
+    return readWholeText({ displayPath: target.displayPath, targetKey: target.targetKey }, signal, this.readCache, this.internals)
   }
 
   override streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>> {

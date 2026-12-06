@@ -2,9 +2,9 @@
  * Local Service Provider for the subprocess capability seam. Each spawn owns a
  * platform-selected managed range with the spec's per-stream stdio dispositions.
  * Normal disposal terminates and joins live ranges; Node's synchronous exit
- * phase force-stops any ranges the service still owns. It has no config: every
- * disposition and limit arrives on the spec, so deployment-varying choices
- * stay with the caller's config (the bash executor's, the LSP host's, …).
+ * phase force-stops any ranges the service still owns. Dispositions and output
+ * limits arrive on the spec; provider configuration chooses synchronous or
+ * backpressured asynchronous local spill writes.
  * @module @deepseek-ai/dsh-subprocess-local
  */
 
@@ -14,6 +14,7 @@ import { userInfo } from 'node:os'
 import { delimiter, extname, isAbsolute, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
 import type * as NodePty from 'node-pty'
 import type { IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
@@ -54,6 +55,20 @@ import { prepareShellActivity } from './shell-activity.ts'
 
 const requireNodePty = createLazyRequire<typeof NodePty>('node-pty', import.meta.url)
 
+/** Local output-storage strategy; ordinary spawn limits remain caller-owned. */
+export interface Config {
+  /**
+   * Enable bounded asynchronous writes for local collect-mode streams with spill; defaults to false.
+   * Raw pipes, terminals, and streams without spill are unchanged.
+   */
+  asyncSpill?: boolean
+  /**
+   * Maximum bytes pulled and written per asynchronous spill step; defaults to 65,536.
+   * Does not bound buffers owned by the source stream or native transport.
+   */
+  asyncSpillBufferBytes?: number
+}
+
 /** Load node-pty, reporting a missing or unloadable native module as `SUBPROCESS_PTY_UNAVAILABLE`. */
 function loadNodePty(): typeof NodePty {
   try {
@@ -75,6 +90,14 @@ function loadNodePty(): typeof NodePty {
  * JavaScript-observable host exit also performs synchronous final termination.
  */
 export class LocalSubprocessRuntime extends SubprocessRuntime {
+  static Config: z<Config> = z.object({
+    asyncSpill: z.boolean().default(false),
+    asyncSpillBufferBytes: z.number().min(1).max(Number.MAX_SAFE_INTEGER).step(1).default(65_536),
+  })
+
+  /** Validated provider configuration with schema defaults applied. */
+  readonly config: Required<Config>
+
   /** Live handles retained for normal disposal and synchronous host-exit finalization. */
   private live = new Set<LocalSubprocessHandle>()
   /** Live terminals retained through normal quiescence or host-exit finalization. */
@@ -100,8 +123,9 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
   /** Test hook for platform process inspection; production resolves lazily on terminal spawn. */
   terminalInspector: ProcessInspector | undefined
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, config: Config = {}) {
     super(ctx)
+    this.config = LocalSubprocessRuntime.Config(config) as Required<Config>
     ctx.effect(() => {
       const onHostExit = (): void => { this.terminateForHostExit() }
       process.prependListener('exit', onHostExit)
@@ -142,9 +166,26 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
       handle.terminate()
       // Direct result and range observation are independent. Start both so an
       // unreadable owner cannot hide behind a result that never settles.
+      let rangeExit = handle.waitForExit()
+      if (this.config.asyncSpill) {
+        rangeExit = rangeExit.catch(async (error: unknown) => {
+          try {
+            handle.terminateForHostExit()
+          } catch (_rangeTerminationFailed) {
+            // The original observation failure stays authoritative; teardown
+            // still joins output writes before reporting that failure.
+          }
+          try {
+            await handle.stopOutputCollection()
+          } catch (cleanupError: unknown) {
+            throw new AggregateError([error, cleanupError], 'subprocess output cleanup failed after range observation failure')
+          }
+          throw error
+        })
+      }
       pending.push(Promise.all([
         handle.done.catch(() => {}),
-        handle.waitForExit(),
+        rangeExit,
       ]).then(() => { this.live.delete(handle) }))
     }
     for (const terminal of this.terminals) {
@@ -213,15 +254,16 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
     const containmentMode = this.selectContainmentMode('ordinary')
     let handle: LocalSubprocessHandle
     const internals: SpawnInternals = { ...this.internals, onSpillFailure: this.reportSpillFailure }
+    const asyncSpillBufferBytes = this.config.asyncSpill ? this.config.asyncSpillBufferBytes : undefined
     if (containmentMode === 'fallback') {
-      handle = spawnSubprocess(spec, internals)
+      handle = spawnSubprocess(spec, internals, asyncSpillBufferBytes)
     } else {
       const binding = prepareManagedProcessBinding(internals)
       const linuxScope = containmentMode === 'linux-scope' ? this.linuxScopeDecision : undefined
       const launch = linuxScope === undefined
         ? launchWindowsJob(spec, env)
         : launchLinuxScope(spec, env, linuxScope.literalArgv)
-      handle = bindManagedProcess(spec, launch, binding)
+      handle = bindManagedProcess(spec, launch, binding, asyncSpillBufferBytes)
       if (linuxScope !== undefined) this.watchLinuxScopeStart(handle.done, linuxScope.generation)
     }
     this.live.add(handle)

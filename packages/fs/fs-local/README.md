@@ -45,6 +45,10 @@ Load the backend with a base directory; relative paths resolve against it, and a
 |---|---|---|
 | `cwd` | `process.cwd()` | Base directory for relative paths |
 | `diffBasisMaxBytes` | `10 MiB` | UTF-8 byte limit per overwrite-diff side; larger overwrites return `before: null` |
+| `readCache` | `false` | Retain verified small `readText` results between calls |
+| `readCacheMaxBytes` | `64 MiB` | Retained text budget, charged at two bytes per UTF-16 code unit |
+| `readCacheMaxFileBytes` | `2 MiB` | Largest raw file eligible for text retention |
+| `readCacheMaxEntries` | `1024` | Retained-file count, including empty files |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-fs-local) is the exhaustive source for every accepted field and its JSDoc.
 
@@ -57,6 +61,12 @@ Patch and move text is LF-normalized internally and restored using the source li
 Read, listing, and mutation failures are typed `FsError`s with stable codes — `FS_NOT_FOUND`, `FS_NOT_TEXT` (binary content), `FS_STALE_VERSION` (changed since observation), `FS_EDIT_NOT_FOUND` or `FS_AMBIGUOUS_EDIT` (no unique literal match), and others — so callers branch on the code, never on message text. A missing target on an edit reports `FS_STALE_VERSION` whether or not the version guard is supplied.
 
 Chokidar observes one file or a directory's direct entries through OS events, without polling or recursive watching. Files use a filtered parent-directory watch, so readiness also covers creation of an initially missing file. File watches cover in-place writes, atomic replacement, deletion, and same-path recreation while the parent directory remains.
+
+### Reusing small text reads
+
+Set `readCache: true` to reuse decoded text from unchanged small files. Each lookup still opens the file for reading and checks its descriptor metadata, so a cached result does not bypass current OS read authorization. A changed device, inode, size, modification time, or change time invalidates the entry. Eligible misses enter a least-recently-used cache only when the opened file remains stable across the read. The setting changes `readText` only; streaming, byte reads, edits, and diff bases keep their existing acquisition paths.
+
+The provider owns the cache. Mutations invalidate their targets before and after the operation, including both paths of a move, and prevent overlapping reads from repopulating older entries. Disposing the provider releases retained text and disables later admission. The byte budget covers the conservative text charge; paths, entry objects, and map overhead are separately limited by the entry count. These are retention limits, not bounds on a caller's whole-file read or returned string. Setting `readCache: false` restores uncached reads.
 
 -----
 
@@ -82,6 +92,7 @@ The backend builds on three ideas:
 |---|---|
 | [`src/index.ts`](src/index.ts) | Service wiring: `LocalFileSystem`, `Config`, per-target mutation lock |
 | [`src/fsio.ts`](src/fsio.ts) | Cordis-free raw I/O: probe, reads, atomic write, literal edit, line-ending handling |
+| [`src/read-cache.ts`](src/read-cache.ts) | Instance-owned text retention, eviction, and admission generations |
 | [`src/win32.ts`](src/win32.ts) | Windows-specific DACL preservation for atomic replacement |
 
 ### Write path
@@ -95,6 +106,8 @@ Each edit probes, verifies the version guard before literal matching (so stale e
 ### Ownership and invariants
 
 Raw I/O is Cordis-free and independently unit-tested in `src/fsio.ts`; `src/index.ts` stays thin wiring. `config.cwd` is a resolution default only — containment is the job of `fs-sandbox` or a `tools/execute` permission plugin. Cancellation is a best-effort `AbortSignal` checked before and after each asynchronous probe. For watches, the signal cancels initialization; after readiness, the caller must await the returned close function.
+
+Optional text retention uses the existing high-resolution version token from the same open descriptor used to read the bytes. The cache admits immutable decoded strings rather than caller-owned byte arrays. [The read-cache decision](../../../.agents/notes/implemented/architecture/2026-12-06-local-text-read-cache.md) explains permission checks, mutation ordering, and freshness limits.
 
 </details>
 
@@ -133,6 +146,7 @@ These limits define when the local backend is a poor fit or needs special operat
 - **`config.cwd` is not a sandbox** — it is a resolution default, not containment: absolute paths and `..` escape it. Enforce containment with a stricter `ctx.fs` backend or a permission plugin on the `tools/execute` waterfall.
 - **Linux parent-directory recreation** — restoring observation after a parent directory is deleted and recreated is deferred; same-path file recreation while its parent remains is supported.
 - **Version tokens depend on filesystem metadata** — they combine device, inode, size, nanosecond mtime, and nanosecond ctime; a storage layer that cannot update any of those facts for a rewrite can still defeat the stale guard.
+- **Text caching uses metadata freshness** — it still performs open/stat/close I/O and provides no snapshot isolation from concurrent external writers or rewrites that preserve every version field. It retains decoded text in the provider process until eviction or disposal; no watcher, TTL, cross-provider sharing, or persistence is involved.
 - **`editText` holds the whole file (plus the edited copy) in memory** — streaming exists only on the read path.
 - **A sub-limit overwrite still buffers a contextual basis** — `writeText` may retain up to just below `config.diffBasisMaxBytes` of prior text in addition to the caller-owned replacement; the bound does not cap the returned `after` value or the whole-file presentation fallback.
 - **Binary detection is asymmetric** — reads NUL-sample only the first 8192 bytes while edits scan the whole buffer, so a file with a late NUL reads fine but rejects edits.

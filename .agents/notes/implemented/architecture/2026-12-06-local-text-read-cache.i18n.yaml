@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-06-local-text-read-cache.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-06-local-text-read-cache.md
+/agent-note-local-text-retention-verifies-an-opened-file-before-reuse:
+  en: 372aae644b22e525
+  zh: 43787c4180b64ee9
+/agent-note-local-text-retention-verifies-an-opened-file-before-reuse/problem:
+  en: 3eb47960dcfe9816
+  zh: 96804a2c6b2dc2a4
+/agent-note-local-text-retention-verifies-an-opened-file-before-reuse/decision:
+  en: 497ffebe2179560a
+  zh: a6bfcf98bf8f9071
+/agent-note-local-text-retention-verifies-an-opened-file-before-reuse/mutation-and-disposal-ordering:
+  en: 508c83bd66ea8034
+  zh: 4e84637b07ce51e4
+/agent-note-local-text-retention-verifies-an-opened-file-before-reuse/alternatives-considered:
+  en: 931f73d2b220e2b9
+  zh: fc95dc74091ee811
+/agent-note-local-text-retention-verifies-an-opened-file-before-reuse/consequences:
+  en: 5d3801a9f254b08f
+  zh: 3c613bbe638da373
