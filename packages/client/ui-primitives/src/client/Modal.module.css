@@ -26,7 +26,7 @@
   position: absolute;
   inset: 0;
   background: var(--dsw-alias-bg-mask-1);
-  animation: modalEnter var(--ds-transition-duration) var(--ds-ease-in-out);
+  animation: modalEnter 220ms var(--dsh-ease-detent, var(--ds-ease-in-out));
 }
 
 /* Dialogs use the prominent elevation on the secondary layer. */
@@ -43,13 +43,25 @@
   border: 0;
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-alias-bg-layer-2);
+  background-image: var(--dsh-plate-sheen, none);
   box-shadow: var(--dsw-elevation-prominent);
-  animation: modalEnter var(--ds-transition-duration) var(--ds-ease-in-out);
+  animation: modalDialogEnter 320ms var(--dsh-ease-spring, var(--ds-ease-in-out));
 }
 
 @keyframes modalEnter {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+@keyframes modalDialogEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
