@@ -68,6 +68,7 @@ kind: "package-reference"
 | `reconnect.initialDelayMs` | `500` | 首次重连延迟；每次连续失败尝试翻倍 |
 | `reconnect.maxDelayMs` | `30,000` | 退避上限；同时是重置尝试预算所需的正常运行时长 |
 | `reconnect.maxAttempts` | `10` | 每次中断内连续失败尝试次数上限，超出后放弃 |
+| `connectionMode` | `eager` | `eager` connects during startup; `on-demand` registers a small connect tool and starts the transport only when that tool is called |
 | `toolLoading` | `eager` | `eager` 提供全部定义；`on-demand` 列出提示词目录；`search` 先通过有界搜索结果发现名称，再加载工具 |
 | `catalogDescriptionMaxLength` | `160` | 按需提示词目录或搜索结果中每个工具摘要的最大字符数 |
 | `toolSearchPageSize` | `20` | 每页搜索结果的最大数量，范围为 `1` 至 `100`；仅适用于 `search` |
@@ -107,6 +108,8 @@ kind: "package-reference"
 
 <a id="on-demand-tool-loading"></a>
 ### 按需加载工具
+
+当服务器不应阻塞 Harness 启动时，设置 `connectionMode: on-demand`。客户端会注册 `mcp__<serverName>__connect`；首次调用该工具时才启动传输协商与工具发现。连接成功后，服务器工具会从下一次工具步骤开始可用。默认 `eager` 保持原有启动行为。连接控制工具名称为保留名称，服务器同名工具会被省略。
 
 工具定义太大、不适合随每次请求发送的服务器，可以设置 `toolLoading: on-demand`。这样它的工具不进入工具列表：系统提示词列出每个工具的原始名称及其描述的第一行，模型用 `mcp__<serverName>__load_tools` 加载需要的工具。服务器自己名为 `load_tools` 的工具不列入目录，并记录一条警告。
 
