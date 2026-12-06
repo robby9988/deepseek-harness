@@ -176,6 +176,7 @@ export class McpToolLoader {
         `Load selected raw names with ${this.name}. Their full definitions appear in your next tool list.`,
       ].join('\n\n')
     }
+    if (this.catalogCache !== undefined) return this.catalogCache
     const tools = [...this.offered].sort(([a], [b]) => a < b ? -1 : 1).map(([name, definition]) => {
       const summary = toolSummary(definition.description, this.descriptionMaxLength)
       return summary === '' ? `- ${name}` : `- ${name}: ${summary}`
@@ -185,6 +186,7 @@ export class McpToolLoader {
       `These tools are not in your tool list. Before calling one, load it with ${this.name}.`,
       tools.join('\n'),
     ].join('\n\n')
+    return this.catalogCache
   }
 
   /** Load tools in the agent's own scope; any failure rolls back this call's new registrations. */
