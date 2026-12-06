@@ -13,6 +13,7 @@ import { validateJsonSchemaValue } from './json-schema.ts'
 import type { ToolsService } from './index.ts'
 import type { ToolStep } from './step.ts'
 import { ToolTimingSpan, type ToolExecutionMetrics } from './metrics.ts'
+import { ToolReadSingleflight } from './singleflight.ts'
 import type { ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
 
 /** Registry-owned lookup and refusals for the calls one pipeline runs. */
@@ -162,19 +163,34 @@ export class ToolExecutionPipeline {
   private contentProjectors = new WeakMap<ToolRunContext, ToolDefinition['projectContent']>()
 
   /**
-   * Classify a pending call through the caller's visible tool definition. Only
-   * an exact `true` is parallel; unknown, hidden, undeclared, invalid, or
-   * throwing classifiers are exclusive, and so is a call whose lookup throws,
-   * which preparation then fails alone.
-   * @param exec - call name, parsed arguments, and optional agent scope.
+   * Classify through the caller's visible definition, or the definition a
+   * prepared execution captured. Without resource scheduling, only an exact
+   * `true` concurrency classifier is parallel. With it, explicit resource
+   * declarations admit keyed readers and writers; unkeyed writers and unknown
+   * or throwing classifiers remain exclusive. Legacy parallel declarations
+   * cover every resource as readers so resource writers wait for them.
+   * @param exec - pending input or prepared execution whose captured definition decides admission.
    * @returns the fail-closed scheduling mode.
    */
-  executionMode(exec: ToolExecutionInput): ToolExecutionMode {
+  executionMode(exec: ToolExecutionInput | ToolExecution): ToolExecutionMode {
     try {
-      const tool = this.resolveExecution(exec)
+      const tool = 'token' in exec ? exec.definition : this.resolveExecution(exec)
+      if (this.options.resourceScheduling === true && tool?.accessMode !== undefined) {
+        const keys = tool.lockKeys?.(exec.arguments)
+        if (tool.accessMode === 'write' && (keys === undefined || keys.length === 0 || keys.includes('*'))) {
+          return { kind: 'exclusive' }
+        }
+        return {
+          kind: 'parallel',
+          resources: { mode: tool.accessMode, keys: keys === undefined || keys.length === 0 ? ['*'] : keys },
+        }
+      }
       if (!tool?.isConcurrencySafe) return { kind: 'exclusive' }
       const concurrencySafe: unknown = tool.isConcurrencySafe(exec.arguments)
-      return concurrencySafe === true ? { kind: 'parallel' } : { kind: 'exclusive' }
+      if (concurrencySafe !== true) return { kind: 'exclusive' }
+      return this.options.resourceScheduling === true
+        ? { kind: 'parallel', resources: { mode: 'read', keys: ['*'] } }
+        : { kind: 'parallel' }
     } catch {
       // Preparation repeats the lookup and settles the call with its failure.
       return { kind: 'exclusive' }
@@ -354,16 +370,30 @@ export class ToolExecutionPipeline {
       return toolAbortedBeforeDispatchResult()
     }
     exec.signal = signal
+    let sharedReadSignal: AbortSignal | undefined
     try {
       const tool = this.capturedDefinition(exec)
       state.bodyInvoked = true
-      const returned = await tool.execute(exec.arguments, exec)
+      let returned: unknown
+      if (this.singleflight !== undefined && tool.accessMode === 'read' && tool.prepareRead !== undefined) {
+        const prepared = await tool.prepareRead(exec.arguments, exec)
+        const participation = this.singleflight.join(
+          tool, prepared.scope, exec.arguments as JsonValue, prepared.key, signal,
+          async sharedSignal => deepFreeze(snapshotToolValue(tool.name, await prepared.run(sharedSignal))),
+        )
+        if (participation.hit) this.timings?.get(exec)?.markSingleflightHit()
+        sharedReadSignal = participation.signal
+        returned = await participation.value
+      } else {
+        returned = await tool.execute(exec.arguments, exec)
+      }
       const result = this.createSuccessResult(exec, tool, returned)
       return isAborted(signal)
         ? toolAbortedResult(result)
         : result
     } catch (error: unknown) {
-      return isAborted(signal) && isUnclassifiedCancellation(error, signal)
+      return isAborted(signal) && (isUnclassifiedCancellation(error, signal)
+        || sharedReadSignal !== undefined && isAborted(sharedReadSignal) && isUnclassifiedCancellation(error, sharedReadSignal))
         ? toolErrorResult(error, { name: 'AbortError', code: TOOL_ABORTED })
         : toolErrorResult(error)
     } finally {

@@ -44,6 +44,13 @@ const shared = {
 export default defineConfig([
   {
     ...shared,
+    entry: { 'tool-scheduling.worker': 'tool-scheduling/tool-scheduling.worker.ts' },
+    outDir: '.dsh-build/tool-scheduling',
+    clean: true,
+    tsconfig: 'tsconfig.host.json',
+  },
+  {
+    ...shared,
     entry: { 'fs-read-cache.worker': 'fs-read-cache/fs-read-cache.worker.ts' },
     outDir: '.dsh-build/fs-read-cache',
     clean: true,

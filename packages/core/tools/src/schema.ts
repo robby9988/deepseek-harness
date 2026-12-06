@@ -4,7 +4,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ToolDefinition, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
+import type { PreparedToolRead, ToolDefinition, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
 import { assertSupportedJsonSchema, isJsonSchemaRecord, isPlainJsonArray, JsonSchemaError, validateJsonSchemaValue } from './json-schema.ts'
 import type { JsonSchemaNode, JsonSchemaScalar, ObjectJsonSchema } from './json-schema.ts'
 import type { ToolCallView, ToolResultView } from './presentation.ts'
@@ -517,6 +517,17 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
    */
   execute(args: InferArgs<S>, exec: ToolRunContext): Promise<InferValue<NoInfer<O>>>
   /**
+   * Prepare each caller before an optional shared read; see {@link ToolDefinition.prepareRead}.
+   * @param args - typed validated arguments.
+   * @param exec - this caller's identity, authority, and cancellation.
+   * @returns prepared inputs and a caller-independent canonical acquisition.
+   */
+  prepareRead?(args: InferArgs<S>, exec: ToolRunContext): Promise<{
+    readonly scope: object
+    readonly key: string
+    run(signal: AbortSignal): Promise<InferValue<NoInfer<O>>>
+  }>
+  /**
    * Install execution-prepared content before result policies.
    * @param exec - immutable execution identity and arguments.
    * @param result - normalized outcome entering post-execute.
@@ -598,6 +609,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     ...(options.deferLoading === true ? { deferLoading: options.deferLoading } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.guidance !== undefined ? { guidance: options.guidance } : {}),
+    ...(options.accessMode !== undefined ? { accessMode: options.accessMode } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       const violations = validate(args)
       if (violations.length > 0) throw new ToolArgsError(violations)

@@ -37,7 +37,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Optional process-local diagnostics; tool execution behavior is unchanged. */
+/** Optional tool diagnostics and batch execution optimizations; all are disabled when omitted. */
 export interface Config {
   /** Removed; choose a native or PTC root registry instead. */
   mode?: never
@@ -126,6 +126,8 @@ export class ToolsService extends Service implements ToolRegistry {
     mode: z.never().description('Removed. Mount a native or PTC root tool registry instead.'),
     maxParallelSubCalls: z.never().description('Moved to the PTC tool registry configuration.'),
     executionMetrics: z.boolean().default(false).description('Emit process-local tool pipeline timing events.'),
+    resourceScheduling: z.boolean().default(false).description('Schedule sibling tool calls using declared read/write resources.'),
+    singleflight: z.boolean().default(false).description('Share identical active prepared reads within one tool batch.'),
   })
 
   /** Emit `tools/change` from this service's own context, which outlives a caller that unloads. */

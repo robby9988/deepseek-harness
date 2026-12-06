@@ -118,7 +118,7 @@ describe('tool execution metrics', () => {
       const result = await pipeline.complete(prepared.exec, dispatched)
       expect(result).toMatchObject({ isError: false, value: 'private output', content: [{ type: 'text', text: 'final output' }] })
       expect(observed).toEqual([{
-        toolName: 'echo', callId: 'call', rootCallId: 'root', isError: false, dispatched: true,
+        toolName: 'echo', callId: 'call', rootCallId: 'root', isError: false, dispatched: true, singleflightHit: false,
         phasesMs: { prepare: 5, policy: 30, dispatch: 15, finalize: 77, settlementWait: 30, total: 157 },
       }])
       expect(clock).toBe(235)
