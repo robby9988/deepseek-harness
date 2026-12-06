@@ -1264,6 +1264,12 @@ describe('entry schema bounds', () => {
     }).toThrow()
   })
 
+  it('accepts first-use connection mode', () => {
+    expect(() => {
+      McpServerManager.Config({ servers: { a: { transport: 'stdio', command: 'echo', connectionMode: 'on-demand' } } })
+    }).not.toThrow()
+  })
+
   it('accepts in-bounds overrides', () => {
     expect(() => {
       McpServerManager.Config({ servers: { a: { transport: 'stdio', command: 'echo', startupTimeoutMs: 5_000 } } })
