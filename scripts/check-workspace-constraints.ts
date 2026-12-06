@@ -244,6 +244,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
     'lib/runner.js',
     'lib/*.js',
     'lib/output.js',
+    'lib/output-*.js',
     'scripts/ensure-spawn-helper.mjs',
   ],
   // The ordinary Windows runner owns processes through a target-specific Rust Node-API addon.
