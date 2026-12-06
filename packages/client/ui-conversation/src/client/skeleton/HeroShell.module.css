@@ -41,6 +41,9 @@
   font-size: 26px;
   line-height: 32px;
   font-weight: 500;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  font-optical-sizing: auto;
   color: var(--dsw-alias-label-primary);
 }
 

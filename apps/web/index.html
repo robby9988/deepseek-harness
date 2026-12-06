@@ -160,6 +160,29 @@
           const box = document.getElementById('dsh-sonar-box')
           if (!canvas || !box) return
           ripples.push({ x: 0.5, y: 0.52, r: 0.04, a: 0.75 })
+          let audioCtx = null
+          const playPing = (nx) => {
+            try {
+              const Ctx = window.AudioContext || window.webkitAudioContext
+              if (!Ctx) return
+              if (!audioCtx) audioCtx = new Ctx()
+              if (audioCtx.state === 'suspended') audioCtx.resume()
+              const now = audioCtx.currentTime
+              const osc = audioCtx.createOscillator()
+              const gain = audioCtx.createGain()
+              const freq = 340 + nx * 220
+              osc.type = 'sine'
+              osc.frequency.setValueAtTime(freq, now)
+              osc.frequency.exponentialRampToValueAtTime(freq * 0.96, now + 0.42)
+              gain.gain.setValueAtTime(0.0001, now)
+              gain.gain.linearRampToValueAtTime(0.05, now + 0.012)
+              gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48)
+              osc.connect(gain)
+              gain.connect(audioCtx.destination)
+              osc.start(now)
+              osc.stop(now + 0.5)
+            } catch {}
+          }
           box.addEventListener('pointerdown', (e) => {
             const rect = box.getBoundingClientRect()
             const nx = (e.clientX - rect.left) / rect.width
@@ -167,6 +190,7 @@
             ripples.push({ x: nx, y: ny, r: 0.01, a: 0.85 })
             whale.tx = Math.max(0.14, Math.min(0.86, nx))
             whale.ty = Math.max(0.24, Math.min(0.78, ny))
+            playPing(nx)
           })
           const draw = () => {
             const rect = canvas.getBoundingClientRect()
@@ -182,6 +206,15 @@
                 const W = rect.width, H = rect.height
                 ctx.clearRect(0, 0, W, H)
                 const dark = document.body.hasAttribute('data-ds-dark-theme')
+                ctx.strokeStyle = dark ? 'rgba(239,236,229,0.22)' : 'rgba(23,23,21,0.18)'
+                ctx.lineWidth = 1
+                for (let tick = 1; tick < 12; tick++) {
+                  const tx = (W / 12) * tick
+                  ctx.beginPath()
+                  ctx.moveTo(tx, 0)
+                  ctx.lineTo(tx, tick % 3 === 0 ? 7 : 4)
+                  ctx.stroke()
+                }
                 t += 0.018
                 for (let row = 0; row < 5; row++) {
                   const baseY = H * (0.2 + row * 0.16)
