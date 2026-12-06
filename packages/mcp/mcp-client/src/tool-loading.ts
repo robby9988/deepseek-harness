@@ -43,6 +43,8 @@ export class McpToolLoader {
   private readonly search?: McpToolSearch
   /** The published generation's tools by raw name; empty while none is published. */
   private offered: ReadonlyMap<string, ToolDefinition> = new Map()
+  /** Rendered once per published generation; prompt assembly may request it for many Agents. */
+  private catalogCache: string | undefined
   private readonly loads = new Map<Agent, AgentLoads>()
 
   /**
@@ -152,6 +154,7 @@ export class McpToolLoader {
       unregisterSearch?.()
       unregister()
       this.offered = new Map()
+      this.catalogCache = undefined
       this.search?.publish(this.offered)
       for (const loads of this.loads.values()) {
         for (const dispose of loads.registered.values()) dispose()
@@ -177,7 +180,7 @@ export class McpToolLoader {
       const summary = toolSummary(definition.description, this.descriptionMaxLength)
       return summary === '' ? `- ${name}` : `- ${name}: ${summary}`
     })
-    return [
+    this.catalogCache = [
       `### On-demand tools from MCP server ${this.serverName}`,
       `These tools are not in your tool list. Before calling one, load it with ${this.name}.`,
       tools.join('\n'),
