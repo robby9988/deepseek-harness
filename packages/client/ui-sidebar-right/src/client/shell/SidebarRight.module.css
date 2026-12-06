@@ -137,6 +137,35 @@
   --dsh-dockkit-strip-inline-start: 10px;
 }
 
+/* Mobile Topology Metamorphosis (<= 767px): transform the right-side inspector
+   into an ergonomic bottom snap-sheet anchored to the lower thumb zone rather
+   than squeezing or hiding the inspector column. */
+@media (max-width: 767px) {
+  .panel {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: min(76dvh, 640px);
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -8px 32px rgba(23, 22, 20, 0.16), 0 0 0 0.5px var(--dsw-alias-border-l2);
+    overscroll-behavior: contain;
+  }
+
+  .panel :global([data-dockkit-host='dock']),
+  .panel :global([data-dockkit-empty]),
+  .panel :global([data-dockkit-divider]) {
+    transform: translateY(100%);
+  }
+
+  .panel[data-sidebar-right-open] :global([data-dockkit-host='dock']),
+  .panel[data-sidebar-right-open] :global([data-dockkit-empty]),
+  .panel[data-sidebar-right-open] :global([data-dockkit-divider]) {
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .panel :global([data-dockkit-host='dock']),
   .panel :global([data-dockkit-empty]),
