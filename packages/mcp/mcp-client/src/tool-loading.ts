@@ -184,7 +184,7 @@ export class McpToolLoader {
     ].join('\n\n')
   }
 
-  /** Validate every requested name before registering any in the agent's own scope. */
+  /** Load tools in the agent's own scope; any failure rolls back this call's new registrations. */
   private load(requested: readonly string[], agent: Agent | undefined): string {
     if (agent === undefined) throw new Error(`${this.name} requires an agent`)
     if (requested.length === 0) throw new Error(`${this.name} requires at least one tool name`)
@@ -200,16 +200,25 @@ export class McpToolLoader {
     }
     const loaded: string[] = []
     const present: string[] = []
-    for (const name of new Set(requested)) {
-      // oxlint-disable-next-line typescript/no-non-null-assertion -- every requested name is offered
-      const definition = this.offered.get(name)!
-      if (loads.registered.has(name)) {
-        present.push(definition.name)
-        continue
+    const added = new Map<string, () => void>()
+    try {
+      for (const name of new Set(requested)) {
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- every requested name is offered
+        const definition = this.offered.get(name)!
+        if (loads.registered.has(name)) {
+          present.push(definition.name)
+          continue
+        }
+        added.set(name, this.registrar.register(loads.scope.ctx, definition))
+        loaded.push(definition.name)
       }
-      loads.registered.set(name, this.registrar.register(loads.scope.ctx, definition))
+    } catch (error) {
+      for (const dispose of added.values()) dispose()
+      throw error
+    }
+    for (const [name, dispose] of added) {
+      loads.registered.set(name, dispose)
       loads.names.add(name)
-      loaded.push(definition.name)
     }
     return [
       ...loaded.length > 0 ? [`Loaded: ${loaded.join(', ')}.`] : [],

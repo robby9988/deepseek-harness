@@ -1430,7 +1430,7 @@ describe('headless recorded-session snapshots', () => {
       let mcpSearch: Awaited<ReturnType<typeof startSearchMcpFixture>> | undefined
       let result: Awaited<ReturnType<typeof runLoaderSmoke>>
       try {
-        if (scenario.name === 'mcp-tool-search') mcpSearch = await startSearchMcpFixture()
+        if (['mcp-tool-search', 'mcp-tool-load-rollback'].includes(scenario.name)) mcpSearch = await startSearchMcpFixture()
         result = await runLoaderSmoke({
           label: `${scenario.name} headless snapshot`,
           tempDirPrefix: 'dsh-log-snap-',
@@ -1562,6 +1562,27 @@ describe('headless recorded-session snapshots', () => {
               expect(results[0]?.content).toEqual([{ type: 'text', text: JSON.stringify({
                 tools: [{ name: 'employee_lookup', description: 'Look up an employee by email.' }], total: 1,
               }) }])
+              expect(mcpSearch.calls).toEqual([{ name: 'employee_lookup', email: 'ada@example.test' }])
+            }
+            if (scenario.name === 'mcp-tool-load-rollback' && mcpSearch !== undefined) {
+              const events = parseSessionLog(actualLogs[0]!.content)
+              const retryIndex = events.findIndex(event => event.type === 'tool/call' && event.data.callId === 'call_mcp_retry')
+              expect(retryIndex).toBeGreaterThan(0)
+              const beforeRetry = events.slice(0, retryIndex).findLast(event => event.type === 'request/header')
+              expect(beforeRetry?.data.header.tools?.filter(tool => tool.name.startsWith('mcp__demo__')).map(tool => tool.name))
+                .toEqual(['mcp__demo__catalog_00', 'mcp__demo__catalog_01', 'mcp__demo__load_tools', 'mcp__demo__search_tools'])
+              const results = events.flatMap(event => event.type === 'tool/result' ? [event.data] : [])
+              expect(results).toHaveLength(4)
+              expect(results[0]?.message.content).toEqual([{ type: 'text', text: 'Loaded: mcp__demo__catalog_01.' }])
+              expect(results[1]?.message.isError).toBe(true)
+              expect(results[1]?.error).toEqual({ name: 'ToolCompositionError', code: 'INVALID_TOOL_COMPOSITION' })
+              expect(results[2]?.message.content).toEqual([{ type: 'text', text: 'Loaded: mcp__demo__employee_lookup.' }])
+              expect(results[2]?.message.isError).toBe(false)
+              expect(results[3]?.message.content).toEqual([{ type: 'text', text: 'Employee: Ada Lovelace (ada@example.test).' }])
+              expect(results[3]?.message.isError).toBe(false)
+              const header = events.findLast(event => event.type === 'request/header')
+              expect(header?.data.header.tools?.filter(tool => tool.name.startsWith('mcp__demo__')).map(tool => tool.name))
+                .toEqual(['mcp__demo__catalog_00', 'mcp__demo__catalog_01', 'mcp__demo__employee_lookup', 'mcp__demo__load_tools', 'mcp__demo__search_tools'])
               expect(mcpSearch.calls).toEqual([{ name: 'employee_lookup', email: 'ada@example.test' }])
             }
             if (scenario.name === 'linear-plugin' && mcpDemo !== undefined) {

@@ -203,6 +203,60 @@ it('rejects a load that names no agent, no tool, or a tool the server does not o
   expect(ctx.tools.get('mcp__srv__search', agent)).toBeUndefined()
 })
 
+it.each([
+  { mode: 'on-demand', searchOptions: undefined },
+  { mode: 'search', searchOptions: { pageSize: 10, maxBytes: 2048 } },
+])('rolls back a failed $mode batch without changing earlier loads or peer agents', async ({ searchOptions }) => {
+  const ctx = await host()
+  const server = await onDemand(ctx, 160, searchOptions)
+  const tools = ['existing', 'first', 'second', 'conflict'].map(name => ({ name, inputSchema: object }))
+  await server.sync(tools)
+  const caller = await createAgent(ctx)
+  const peer = await createAgent(ctx)
+  await load(ctx, caller.agent, ['existing'])
+  await load(ctx, peer.agent, ['first', 'conflict'])
+  const existing = ctx.tools.get('mcp__srv__existing', caller.agent)
+  const peerFirst = ctx.tools.get('mcp__srv__first', peer.agent)
+  const peerConflict = ctx.tools.get('mcp__srv__conflict', peer.agent)
+  const foreign = defineTool({
+    name: 'mcp__srv__conflict', description: 'Foreign registration.', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async () => 'foreign',
+  })
+  const removeConflict = caller.scope.ctx.tools.include({
+    get: name => name === foreign.name ? foreign : undefined,
+    getAll: () => [foreign],
+  })
+
+  expect(await load(ctx, caller.agent, ['existing', 'first', 'second', 'first', 'conflict'])).toMatchObject({
+    isError: true,
+    error: { info: { name: 'ToolCompositionError', code: 'INVALID_TOOL_COMPOSITION' } },
+  })
+  expect(ctx.tools.get('mcp__srv__existing', caller.agent)).toBe(existing)
+  expect(ctx.tools.get('mcp__srv__first', caller.agent)).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__second', caller.agent)).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__conflict', caller.agent)).toBe(foreign)
+  expect(ctx.tools.get('mcp__srv__first', peer.agent)).toBe(peerFirst)
+  expect(ctx.tools.get('mcp__srv__conflict', peer.agent)).toBe(peerConflict)
+
+  await server.sync(tools)
+  expect(ctx.tools.get('mcp__srv__existing', caller.agent)).toBeDefined()
+  expect(ctx.tools.get('mcp__srv__first', caller.agent)).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__second', caller.agent)).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__conflict', caller.agent)).toBe(foreign)
+  expect(ctx.tools.get('mcp__srv__first', peer.agent)).toBeDefined()
+  expect(ctx.tools.get('mcp__srv__conflict', peer.agent)).toBeDefined()
+
+  removeConflict()
+  expect(await load(ctx, caller.agent, ['existing', 'first', 'second', 'first', 'conflict'])).toMatchObject({
+    isError: false,
+    value: 'Loaded: mcp__srv__first, mcp__srv__second, mcp__srv__conflict.\nAlready loaded: mcp__srv__existing.',
+  })
+  expect(await executeToolFixture(ctx, {
+    name: 'mcp__srv__first', arguments: {}, callId: ToolCallId('first'), signal: new AbortController().signal, agent: caller.agent,
+  })).toMatchObject({ isError: false, value: { content: [{ type: 'text', text: 'called first' }] } })
+})
+
 it('re-registers loaded tools from each new generation and drops the ones it no longer offers', async () => {
   const ctx = await host()
   const server = await onDemand(ctx)

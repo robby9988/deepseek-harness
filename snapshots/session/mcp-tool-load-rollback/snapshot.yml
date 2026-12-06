@@ -1,0 +1,10 @@
+version: 1
+scenario: mcp-tool-load-rollback
+profile: headless
+composition: mcp-tool-search
+recording: authored
+header:
+  class: mcp-tool-load-rollback
+  pin: true
+  systemPromptSource: mcp-tool-search
+  changes: 2

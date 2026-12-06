@@ -112,6 +112,8 @@ kind: "package-reference"
 
 `on-demand` 与 `search` 都只将已加载工具加入调用方 agent 的下一次模型请求；子 agent、fork 和恢复的会话开始时都没有已加载的工具。之后的每次同步（包括重连后的同步）会重新注册服务器仍提供的已加载工具，并移除其余工具。能看到加载器的 agent 都能加载服务器提供的任何工具；工具限制见[已知限制](#known-limitations-and-deferred-work)。
 
+一次 `load_tools` 调用按批次添加请求的工具。名称不可用或注册失败时，本次新增的工具均不会保持已加载状态；之前已加载的工具仍然可用。后续同步只会恢复成功加载过的名称。
+
 <a id="search-tool-discovery"></a>
 ### 搜索发现工具
 

@@ -112,6 +112,8 @@ Set `toolLoading: on-demand` for a server whose tool definitions are too large t
 
 Both `on-demand` and `search` add loaded tools only to the calling agent's next model request; subagents, forks, and resumed sessions start without loaded tools. Each later sync, including one after a reconnect, re-registers the loaded tools the server still offers and removes the rest. Any agent that sees the loader can load every offered tool; see [Known Limitations](#known-limitations-and-deferred-work) for tool restrictions.
 
+A `load_tools` call adds its requested tools as one batch. If a name is unavailable or registration fails, none of that call's new tools remain loaded; tools loaded earlier remain available. A later sync restores only successfully loaded names.
+
 <a id="search-tool-discovery"></a>
 ### Search tool discovery
 
