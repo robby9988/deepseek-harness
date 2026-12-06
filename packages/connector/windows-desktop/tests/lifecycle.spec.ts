@@ -36,6 +36,7 @@ interface Channel {
   operations: string[]
   requestStarted: PromiseWithResolvers<undefined>
   waitStarted: PromiseWithResolvers<undefined>
+  respond(value: Record<string, JsonValue>): void
   releaseExit(): void
   deferExit: boolean
   failExit: boolean
@@ -74,6 +75,7 @@ class DesktopPeer extends SubprocessRuntime {
     const options = this.options
     let initialized = false
     let exited = false
+    let pendingId: string | undefined
     const stdin = new Writable({
       write(chunk: Buffer, _encoding, callback) {
         if (!initialized) {
@@ -90,6 +92,7 @@ class DesktopPeer extends SubprocessRuntime {
           return
         }
         operations.push(request.operation)
+        pendingId = request.id
         if (!options.silent) {
           let value: Record<string, JsonValue>
           switch (request.operation) {
@@ -151,6 +154,10 @@ class DesktopPeer extends SubprocessRuntime {
     const channel: Channel = {
       handle, operations, requestStarted, waitStarted, releaseExit, deferExit: false,
       failExit: options.failExit ?? false, terminated: 0, waited: 0,
+      respond(value) {
+        if (pendingId === undefined) throw new Error('No desktop request is waiting for a response')
+        stdout.write(JSON.stringify({ id: pendingId, ok: true, value }) + '\n')
+      },
     }
     this.channels.push(channel)
     this.firstSpawn.resolve(channel)
@@ -234,6 +241,118 @@ describe('Windows desktop plugin lifecycle', () => {
     } finally {
       controller.abort()
       answer.resolve('cancelled')
+      await pending
+    }
+  })
+
+  it('expires a pending approval when its service is replaced and requires a new decision', async () => {
+    const f = await fixture()
+    const approval = await f.ctx.plugin(ApprovalService)
+    await f.mount({ enableMutations: true })
+    const offered = f.ctx.tools.getAll().map(tool => tool.name)
+    const agent = await f.harness.create(brandString<SessionId>('desktop-approval-replaced'))
+    agent.session.append('turn/start', { turn: 1 })
+    const asked = Promise.withResolvers<ApprovalRequest>()
+    const answer = Promise.withResolvers<ApprovalOutcome>()
+    const requests: ApprovalRequest[] = []
+    const decisions: ApprovalOutcome[] = []
+    f.ctx.on('approval/request', (request) => {
+      requests.push(request)
+      if (requests.length > 1) return Promise.resolve<ApprovalOutcome>('allowed-once')
+      asked.resolve(request)
+      return answer.promise
+    })
+    f.ctx.on('session/event', (session, event) => {
+      if (session === agent.session && event.type === 'approval/decided') decisions.push(event.data.outcome)
+    })
+    const args = { documentId: 'selected-workbook', sheet: 'Sheet1', range: 'A1', values: [[42]] }
+    const pending = f.call(agent, 'windows_excel_write', args)
+    try {
+      const request = await asked.promise
+      await approval.dispose()
+      expect(request.signal?.aborted).toBe(true)
+      await f.ctx.plugin(ApprovalService)
+      answer.resolve('allowed-once')
+      expect(await pending).toMatchObject({
+        isError: true, error: { info: { code: 'WINDOWS_DESKTOP_APPROVAL_UNAVAILABLE' } },
+      })
+      expect(decisions).toEqual(['cancelled'])
+      expect(f.peer.channels.map(channel => channel.operations)).toEqual([['capabilities']])
+      expect(await f.call(agent, 'windows_excel_write', args)).toMatchObject({ isError: false })
+      expect(requests).toHaveLength(2)
+      expect(decisions).toEqual(['cancelled', 'allowed-once'])
+      expect(f.peer.channels.map(channel => channel.operations)).toEqual([['capabilities'], ['excel_write']])
+      expect(f.ctx.tools.getAll().map(tool => tool.name)).toEqual(offered)
+    } finally {
+      answer.resolve('cancelled')
+      await pending
+    }
+  })
+
+  it('cancels an approved queued write when approval unloads without interrupting the active read', async () => {
+    const options: PeerOptions = {}
+    const f = await fixture(options)
+    const approval = await f.ctx.plugin(ApprovalService)
+    await f.mount({ enableMutations: true })
+    const agent = await f.harness.create(brandString<SessionId>('desktop-approval-queued'))
+    agent.session.append('turn/start', { turn: 1 })
+    const decided = Promise.withResolvers<undefined>()
+    f.ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    f.ctx.on('session/event', (session, event) => {
+      if (session === agent.session && event.type === 'approval/decided') decided.resolve(undefined)
+    })
+    options.silent = true
+    const reading = f.call(agent, 'windows_desktop_query', { query: 'processes' })
+    await nextTurn()
+    const channel = f.peer.channels[1]
+    if (channel === undefined) throw new Error('The read worker did not start')
+    await channel.requestStarted.promise
+    const writing = f.call(agent, 'windows_excel_write', {
+      documentId: 'selected-workbook', sheet: 'Sheet1', range: 'A1', values: [[42]],
+    })
+    await decided.promise
+    // Drain the granted call's promise continuations while its worker is held
+    // behind the read response, so unload happens after the write is queued.
+    await nextTurn()
+    await approval.dispose()
+    options.silent = false
+    channel.respond({ query: 'processes', items: [], truncated: false })
+    expect(await reading).toMatchObject({ isError: false })
+    expect(await writing).toMatchObject({
+      isError: true, error: { info: { code: 'WINDOWS_DESKTOP_APPROVAL_UNAVAILABLE' } },
+    })
+    expect(channel.operations).toEqual(['system_query'])
+    expect(channel).toMatchObject({ terminated: 0, waited: 0 })
+  })
+
+  it('reports unknown effects and stops the worker when approval unloads after a write was sent', async () => {
+    const options: PeerOptions = {}
+    const f = await fixture(options)
+    const approval = await f.ctx.plugin(ApprovalService)
+    await f.mount({ enableMutations: true })
+    const agent = await f.harness.create(brandString<SessionId>('desktop-approval-in-flight'))
+    agent.session.append('turn/start', { turn: 1 })
+    f.ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    options.silent = true
+    const controller = new AbortController()
+    const pending = f.call(agent, 'windows_excel_write', {
+      documentId: 'selected-workbook', sheet: 'Sheet1', range: 'A1', values: [[42]],
+    }, controller.signal)
+    try {
+      await nextTurn()
+      const channel = f.peer.channels[1]
+      if (channel === undefined) throw new Error('The mutation worker did not start')
+      await channel.requestStarted.promise
+      await approval.dispose()
+      await nextTurn()
+      expect(channel.terminated).toBe(1)
+      expect(await pending).toMatchObject({
+        isError: true, error: { info: { code: 'WINDOWS_DESKTOP_OUTCOME_UNKNOWN' } },
+      })
+      expect(channel).toMatchObject({ operations: ['excel_write'], waited: 1 })
+      expect(f.peer.channels).toHaveLength(2)
+    } finally {
+      controller.abort()
       await pending
     }
   })

@@ -241,6 +241,7 @@ describe('desktop worker', () => {
 
   it.each([
     ['malformed JSON', () => '{broken}\n', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'],
+    ['unexpected byte-order mark', (id: string) => '\uFEFF' + JSON.stringify({ id, ok: true, value: {} }) + '\n', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'],
     ['non-object envelope', () => 'null\n', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'],
     ['wrong request id', () => JSON.stringify({ id: 'other', ok: true, value: {} }) + '\n', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'],
     ['invalid status', (id: string) => JSON.stringify({ id, ok: 'true', value: {} }) + '\n', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'],
@@ -265,6 +266,37 @@ describe('desktop worker', () => {
       for (const byte of bytes) stdout.write(Buffer.from([byte]))
     })
     await expect(worker(mock).request('system_query', { query: 'foreground' }, new AbortController().signal)).resolves.toEqual({ title: '中文😀' })
+  })
+
+  it.each([
+    ['system_query', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'],
+    ['excel_write', 'WINDOWS_DESKTOP_OUTCOME_UNKNOWN'],
+  ] as const)('rejects invalid UTF-8 in a %s reply, joins the worker, and never replays it', async (operation, code) => {
+    const mock = peer((request, stdout) => {
+      if (request.operation === 'capabilities') {
+        stdout.write(JSON.stringify({ id: request.id, ok: true, value: { title: '中文😀\uFFFD' } }) + '\n')
+        return
+      }
+      stdout.write(Buffer.concat([
+        Buffer.from(JSON.stringify({ id: request.id, ok: true, value: { title: '' } }).slice(0, -3)),
+        Buffer.from([0xff]),
+        Buffer.from('"}}\n'),
+      ]))
+    })
+    const desktop = worker(mock)
+    const pending = desktop.request(operation, {}, new AbortController().signal)
+    await expect(pending).rejects.toMatchObject({ code })
+    if (operation === 'excel_write') {
+      await expect(pending).rejects.toMatchObject({ cause: { code: 'WINDOWS_DESKTOP_PROTOCOL_ERROR' } })
+    }
+    expect(mock.requests.map(item => item.operation)).toEqual([operation])
+    expect(mock.handles[0]?.terminate).toHaveBeenCalledTimes(1)
+    expect(mock.handles[0]?.waitForExit).toHaveBeenCalledTimes(1)
+
+    await expect(desktop.request('capabilities', {}, new AbortController().signal))
+      .resolves.toEqual({ title: '中文😀\uFFFD' })
+    expect(mock.handles).toHaveLength(2)
+    expect(mock.requests.map(item => item.operation)).toEqual([operation, 'capabilities'])
   })
 
   it('accepts a provider that decodes its output stream as UTF-8', async () => {

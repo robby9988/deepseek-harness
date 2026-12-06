@@ -1,14 +1,28 @@
 import { spawnSync } from 'node:child_process'
+import { win32 } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { WINDOWS_DESKTOP_SCRIPT } from '../src/script.ts'
 
-const executables = process.platform === 'win32' ? ['powershell.exe', 'pwsh.exe'] : ['pwsh']
+const systemPowerShell = process.platform === 'win32'
+  ? win32.join(process.env.SystemRoot ?? '', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  : undefined
+if (systemPowerShell !== undefined && !win32.isAbsolute(systemPowerShell)) {
+  throw new Error('Windows desktop tests require SystemRoot to locate system Windows PowerShell 5.1.')
+}
+const executables = systemPowerShell === undefined ? ['pwsh'] : [systemPowerShell, 'pwsh.exe']
 const available = executables.flatMap((executable) => {
   const probe = spawnSync(executable, [
-    '-NoProfile', '-NonInteractive', '-Command', "(Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')",
+    '-NoProfile', '-NonInteractive', '-Command', "$PSVersionTable.PSVersion.ToString(); (Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')",
   ], { encoding: 'utf8', timeout: 10_000 })
-  if (probe.status !== 0) return []
-  const parsers = probe.stdout.trim() === 'True' ? ['automatic', 'framework'] as const : ['automatic'] as const
+  if (probe.status !== 0) {
+    if (executable !== systemPowerShell && probe.error !== undefined && 'code' in probe.error && probe.error.code === 'ENOENT') return []
+    throw new Error(`Cannot run desktop worker tests with ${executable}: ${probe.stderr}`, { cause: probe.error })
+  }
+  const [version, dateKind] = probe.stdout.trim().split(/\r?\n/u)
+  if (executable === systemPowerShell && !/^5\.1(?:\.|$)/u.test(version ?? '')) {
+    throw new Error('System Windows PowerShell must report version 5.1 for desktop compatibility tests.')
+  }
+  const parsers = dateKind === 'True' ? ['automatic', 'framework'] as const : ['automatic'] as const
   return parsers.map(parser => ({ executable, parser }))
 })
 const limits = { maxItems: 10, maxCells: 100, maxTextChars: 10_000, maxResultBytes: 65_536 }
@@ -25,12 +39,12 @@ $grid.SetValue('中文', 0, 0)
 $grid.SetValue(12, 0, 1)
 $grid.SetValue($null, 1, 0)
 $grid.SetValue($true, 1, 1)
-$fakeRange = [pscustomobject]@{ Value2 = $grid }
+$fakeRange = [pscustomobject]@{ Value2 = $grid; MergeCells = $false }
 $fakeSheet = [pscustomobject]@{ Target = $fakeRange }
 $fakeSheet | Add-Member -MemberType ScriptMethod -Name Range -Value { param($name) return $this.Target }
 $fakeSheets = [pscustomobject]@{ Sheet = $fakeSheet }
 $fakeSheets | Add-Member -MemberType ScriptMethod -Name Item -Value { param($name) return $this.Sheet }
-$fakeBook = [pscustomobject]@{ Name = 'Book1'; Path = ''; FullName = 'Book1'; Saved = $false; Worksheets = $fakeSheets }
+$fakeBook = [pscustomobject]@{ Name = 'Book1'; Path = ''; FullName = 'Book1'; Saved = $false; ReadOnly = $false; Worksheets = $fakeSheets }
 $fakeBooks = [pscustomobject]@{ Count = 1; Book = $fakeBook }
 $fakeBooks | Add-Member -MemberType ScriptMethod -Name Item -Value { param($index) return $this.Book }
 $fakeOffice = [pscustomobject]@{ Workbooks = $fakeBooks }
@@ -42,13 +56,24 @@ function request(operation: string, args: object, id = 'request', requestLimits 
   return { id, operation, args, limits: requestLimits }
 }
 
-function runWorker(executable: string, parser: 'automatic' | 'framework', requests: readonly unknown[], mocks = ''): unknown[] {
-  // Only external Office/registry/CIM objects and cmdlet capabilities are replaced;
+function replaceExternalCalls(replacements: readonly (readonly [string, string])[]): string {
+  let script = WINDOWS_DESKTOP_SCRIPT
+  for (const [original, replacement] of replacements) {
+    if (!script.includes(original)) throw new Error(`External worker call was not found: ${original}`)
+    script = script.replace(original, replacement)
+  }
+  return script
+}
+
+function runWorker(
+  executable: string, parser: 'automatic' | 'framework', requests: readonly unknown[], mocks = '', source = WINDOWS_DESKTOP_SCRIPT,
+): unknown[] {
+  // Only external OS/Office APIs and cmdlet capabilities are replaced;
   // both JSON readers, dispatch, validation, and document retention remain real.
   const capability = parser === 'framework'
     ? "function Get-Command($Name) { if ($Name -cne 'ConvertFrom-Json') { throw 'Unexpected command probe.' }; return [pscustomobject]@{ Parameters = @{} } }\n"
     : ''
-  const script = capability + WINDOWS_DESKTOP_SCRIPT.replace('# JSONL request loop.', `${mocks}\n# JSONL request loop.`)
+  const script = capability + source.replace('# JSONL request loop.', `${mocks}\n# JSONL request loop.`)
   const result = spawnSync(executable, [
     '-NoProfile', '-NonInteractive',
     ...(process.platform === 'win32' ? ['-STA'] : []),
@@ -66,7 +91,7 @@ function runWorker(executable: string, parser: 'automatic' | 'framework', reques
 describe.skipIf(available.length === 0)('desktop PowerShell JSONL worker', () => {
   for (const { executable, parser } of available) {
     describe(`${executable}/${parser}`, () => {
-      const run = (requests: readonly unknown[], mocks = ''): unknown[] => runWorker(executable, parser, requests, mocks)
+      const run = (requests: readonly unknown[], mocks = '', source = WINDOWS_DESKTOP_SCRIPT): unknown[] => runWorker(executable, parser, requests, mocks, source)
       it('compiles the interop shim and keeps reading after a rejected request', () => {
         const output = run([
           request('arbitrary_script', {}, 'bad'),
@@ -157,6 +182,21 @@ describe.skipIf(available.length === 0)('desktop PowerShell JSONL worker', () =>
         for (const response of output) expect(response).toMatchObject({ ok: false, error: { code: 'WINDOWS_DESKTOP_INVALID_ARGS' } })
       })
 
+      it.each([
+        ['read-only workbooks', '$fakeBook.ReadOnly = $true'],
+        ['merged ranges', '$fakeRange.MergeCells = $true'],
+        ['partly merged ranges', '$fakeRange.MergeCells = $null'],
+      ])('rejects %s before assigning cell values', (_name, state) => {
+        const target = { documentId: 'fake-excel', sheet: 'Sheet1', range: 'A1:B2' }
+        const output = run([
+          request('excel_write', { ...target, values: [[1, 2], [3, 4]] }, 'write'),
+          request('excel_read', target, 'unchanged'),
+        ], `${mockExcel}\n${state}`)
+        expect(output[0]).toMatchObject({ id: 'write', ok: false, error: { code: 'WINDOWS_DESKTOP_INVALID_ARGS' } })
+        expect(output[0]).not.toHaveProperty('error.message', expect.stringContaining('Changes may be partial'))
+        expect(output[1]).toEqual({ id: 'unchanged', ok: true, value: { ...target, values: [['中文', 12], [null, true]] } })
+      })
+
       it('invalidates prior document references when that application is listed again', () => {
         const output = run([
           request('office_list', { application: 'excel' }, 'list'),
@@ -221,6 +261,45 @@ $script:documents['fake-word'] = @{ application = 'word'; document = $book }
         expect(output).toEqual([{ id: 'outline', ok: true, value: { documentId: 'fake-word', headings: [{ level: 1, text: 'Heading' }], truncated: true } }])
       })
 
+      it('keeps complete Unicode characters at the Word text limit', () => {
+        const mockWord = String.raw`
+$paragraph = [pscustomobject]@{ OutlineLevel = 1 }
+$paragraph | Add-Member -MemberType ScriptProperty -Name Range -Value {
+    $range = [pscustomobject]@{ Start = 0; End = 4; Source = 'A😀Z' }
+    $range | Add-Member -MemberType ScriptProperty -Name Text -Value { return $this.Source.Substring($this.Start, $this.End - $this.Start) }
+    return $range
+}
+$paragraphs = [pscustomobject]@{ Count = 1; Paragraph = $paragraph }
+$paragraphs | Add-Member -MemberType ScriptMethod -Name Item -Value { param($index) return $this.Paragraph }
+$script:documents['fake-word'] = @{ application = 'word'; document = [pscustomobject]@{ Name = 'Document1'; Paragraphs = $paragraphs } }
+`
+        const output = run([
+          request('word_outline', { documentId: 'fake-word' }, 'limited', { ...limits, maxTextChars: 2 }),
+          request('word_outline', { documentId: 'fake-word' }, 'complete', { ...limits, maxTextChars: 4 }),
+        ], mockWord)
+        expect(output).toEqual([
+          { id: 'limited', ok: true, value: { documentId: 'fake-word', headings: [{ level: 1, text: 'A' }], truncated: true } },
+          { id: 'complete', ok: true, value: { documentId: 'fake-word', headings: [{ level: 1, text: 'A😀Z' }], truncated: false } },
+        ])
+      })
+
+      it('keeps complete Unicode characters in bounded foreground titles', () => {
+        const source = replaceExternalCalls([
+          ['[DllImport("user32.dll")]\n    private static extern IntPtr GetForegroundWindow();', 'private static IntPtr GetForegroundWindow() { return new IntPtr(123); }'],
+          ['[DllImport("user32.dll", CharSet = CharSet.Unicode)]\n    private static extern int GetWindowTextLengthW(IntPtr window);', 'private static int GetWindowTextLengthW(IntPtr window) { return 4; }'],
+          ['[DllImport("user32.dll", CharSet = CharSet.Unicode)]\n    private static extern int GetWindowTextW(IntPtr window, StringBuilder text, int count);', 'private static int GetWindowTextW(IntPtr window, StringBuilder text, int count) { text.Append("A😀Z".Substring(0, Math.Min(4, count - 1))); return text.Length; }'],
+          ['[DllImport("user32.dll")]\n    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);', 'private static uint GetWindowThreadProcessId(IntPtr window, out uint processId) { processId = 42; return 1; }'],
+        ])
+        const output = run([
+          request('system_query', { query: 'foreground' }, 'limited', { ...limits, maxTextChars: 2 }),
+          request('system_query', { query: 'foreground' }, 'complete', { ...limits, maxTextChars: 4 }),
+        ], '', source)
+        expect(output).toEqual([
+          { id: 'limited', ok: true, value: { query: 'foreground', items: [{ windowHandle: '123', processId: 42, title: 'A', titleTruncated: true }], truncated: true } },
+          { id: 'complete', ok: true, value: { query: 'foreground', items: [{ windowHandle: '123', processId: 42, title: 'A😀Z', titleTruncated: false }], truncated: false } },
+        ])
+      })
+
       it('counts complete UTF-8 responses and resumes after an oversized result', () => {
         const mockCim = String.raw`
 function Get-CimInstance($ClassName, $Property) {
@@ -241,9 +320,60 @@ function Get-CimInstance($ClassName, $Property) {
           request('clipboard_write', { format: 'files', paths: ['\\\\server\\share\\file.txt'] }, 'unc'),
           request('clipboard_write', { format: 'files', paths: ['C:\\file.txt:stream'] }, 'ads'),
           request('clipboard_write', { format: 'html', html: 'Version:1.0\0', text: 'NUL' }, 'nul'),
+          request('clipboard_write', { format: 'files', paths: ['C:\\folder\\..\\file.txt'] }, 'parent'),
+          request('clipboard_write', { format: 'files', paths: ['C:\\folder.\\file.txt'] }, 'ambiguous'),
+          request('clipboard_write', { format: 'files', paths: ['C:\\NUL.txt'] }, 'device'),
         ])
-        expect(output).toHaveLength(4)
+        expect(output).toHaveLength(7)
         for (const response of output) expect(response).toMatchObject({ ok: false, error: { code: 'WINDOWS_DESKTOP_INVALID_ARGS' } })
+      })
+
+      it('checks drive and path components before following clipboard file paths', () => {
+        const source = replaceExternalCalls([
+          ['[IO.Path]::GetFullPath($normalized)', '(Get-TestFullPath $normalized)'],
+          ['New-Object IO.DriveInfo($fullPath.Substring(0, 3))', 'Get-TestDrive ($fullPath.Substring(0, 3))'],
+          ['[IO.Path]::Combine($cursor, $segment)', '(Join-TestPath $cursor $segment)'],
+          ['[IO.File]::GetAttributes($cursor)', '(Get-TestAttributes $cursor)'],
+          ['[IO.File]::Exists($fullPath)', '(Test-TestFile $fullPath)'],
+        ])
+        const mockFiles = String.raw`
+$script:pathCalls = New-Object 'System.Collections.Generic.List[string]'
+function Get-TestFullPath($path) { $script:pathCalls.Clear(); return $path }
+function Get-TestDrive($root) {
+    $script:pathCalls.Add('drive:' + $root)
+    $kind = [IO.DriveType]::Fixed
+    if ($root -eq 'Z:\') { $kind = [IO.DriveType]::Network }
+    if ($root -eq 'U:\') { $kind = [IO.DriveType]::Unknown }
+    return [pscustomobject]@{ DriveType = $kind }
+}
+function Join-TestPath($parent, $name) { return $parent.TrimEnd([char]'\') + '\' + $name }
+function Get-TestAttributes($path) {
+    $script:pathCalls.Add('attributes:' + $path)
+    if ($path -in @('C:\junction', 'C:\files\link.txt')) { return [IO.FileAttributes]::ReparsePoint }
+    return [IO.FileAttributes]::Normal
+}
+function Test-TestFile($path) { $script:pathCalls.Add('exists:' + $path); return $true }
+function Get-CimInstance($ClassName, $Property) {
+    foreach ($call in $script:pathCalls) { [pscustomobject]@{ Name = $call; ProcessId = 1; ParentProcessId = 0; WorkingSetSize = 0 } }
+}
+$local = Get-DesktopClipboardPath 'C:/files/local.txt' 1000
+if ($local -cne 'C:\files\local.txt') { throw 'Local path normalization changed.' }
+if (($script:pathCalls -join '|') -cne 'drive:C:\|attributes:C:\|attributes:C:\files|attributes:C:\files\local.txt|exists:C:\files\local.txt') { throw 'Local path checks ran out of order.' }
+`
+        const paths = ['Z:\\remote.txt', 'U:\\unknown.txt', 'C:\\junction\\remote.txt', 'C:\\files\\link.txt']
+        const output = run(paths.flatMap((path, index) => [
+          request('clipboard_write', { format: 'files', paths: [path] }, `reject-${index}`),
+          request('system_query', { query: 'processes' }, `trace-${index}`),
+        ]), mockFiles, source)
+        const traces = [
+          ['drive:Z:\\'], ['drive:U:\\'],
+          ['drive:C:\\', 'attributes:C:\\', 'attributes:C:\\junction'],
+          ['drive:C:\\', 'attributes:C:\\', 'attributes:C:\\files', 'attributes:C:\\files\\link.txt'],
+        ]
+        for (const [index, calls] of traces.entries()) {
+          expect(output[index * 2]).toMatchObject({ id: `reject-${index}`, ok: false, error: { code: 'WINDOWS_DESKTOP_INVALID_ARGS' } })
+          expect(output[index * 2 + 1]).toMatchObject({ id: `trace-${index}`, ok: true, value: { items: calls.map(name => ({ name })) } })
+        }
       })
     })
   }

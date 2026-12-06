@@ -237,6 +237,21 @@ describe('desktop mutation approval', () => {
     expect(f.invoke).not.toHaveBeenCalled()
   })
 
+  it('uses a late-loaded approval service without changing the offered schemas', async () => {
+    const f = await fixture({ config: { enableMutations: true } })
+    const offered = f.ctx.tools.getAll().map(tool => tool.name)
+    expect(await f.call('windows_excel_write', { ...TARGET, values: VALUES })).toMatchObject({
+      isError: true, error: { info: { code: 'WINDOWS_DESKTOP_APPROVAL_UNAVAILABLE' } },
+    })
+    expect(f.invoke).not.toHaveBeenCalled()
+    await f.ctx.plugin(ApprovalService)
+    f.ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    expect(await f.call('windows_excel_write', { ...TARGET, values: VALUES })).toMatchObject({ isError: false })
+    expect(f.invoke).toHaveBeenCalledOnce()
+    expect(f.decisions).toEqual(['allowed-once'])
+    expect(f.ctx.tools.getAll().map(tool => tool.name)).toEqual(offered)
+  })
+
   it('cannot bypass executor approval through an allow decision in pre-execute policy', async () => {
     const f = await fixture({ config: { enableMutations: true }, approval: 'rejected' })
     f.ctx.on('tools/pre-execute', async () => ({ kind: 'allow' as const }))

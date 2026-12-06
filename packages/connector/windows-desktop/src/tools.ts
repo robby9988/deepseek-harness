@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-user-approval'
+import type ApprovalService from '@deepseek-ai/dsh-user-approval'
 import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { buildHtmlClipboard } from './clipboard.ts'
 import { WindowsDesktopError } from './error.ts'
@@ -73,12 +73,11 @@ function filePaths(paths: string[], config: DesktopConfig): void {
   }
 }
 
-async function approve(ctx: Context, exec: ToolRunContext, reason: { en: string; zh: string }, signal: AbortSignal): Promise<void> {
+async function approve(
+  approval: ApprovalService, exec: ToolRunContext, reason: { en: string; zh: string }, signal: AbortSignal,
+): Promise<void> {
+  signal.throwIfAborted()
   const agent = owner(exec)
-  const approval = ctx.get('approval')
-  if (approval === undefined) {
-    throw new WindowsDesktopError('Desktop writes require an available approval service.', 'WINDOWS_DESKTOP_APPROVAL_UNAVAILABLE')
-  }
   const outcome = await approval.request({
     agent, toolName: exec.name, callId: exec.callId,
     reason: reason.en, displayReason: reason, signal,
@@ -98,7 +97,7 @@ async function approve(ctx: Context, exec: ToolRunContext, reason: { en: string;
 }
 
 /**
- * Register available desktop tools with the plugin lifetime; writes enforce approval in their executors.
+ * Register available desktop tools with the plugin lifetime; writes require a live approval-service generation through dispatch.
  * @param ctx - plugin context carrying tools and optional approval.
  * @param config - resolved acquisition and input budgets.
  * @param capabilities - installed Office applications whose tools can be offered.
@@ -108,6 +107,20 @@ async function approve(ctx: Context, exec: ToolRunContext, reason: { en: string;
 export function registerDesktopTools(
   ctx: Context, config: DesktopConfig, capabilities: DesktopCapabilities, invoke: DesktopInvoke, lifecycle: AbortSignal,
 ): void {
+  let approvalGeneration: { service: ApprovalService; signal: AbortSignal } | undefined
+  if (config.enableMutations) ctx.inject(['approval'], (scope) => {
+    const controller = new AbortController()
+    approvalGeneration = { service: scope.approval, signal: controller.signal }
+    // The dependency scope ends on service replacement as well as removal;
+    // its grants expire even after approval, while a write waits in the worker queue.
+    return () => {
+      approvalGeneration = undefined
+      controller.abort(new WindowsDesktopError(
+        'The approval service was unloaded. Request approval again before retrying this desktop write.',
+        'WINDOWS_DESKTOP_APPROVAL_UNAVAILABLE',
+      ))
+    }
+  })
   const prepare = (args: Record<string, JsonValue>, exec: ToolRunContext) => {
     const signal = AbortSignal.any([exec.signal, lifecycle])
     signal.throwIfAborted()
@@ -125,8 +138,14 @@ export function registerDesktopTools(
     operation: DesktopOperation, args: Record<string, JsonValue>, exec: ToolRunContext, reason: { en: string; zh: string },
   ) => {
     const { agent, signal } = prepare(args, exec)
-    await approve(ctx, exec, reason, signal)
-    return invoke(operation, args, signal, agent)
+    const approval = approvalGeneration
+    if (approval === undefined) {
+      throw new WindowsDesktopError('Desktop writes require an available approval service.', 'WINDOWS_DESKTOP_APPROVAL_UNAVAILABLE')
+    }
+    const combined = AbortSignal.any([signal, approval.signal])
+    await approve(approval.service, exec, reason, combined)
+    combined.throwIfAborted()
+    return invoke(operation, args, combined, agent)
   }
 
   ctx.tools.register(defineTool({

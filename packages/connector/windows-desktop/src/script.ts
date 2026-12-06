@@ -127,10 +127,16 @@ public static class DshWindowsDesktopNative {
         StringBuilder text = new StringBuilder(capacity + 1);
         GetWindowTextW(window, text, capacity + 1);
         GetWindowThreadProcessId(window, out processId);
+        string title = text.ToString();
+        bool truncated = length > maxChars;
+        if (title.Length > 0 && Char.IsHighSurrogate(title[title.Length - 1])) {
+            title = title.Substring(0, title.Length - 1);
+            truncated = true;
+        }
         return new Dictionary<string, object> {
             { "windowHandle", window.ToInt64().ToString() },
-            { "processId", processId }, { "title", text.ToString() },
-            { "titleTruncated", length > maxChars }
+            { "processId", processId }, { "title", title },
+            { "titleTruncated", truncated }
         };
     }
 }
@@ -270,7 +276,7 @@ function Convert-DesktopCell($value, $maxTextChars, $writing) {
         return $value
     }
     if ($value -is [bool]) { return $value }
-    if ($value -is [byte] -or $value -is [short] -or $value -is [int] -or $value -is [long] -or $value -is [double] -or $value -is [decimal]) {
+    if ($value -is [byte] -or $value -is [int16] -or $value -is [int] -or $value -is [long] -or $value -is [double] -or $value -is [decimal]) {
         if ([double]::IsNaN([double]$value) -or [double]::IsInfinity([double]$value)) { Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Cell numbers must be finite.' }
         return $value
     }
@@ -297,6 +303,9 @@ function Invoke-ExcelRange($arguments, $limits, $writing) {
         }
     }
     $entry = Get-DesktopDocument $arguments.documentId 'excel'
+    if ($writing -and [bool]$entry.document.ReadOnly) {
+        Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'The selected workbook is read-only.'
+    }
     $sheets = $null
     $sheet = $null
     $target = $null
@@ -305,6 +314,10 @@ function Invoke-ExcelRange($arguments, $limits, $writing) {
         $sheet = $sheets.Item($arguments.sheet)
         $target = $sheet.Range($arguments.range)
         if ($writing) {
+            $merged = $target.MergeCells
+            if ($null -eq $merged -or [bool]$merged) {
+                Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Writing merged or partly merged cell ranges is not supported.'
+            }
             $script:mutationStarted = $true
             $target.Value2 = $matrix
             return @{ documentId = $arguments.documentId; sheet = $arguments.sheet; range = $arguments.range; updatedCells = $area.cells; saved = $false }
@@ -350,6 +363,10 @@ function Get-WordOutline($arguments, $limits) {
                     $truncated = $true
                 }
                 $text = ([string]$range.Text).TrimEnd([char[]]@([char]13, [char]7))
+                if ($text.Length -gt 0 -and [char]::IsHighSurrogate($text[$text.Length - 1])) {
+                    $text = $text.Substring(0, $text.Length - 1)
+                    $truncated = $true
+                }
                 $headings.Add(@{ level = $level; text = $text })
             } finally {
                 Release-DesktopCom $range
@@ -383,6 +400,39 @@ function New-OutlookDraft($arguments, $limits) {
     }
 }
 
+function Get-DesktopClipboardPath($path, $maxTextChars) {
+    Assert-Text $path $maxTextChars
+    if ($path -cnotmatch '\A[A-Za-z]:[\\/]' -or $path.Substring(2).Contains(':') -or $path -match '[\x00-\x1f*?]') {
+        Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Clipboard files must use local absolute paths without UNC, device prefixes, or alternate data streams.'
+    }
+    $normalized = $path.Replace('/', '\')
+    foreach ($segment in $normalized.Substring(3).Split([char]'\')) {
+        if ($segment -in @('.', '..') -or $segment -match '[. ]\z' -or $segment -match '\A(?:CON|PRN|AUX|NUL|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3])(?:\.|\z)') {
+            Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Clipboard paths cannot contain dot segments, reserved names, or trailing dots or spaces.'
+        }
+    }
+    $fullPath = [IO.Path]::GetFullPath($normalized)
+    $drive = New-Object IO.DriveInfo($fullPath.Substring(0, 3))
+    if ($drive.DriveType -in @([IO.DriveType]::Network, [IO.DriveType]::Unknown, [IO.DriveType]::NoRootDirectory)) {
+        Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Clipboard file paths must use an available local drive.'
+    }
+    # Inspect each prefix before probing the final file, which could follow a network reparse point.
+    $cursor = ''
+    foreach ($segment in (@($fullPath.Substring(0, 3)) + $fullPath.Substring(3).Split([char]'\'))) {
+        if ($segment.Length -eq 0) { continue }
+        if ($cursor.Length -eq 0) { $cursor = $segment } else { $cursor = [IO.Path]::Combine($cursor, $segment) }
+        try { $attributes = [IO.File]::GetAttributes($cursor) }
+        catch { Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'A clipboard path does not exist or cannot be inspected.' }
+        if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Clipboard paths through symbolic links, junctions, or other reparse points are not supported.'
+        }
+    }
+    if (![IO.File]::Exists($fullPath)) {
+        Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Clipboard paths must refer to existing files.'
+    }
+    return $fullPath
+}
+
 function Set-DesktopClipboard($arguments, $limits) {
     if ($arguments.format -ceq 'html') {
         Assert-Fields $arguments @('format', 'html', 'text')
@@ -405,13 +455,9 @@ function Set-DesktopClipboard($arguments, $limits) {
         if ($arguments.paths -isnot [array] -or $arguments.paths.Length -lt 1 -or $arguments.paths.Length -gt $limits.maxItems) {
             Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Expected a bounded nonempty file path list.'
         }
-        foreach ($path in $arguments.paths) {
-            Assert-Text $path $limits.maxTextChars
-            if ($path -cnotmatch '^[A-Za-z]:[\\/]' -or $path.Substring(2).Contains(':') -or ![IO.File]::Exists($path)) {
-                Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Clipboard files must be existing local absolute paths without UNC, device prefixes, or alternate data streams.'
-            }
-        }
-        $itemCount = $arguments.paths.Length
+        $files = New-Object System.Collections.Specialized.StringCollection
+        foreach ($path in $arguments.paths) { [void]$files.Add((Get-DesktopClipboardPath $path $limits.maxTextChars)) }
+        $itemCount = $files.Count
     } else { Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Unsupported clipboard format.' }
     Add-Type -AssemblyName System.Windows.Forms
     $data = New-Object System.Windows.Forms.DataObject
@@ -419,8 +465,6 @@ function Set-DesktopClipboard($arguments, $limits) {
         $data.SetData([Windows.Forms.DataFormats]::Html, $false, $arguments.html)
         $data.SetData([Windows.Forms.DataFormats]::UnicodeText, $false, $arguments.text)
     } else {
-        $files = New-Object System.Collections.Specialized.StringCollection
-        foreach ($path in $arguments.paths) { [void]$files.Add($path) }
         $data.SetFileDropList($files)
     }
     $script:mutationStarted = $true

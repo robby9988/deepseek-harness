@@ -1,6 +1,7 @@
 /** Serialized, bounded JSON requests to a dedicated STA PowerShell process. */
 import { randomUUID } from 'node:crypto'
 import type { Writable } from 'node:stream'
+import { TextDecoder } from 'node:util'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -107,7 +108,7 @@ export class DesktopWorker {
     live.buffer = Buffer.concat([live.buffer, bytes])
     const end = live.buffer.indexOf(10)
     if (end < 0) return
-    const line = live.buffer.subarray(0, end).toString('utf8')
+    const frame = live.buffer.subarray(0, end)
     const remaining = live.buffer.subarray(end + 1)
     const pending = live.pending
     if (pending === undefined || remaining.length > 0) {
@@ -118,6 +119,7 @@ export class DesktopWorker {
     live.buffer = Buffer.alloc(0)
     let value: unknown
     try {
+      const line = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(frame)
       value = JSON.parse(line)
     } catch (cause) {
       this.fail(live, new WindowsDesktopError('Invalid desktop worker JSON.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR', { cause }))
