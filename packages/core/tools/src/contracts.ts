@@ -89,6 +89,18 @@ export interface ToolDefinition extends ToolSchema {
    */
   execute(args: unknown, exec: ToolRunContext): Promise<unknown>
   /**
+   * Optional attempt-scoped preparation hook. Called only after the provider
+   * emits a complete tool-call block and the current ToolStep confirms this
+   * exact definition. It is never tool execution or authorization: implement
+   * only bounded, idempotent, strictly read-only warm-up work. The arguments
+   * are an immutable JSON snapshot but have not yet passed tool validation.
+   * The hook must observe the supplied signal and settle after owned work
+   * reaches quiescence. Failures are ignored and never affect the model stream.
+   * @param args - immutable parsed model arguments, not yet schema validated.
+   * @param signal - attempt-owned cancellation, aborted when the attempt is abandoned or tool batch settles.
+   */
+  prefetch?(args: unknown, signal: AbortSignal): Promise<void>
+  /**
    * Install execution-prepared content before `tools/post-execute` policies.
    * The callback is captured when the call starts and runs once for a
    * normalized outcome entering post-execute. Policy replacements remain
