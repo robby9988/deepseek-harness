@@ -71,7 +71,20 @@
 }
 
 .thinkBody {
-  /* Indent under the title, which starts at leading (16 + delta) + gap 6. */
-  padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px));
+  /* Vernier Marginalia Spine: a 1.5px archival rule anchors chain-of-thought under the leading icon. */
+  margin-left: calc(7px + var(--dsh-content-font-delta, 0px) * 0.5);
+  padding: 4px 0 6px calc(15px + var(--dsh-content-font-delta, 0px) * 0.5);
+  border-left: 1.5px solid var(--dsw-alias-border-l2);
   min-width: 0;
+  transition: border-color 160ms var(--ds-ease-detent);
+}
+
+.root:has([data-streaming]) .thinkBody {
+  border-left-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 48%, var(--dsw-alias-border-l2));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinkBody {
+    transition: none;
+  }
 }
