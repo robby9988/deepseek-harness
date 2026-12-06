@@ -52,6 +52,27 @@ export interface ToolGuidance {
   readonly retirement?: string
 }
 
+/** One caller's prepared read acquisition that may join an identical active read in its batch. */
+export interface PreparedToolRead {
+  /** Exact captured provider or authority owner; different identities never share an acquisition. */
+  readonly scope: object
+  /**
+   * Equality key for prepared inputs, including resolved working directory and
+   * any input choice not fixed by the definition and captured scope. Matching
+   * arguments alone do not make different prepared inputs interchangeable.
+   */
+  readonly key: string
+  /**
+   * Acquire the canonical value using only prepared inputs and captured provider
+   * state. It must not depend on call identity, defer context, conclude a turn,
+   * or record caller-specific observations. The promise settles only after
+   * owned work reaches quiescence, including after cancellation.
+   * @param signal - shared cancellation, aborted when every participant cancels.
+   * @returns the canonical value declared by the tool's output schema.
+   */
+  run(signal: AbortSignal): Promise<unknown>
+}
+
 /** A registered tool: its schema plus the execution function. */
 export interface ToolDefinition extends ToolSchema {
   /** Mandatory canonical output declaration. */
@@ -104,6 +125,25 @@ export interface ToolDefinition extends ToolSchema {
    * than `ctx.tools` ignore it.
    */
   readonly guidance?: ToolGuidance
+  /**
+   * Opt-in resource scheduling declaration for sibling calls in one batch.
+   * Reads may overlap reads; writes exclude calls touching the same resources.
+   * Declaring this asserts that body and result-policy effects commute for
+   * disjoint resources and do not mutate unrelated parent-owned state. Omission
+   * preserves `isConcurrencySafe` classification. Deployment configuration
+   * controls resource scheduling; this metadata is never model-visible.
+   */
+  readonly accessMode?: 'read' | 'write'
+  /**
+   * Pure resource classifier used with `accessMode`. Names must be canonical
+   * within the batch, include the provider namespace, and cover aliases and
+   * every affected resource. The executor does not infer filesystem paths.
+   * Omission or an empty set covers every resource; `*` explicitly does the
+   * same. A global write or a failed classifier remains an exclusive barrier.
+   * @param args - parsed arguments; `defineTool` validates before calling.
+   * @returns all resources needed through ordered result settlement.
+   */
+  lockKeys?(args: unknown): readonly string[]
   /**
    * Pure synchronous classifier for overlap with sibling tool calls. Only
    * `true` opts in; omission, exceptions, non-`true` returns, and invalid

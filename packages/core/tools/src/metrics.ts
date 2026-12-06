@@ -23,8 +23,10 @@ export interface ToolExecutionMetrics {
   readonly callId: ToolCallId
   readonly rootCallId: ToolCallId
   readonly isError: boolean
-  /** Whether the registered body was invoked, including a body that rejected its own arguments. */
+  /** Whether execute or prepareRead was invoked, including rejection of its own arguments. */
   readonly dispatched: boolean
+  /** Whether this call joined another in-flight prepared read in its native batch. */
+  readonly singleflightHit: boolean
   readonly phasesMs: ToolExecutionPhases
 }
 
@@ -70,10 +72,11 @@ export class ToolTimingSpan {
    * @param identity - call identity and final outcome, without arguments or result content.
    * @returns a deeply frozen process-local timing event.
    */
-  finish(identity: Omit<ToolExecutionMetrics, 'phasesMs'>): ToolExecutionMetrics {
+  finish(identity: Omit<ToolExecutionMetrics, 'phasesMs' | 'singleflightHit'>): ToolExecutionMetrics {
     this.enter(this.phase)
     return Object.freeze({
       ...identity,
+      singleflightHit: this.singleflightHit,
       phasesMs: Object.freeze({ ...this.phases, total: this.changedAt - this.startedAt }),
     })
   }
