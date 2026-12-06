@@ -51,6 +51,10 @@ Once a session exists, consumers can open a session and receive its id and bound
 
 Every session is owned by the exact agent that opened it. Operations that name a session are rejected when the caller is not that agent, so the model cannot reach another agent's terminal even if it learns the id. An optional session `name` is owner-local display metadata — labels such as `main` or `gdb` — and is unique only within its owner.
 
+### Readiness hints
+
+A consumer can supply `TerminalSendRequest.promptAfter` with a unique literal output line for that send. A supporting backend requires that line and the subsequent complete controlled prompt before returning `stdin_read`, and can check this evidence as output arrives. Silence, timeout, exit, and cancellation still bound the wait. The marker alone does not establish process exit. Omit the hint for ordinary interactive input waits; a backend may ignore it. The [shell backend](../terminal-bash/README.md#readiness-model) owns matching, protocol draining, and cancellation behavior; the [shared type](src/types.ts) defines the accepted marker text.
+
 ### Observable outcomes and failures
 
 A successful open returns the session id, type, pid when the backend has one, status, and a bounded startup message. Sends settle with a wait reason: `stdin_read` (the shell is waiting for input), `inferred_idle` (output silence), `timeout`, or `session_exit` (the top-level shell exited). Failures carry stable machine-routable codes: a missing backend type (`NO_BACKEND`), an unknown session (`NO_SESSION`), another agent's session (`FOREIGN_SESSION`), a second concurrent send (`SEND_ACTIVE`), or an owner that is no longer live (`OWNER_NOT_LIVE`). Backend setup failures reject the open before anything is published, and a failed cleanup rejects the close rather than claiming success.

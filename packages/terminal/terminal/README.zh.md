@@ -51,6 +51,10 @@ kind: "package-reference"
 
 每个会话都由打开它的确切 agent 拥有。凡是指名会话的操作，只要调用方不是该 agent 就会被拒绝，因此即使模型获知另一个 agent 的会话 id，也无法操作其终端。可选的会话 `name` 是所有者本地的显示元数据——例如 `main` 或 `gdb` 这样的标签——并且只在所有者范围内唯一。
 
+### 就绪检查提示
+
+消费方可在 `TerminalSendRequest.promptAfter` 中提供该次发送独有的字面输出行。支持此提示的后端只有收到该行及其后的完整受控提示符，才返回 `stdin_read`，并可随输出到达检查这些证据。静默、超时、退出与取消仍为等待提供上界。标记本身不代表进程退出。普通交互式输入等待应省略此提示；后端也可以忽略它。[shell 后端](../terminal-bash/README.zh.md#readiness-model)负责匹配、协议排空与取消行为；[共享类型](src/types.ts)定义可接受的标记文本。
+
 ### 可观察结果与失败
 
 成功打开会返回会话 id、类型、后端提供的 pid（如有）、状态与有界启动消息。发送以等待原因结算：`stdin_read`（shell 正在等待输入）、`inferred_idle`（输出静默）、`timeout` 或 `session_exit`（顶层 shell 已退出）。失败携带稳定的机器可路由错误码：后端类型缺失（`NO_BACKEND`）、会话未知（`NO_SESSION`）、属于其他 agent 的会话（`FOREIGN_SESSION`）、并发第二次发送（`SEND_ACTIVE`），或所有者不再存活（`OWNER_NOT_LIVE`）。后端设置失败会在发布任何内容之前拒绝打开；清理失败会拒绝关闭，而不是声称成功。

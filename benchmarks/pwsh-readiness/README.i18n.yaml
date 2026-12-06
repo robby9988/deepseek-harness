@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write benchmarks/pwsh-readiness/README.md
+/persistent-powershell-readiness-benchmarks:
+  en: 3b1dd17111f1248b
+  zh: 6faf953908ca5c1c
+/persistent-powershell-readiness-benchmarks/summary:
+  en: 3eff0fa8925b37b0
+  zh: 7c57d3035f83d6d9
+/persistent-powershell-readiness-benchmarks/run:
+  en: 373627bb812aa16c
+  zh: 3970be0c94517d4d
+/persistent-powershell-readiness-benchmarks/workload:
+  en: 9f1d6fce3ecf9640
+  zh: 12c8c005a5e92265
+/persistent-powershell-readiness-benchmarks/measurements:
+  en: 5a19d552ae62144f
+  zh: 15c7a4b3c28965dd
+/persistent-powershell-readiness-benchmarks/interpretation:
+  en: 60f5fc2831fee21a
+  zh: 4d03fda3311776ba

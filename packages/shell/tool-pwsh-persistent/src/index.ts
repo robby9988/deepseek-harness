@@ -32,11 +32,13 @@ interface ResolvedConfig {
   timeoutMs: number
   maxOutputChars: number
   description: string
+  eventDrivenReadiness: boolean
 }
 
 interface CommandMarkers {
   start: string
   end: string
+  promptAnchor?: string
 }
 
 interface RetainedOutput {
@@ -62,11 +64,12 @@ function maybeTruncate(content: string, maxOutputChars: number, incomplete = fal
     : truncateWithoutSplittingSurrogatePair(content, maxOutputChars) + TRUNCATED_MESSAGE
 }
 
-function markers(): CommandMarkers {
+function markers(eventDrivenReadiness: boolean): CommandMarkers {
   const nonce = randomUUID()
   return {
     start: `__DSH_PERSISTENT_PWSH_START_${nonce}__`,
     end: `__DSH_PERSISTENT_PWSH_END_${nonce}:`,
+    ...eventDrivenReadiness ? { promptAnchor: `__DSH_PERSISTENT_PWSH_READY_${nonce}__` } : {},
   }
 }
 
@@ -96,7 +99,10 @@ function wrapCommand(command: string, marker: CommandMarkers): string {
   // regex needs digits immediately after it and the echo continues with
   // quote characters.
   const body = quoteForPwsh(command)
-  return `Write-Output '${marker.start}'; $LASTEXITCODE = $null; $__s = 1; try { Invoke-Expression "${body}"; $__ok = $? } catch { $__ok = $false }; if ($null -ne $LASTEXITCODE) { $__s = [int]$LASTEXITCODE } else { $__s = if ($__ok) { 0 } else { 1 } }; Write-Output ('${marker.end}' + $__s)`
+  const anchor = marker.promptAnchor
+  // Split the literal so echoed input can never contain the complete READY line.
+  const ready = anchor === undefined ? '' : `; Write-Output ('${anchor.slice(0, 24)}' + '${anchor.slice(24)}')`
+  return `Write-Output '${marker.start}'; $LASTEXITCODE = $null; $__s = 1; try { Invoke-Expression "${body}"; $__ok = $? } catch { $__ok = $false }; if ($null -ne $LASTEXITCODE) { $__s = [int]$LASTEXITCODE } else { $__s = if ($__ok) { 0 } else { 1 } }; Write-Output ('${marker.end}' + $__s)${ready}`
 }
 
 function trimTrailingNewline(text: string): string {
@@ -135,6 +141,12 @@ function partialOutput(
   fallback: string,
   fallbackTruncated = false,
 ): CapturedOutput {
+  // The deadline can win after END and READY reached scrollback. Reuse the
+  // completed slice so the opt-in protocol line cannot leak into that result.
+  if (marker.promptAnchor !== undefined) {
+    const complete = commandOutput(snapshot, marker, wrapper)
+    if (complete !== undefined) return complete
+  }
   const startMarker = snapshot.text.lastIndexOf(marker.start)
   if (startMarker >= 0) {
     return {
@@ -324,7 +336,7 @@ async function executeCommand(
     if (upstream.aborted && error === upstream.reason) return ''
     throw error
   }
-  const marker = markers()
+  const marker = markers(config.eventDrivenReadiness)
   const wrapped = wrapCommand(command, marker)
   let first = true
   let fallback = ''
@@ -348,6 +360,7 @@ async function executeCommand(
         text: first ? wrapped : '',
         submit: first,
         signal: commandDeadline.signal,
+        ...marker.promptAnchor === undefined ? {} : { promptAfter: marker.promptAnchor },
       })
       first = false
       result = await operation.done
@@ -464,6 +477,8 @@ export interface Config {
   maxOutputChars?: number
   /** Model-facing tool description; deployments may describe their environment. */
   description?: string
+  /** Skip the prompt idle fence after verified per-command readiness (default false). */
+  eventDrivenReadiness?: boolean
 }
 
 /** Runtime configuration schema for the persistent pwsh tool. */
@@ -472,6 +487,7 @@ export const Config: z<Config> = z.object({
   timeoutMs: z.number().default(300_000),
   maxOutputChars: z.number().default(16_000),
   description: z.string().default(DEFAULT_DESCRIPTION),
+  eventDrivenReadiness: z.boolean().default(false),
 })
 
 /** Register one owner-scoped persistent `pwsh` tool. */
@@ -481,6 +497,7 @@ export function apply(ctx: Context, config: Config): void {
     timeoutMs: config.timeoutMs ?? 300_000,
     maxOutputChars: config.maxOutputChars ?? 16_000,
     description: config.description ?? DEFAULT_DESCRIPTION,
+    eventDrivenReadiness: config.eventDrivenReadiness ?? false,
   }
   if (resolved.backendType.trim().length === 0) {
     throw new Error('tool-pwsh-persistent: backendType must be non-empty')

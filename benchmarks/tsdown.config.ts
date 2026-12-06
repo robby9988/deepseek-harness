@@ -44,6 +44,13 @@ const shared = {
 export default defineConfig([
   {
     ...shared,
+    entry: { 'pwsh-readiness.worker': 'pwsh-readiness/pwsh-readiness.worker.ts' },
+    outDir: '.dsh-build/pwsh-readiness',
+    clean: true,
+    tsconfig: 'tsconfig.host.json',
+  },
+  {
+    ...shared,
     entry: {
       'tool-execution.worker': 'tool-execution/tool-execution.worker.ts',
       'stdout-fixture': 'tool-execution/stdout-fixture.ts',

@@ -15,6 +15,7 @@ import type {
   TerminalReadRequest,
   TerminalSendOperation,
   TerminalSendRequest,
+  TerminalSendResult,
   TerminalSessionStatus,
   TerminalSignal,
   TerminalWaitReason,
@@ -107,6 +108,7 @@ type StubMode =
   | 'empty-page-after-latest'
   | 'paged-scrollback'
   | 'with-echo'
+  | 'with-readiness'
   | 'exit-after-send'
   | 'prompt-collision'
 
@@ -175,10 +177,11 @@ class StubTerminalSession implements TerminalBackendSession {
     this.pendingText = ''
     const start = START_PATTERN.exec(sent)?.[0]
     const end = END_PATTERN.exec(sent)?.[0]
+    const ready = request.promptAfter === undefined ? '' : `${request.promptAfter}\n`
     if (this.mode === 'with-echo') {
       // The PSReadLine echo renders the submitted wrapper before the real
       // markers; the tool must strip it from the captured result.
-      const output = `${sent}\n${start ?? ''}\nhello from stub\n${end ?? ''}0\n${this.motd}`
+      const output = `${sent}\n${start ?? ''}\nhello from stub\n${end ?? ''}0\n${ready}${this.motd}`
       this.scrollback += output
       return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
     }
@@ -229,7 +232,7 @@ class StubTerminalSession implements TerminalBackendSession {
         : this.mode === 'prompt-collision' ? this.motd
           : 'hello from stub'
     const exitCode = this.mode === 'nonzero' ? 7 : 0
-    const output = `${start ?? ''}\n${commandOutput}\n${end ?? ''}${exitCode}\n${this.motd}`
+    const output = `${start ?? ''}\n${commandOutput}\n${end ?? ''}${exitCode}\n${this.mode === 'with-readiness' ? ready : ''}${this.motd}`
     this.scrollback += output
     if (this.mode === 'exit' || this.mode === 'signal-exit' || this.mode === 'unknown-exit') {
       const exitedOutput = `${start ?? ''}\nhello from stub\n`
@@ -366,15 +369,75 @@ describe('tool-pwsh-persistent', () => {
     expect(ctx.tools.get('pwsh')).toBeUndefined()
   })
 
-  it('strips the echoed wrapper from captured output', async () => {
-    const { ctx, owner, stub } = await setup({ backendType: 'stub' })
+  it.each([false, true])('strips the echoed wrapper from captured output with event-driven readiness %s', async (eventDrivenReadiness) => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', eventDrivenReadiness })
     await call(ctx, owner, 'warm up')
     stub.sessions[0]!.mode = 'with-echo'
     const result = text(await call(ctx, owner, 'Write-Output hi'))
     expect(result).toBe('hello from stub')
     expect(result).not.toContain('__DSH_PERSISTENT_PWSH_START_')
     expect(result).not.toContain('__DSH_PERSISTENT_PWSH_END_')
+    expect(result).not.toContain('__DSH_PERSISTENT_PWSH_READY_')
     expect(result).not.toContain('Invoke-Expression')
+  })
+
+  it.each([undefined, false])('omits readiness hints when the flag is %s', async (eventDrivenReadiness) => {
+    const { ctx, owner } = await setup({
+      backendType: 'stub',
+      ...eventDrivenReadiness === undefined ? {} : { eventDrivenReadiness },
+    })
+    const sends = vi.spyOn(ctx.terminals, 'startSend')
+    expect(text(await call(ctx, owner, 'Write-Output one'))).toBe('hello from stub')
+    expect(text(await call(ctx, owner, 'Write-Output two'))).toBe('hello from stub')
+    expect(sends).toHaveBeenCalledTimes(2)
+    for (const [, , request] of sends.mock.calls) {
+      expect(request).not.toHaveProperty('promptAfter')
+      expect(request.text).not.toContain('__DSH_PERSISTENT_PWSH_READY_')
+    }
+  })
+
+  it('uses a fresh literal readiness line per call without putting that line in the echoed input', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', eventDrivenReadiness: true }, 'with-readiness')
+    const sends = vi.spyOn(ctx.terminals, 'startSend')
+    expect(text(await call(ctx, owner, 'Write-Output one'))).toBe('hello from stub')
+    expect(text(await call(ctx, owner, 'Write-Output two'))).toBe('hello from stub')
+    expect(stub.sessions).toHaveLength(1)
+    expect(sends).toHaveBeenCalledTimes(2)
+    const anchors: string[] = []
+    for (const [, , request] of sends.mock.calls) {
+      const anchor = request.promptAfter
+      expect(anchor).toMatch(/^__DSH_PERSISTENT_PWSH_READY_[a-f0-9-]+__$/)
+      if (anchor === undefined) throw new Error('enabled command did not carry its readiness anchor')
+      anchors.push(anchor)
+      expect(anchor.length).toBeLessThanOrEqual(128)
+      expect(request.text).not.toContain(anchor)
+      expect(request.text).toMatch(END_PATTERN)
+      expect(request).toMatchObject({ submit: true })
+    }
+    expect(new Set(anchors).size).toBe(2)
+  })
+
+  it.each([
+    ['normal', 'hello from stub'],
+    ['nonzero', '[exit code: 7]'],
+  ] as const)('keeps %s output when an older provider ignores the readiness hint', async (mode, expected) => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', eventDrivenReadiness: true }, mode)
+    const sends = vi.spyOn(ctx.terminals, 'startSend')
+    const result = await call(ctx, owner, 'Write-Output compatible')
+    expect(result.isError).not.toBe(true)
+    expect(text(result)).toBe(expected)
+    expect(sends.mock.calls[0]?.[2].promptAfter).toBeDefined()
+    expect(stub.sessions).toHaveLength(1)
+    expect(stub.sessions[0]?.closed).toEqual([])
+  })
+
+  it('preserves partial output presentation when a legacy provider returns only a prompt', async () => {
+    const legacy = await setup({ backendType: 'stub' }, 'prompt-only')
+    const baseline = await call(legacy.ctx, legacy.owner, 'bad {')
+    const hinted = await setup({ backendType: 'stub', eventDrivenReadiness: true }, 'prompt-only')
+    const result = await call(hinted.ctx, hinted.owner, 'bad {')
+    expect(result.isError).toBe(baseline.isError)
+    expect(result.content).toEqual(baseline.content)
   })
 
   it("preserves command output that equals the backend's prompt text", async () => {
@@ -609,6 +672,52 @@ describe('tool-pwsh-persistent', () => {
     expect(text(result)).toContain('partial output')
     expect(text(result)).toContain('next pwsh call starts from the workspace')
     expect(stub.sessions[0]?.closed).toContain('persistent pwsh command timed out')
+  })
+
+  it('keeps completed output and status without protocol markers when the hinted send reaches its deadline', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', timeoutMs: 1_000, eventDrivenReadiness: true })
+    await call(ctx, owner, 'warm up')
+    const session = stub.sessions[0]!
+    const submitted = Promise.withResolvers<TerminalSendRequest>()
+    vi.spyOn(session, 'startSend').mockImplementationOnce((request) => {
+      const start = START_PATTERN.exec(request.text)?.[0]
+      const end = END_PATTERN.exec(request.text)?.[0]
+      const output = `${start ?? ''}\ncompleted output\n${end ?? ''}7\n${request.promptAfter ?? ''}\n${session.motd}`
+      session.scrollback += output
+      const done = new Promise<TerminalSendResult>((resolve) => {
+        request.signal?.addEventListener('abort', () => {
+          resolve({ viewport: output, waitReason: 'stdin_read', sessionStatus: session.status(), truncated: false })
+        }, { once: true })
+      })
+      submitted.resolve(request)
+      return { done, readOutput: () => ({ delta: '', truncated: false }), cancel: () => false }
+    })
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    const running = call(ctx, owner, 'completed before prompt readiness', controller.signal)
+    let settled = false
+    void running.then(() => { settled = true })
+    try {
+      const request = await submitted.promise
+      expect(request.promptAfter).toBeDefined()
+      expect(session.scrollback).toContain(`${request.promptAfter}\n`)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      const result = await running
+      expect(result.isError).not.toBe(true)
+      expect(text(result)).toBe([
+        'Your command timed out after 1 seconds or experienced an OOM error. Below is partial output:',
+        'completed output',
+        '[exit code: 7]',
+        'The persistent pwsh shell was reset; the next pwsh call starts from the workspace with a fresh current directory and environment.',
+      ].join('\n'))
+      expect(session.closed).toContain('persistent pwsh command timed out')
+    } finally {
+      controller.abort(new Error('deadline test cleanup'))
+      await running
+      vi.useRealTimers()
+    }
   })
 
   it.each(['wait-for-abort', 'end-on-abort'] as const)(

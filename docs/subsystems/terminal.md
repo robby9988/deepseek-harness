@@ -60,6 +60,31 @@ interface TerminalBackendSession {
 
 One live session accepts one active send. Its operation exposes a consuming output cursor for generic background jobs and one terminal result for a foreground caller. `TerminalReadResult` separately pages the bounded session scrollback.
 
+`promptAfter` optionally identifies a unique output line before the next controlled prompt. A supporting backend requires that line and subsequent complete prompt for `stdin_read`, after protocol draining and foreground checks, and can check them without its normal idle delay. Silence, timeout, exit, and cancellation still bound the wait; omit the hint for ordinary interactive stdin readiness. Other backends may ignore it. The hint creates no additional wait reason. The shell backend rejects invalid marker text with `TerminalError` code `INVALID_PROMPT_ANCHOR` before reserving or writing a send. Its [readiness model](../../packages/terminal/terminal-bash/README.md#readiness-model) defines matching and cancellation behavior.
+
+```ts type-equiv
+/** Input for one line-oriented terminal interaction. */
+interface TerminalSendRequest {
+  /** UTF-8 text to write. */
+  text: string
+  /** Whether to write the backend's Enter sequence after {@link text}. */
+  submit: boolean
+  /** Cancellation for the wait; backends also interrupt the foreground command. */
+  signal?: AbortSignal
+  /**
+   * Optional per-send literal line emitted before the next controlled prompt.
+   * Supporting backends require the line and subsequent complete prompt for
+   * `stdin_read`, after draining terminal replies and verifying foreground
+   * ownership, without the prompt's idle fence. Other backends may ignore it.
+   * Use a unique marker of 1–128 UTF-16 code units without C0 controls or DEL.
+   * The complete output line may have trailing ASCII spaces before its newline.
+   * Silence, timeout, exit, and cancellation still bound the wait. Omit the hint
+   * for interactive stdin readiness or to preserve the backend's existing path.
+   */
+  promptAfter?: string
+}
+```
+
 ```ts type-equiv
 /** Live backend-owned send; exactly one may be active per PTY session. */
 interface TerminalSendOperation {
