@@ -39,6 +39,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ReactLoopInbox, type InboxProjectionState } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
+import { AttemptPrefetcher } from './prefetch.ts'
 
 /** Projected facts consumed by this driver; registration stays with the factory. */
 interface LoopProjections {
@@ -466,6 +467,7 @@ export class ReactLoopAgent implements Agent {
         step,
         (frame) => { this.dispatch.emit('agent/assistant-stream', { frame }) },
       )
+      const prefetcher = new AttemptPrefetcher(signal)
       let started = false
       try {
         const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request)
@@ -475,9 +477,23 @@ export class ReactLoopAgent implements Agent {
         for await (const chunk of stream) {
           signal.throwIfAborted()
           live.push(chunk)
+          if (chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
+            try {
+              const definition = this.loopCtx.tools.get(chunk.block.name, this)
+              if (definition !== undefined && decision.toolStep.declares(definition) && definition.prefetch !== undefined) {
+                const args: unknown = JSON.parse(chunk.block.arguments)
+                if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
+                  prefetcher.offer(chunk.block.id, warm => definition.prefetch!(deepFreeze(args), warm))
+                }
+              }
+            } catch {
+              // Speculative preparation is best-effort and cannot affect stream delivery.
+            }
+          }
         }
         signal.throwIfAborted()
       } catch (error: unknown) {
+        prefetcher.dispose()
         if (!started) throw error
         try {
           if (signal.aborted) {
@@ -522,6 +538,7 @@ export class ReactLoopAgent implements Agent {
       try {
         const finish = live.finish
         if (finish.kind === 'error' || finish.kind === 'aborted') {
+          prefetcher.dispose()
           live.settle(
             'assistant/attempt',
             () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
@@ -562,10 +579,10 @@ export class ReactLoopAgent implements Agent {
             stream: live.stream,
           }, { surfaceOp: 'append' }).seq,
         )
-        if (finish.kind === 'max-tokens') return { kind: 'max-tokens' }
+        if (finish.kind === 'max-tokens') { prefetcher.dispose(); return { kind: 'max-tokens' } }
 
         const toolCalls = message.content.filter(block => block.type === 'tool-call')
-        if (toolCalls.length === 0) return { kind: 'completed' }
+        if (toolCalls.length === 0) { prefetcher.dispose(); return { kind: 'completed' } }
         const maxParallelToolCalls = this.loopCtx.agentLoop.config.maxParallelToolCalls.get()
         try {
           const result = await this.loopCtx.tools.execute({
@@ -582,8 +599,11 @@ export class ReactLoopAgent implements Agent {
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
           }
           throw error.cause
+        } finally {
+          prefetcher.dispose()
         }
       } catch (error: unknown) {
+        prefetcher.dispose()
         if (!live.ended) live.abandon()
         throw error
       }
