@@ -92,8 +92,6 @@ export interface StdioConfig {
   reconnect?: ReconnectConfig
   /** Start transport immediately (`eager`) or wait for the explicit connect tool (`on-demand`, default `eager`). */
   connectionMode: 'eager' | 'on-demand'
-  /** Start transport immediately (`eager`) or wait for the explicit connect tool (`on-demand`, default `eager`). */
-  connectionMode: 'eager' | 'on-demand'
   /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
@@ -134,6 +132,8 @@ export interface StreamableHttpConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
+  /** Start transport immediately (`eager`) or wait for the explicit connect tool (`on-demand`, default `eager`). */
+  connectionMode: 'eager' | 'on-demand'
   /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
