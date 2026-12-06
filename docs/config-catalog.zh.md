@@ -2357,7 +2357,7 @@ export interface Config {
    * `on-demand` (default) lists a prompt catalog; `search` discovers bounded pages;
    * both load selected tools per agent. `eager` sends all definitions.
    */
-  /** Defer transport startup until the server's explicit connect tool is called; default `eager`. */
+  /** `eager` 在启动时连接；`on-demand` 等待显式连接工具调用，默认 `eager`。 */
   connectionMode: 'eager' | 'on-demand'
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Optional search page item limit; the MCP client defaults to 20. */
