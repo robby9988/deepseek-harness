@@ -126,7 +126,7 @@
 
 .markActive::before {
   transform: translateY(-50%) scaleX(1);
-  background: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-state-business-primary);
 }
 
 /* Keyboard focus outranks both resting states: the tick takes the brand color
@@ -195,8 +195,8 @@
 }
 
 @keyframes dsh-turn-preview-enter {
-  from { opacity: 0; transform: translateX(-4px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translateX(-4px) scale(0.97); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
 }
 
 @keyframes dsh-turn-mark-busy {
