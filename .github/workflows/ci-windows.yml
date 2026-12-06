@@ -264,6 +264,7 @@ jobs:
           packages/subprocess/subprocess-local/tests/native-windows.spec.ts
           packages/subprocess/subprocess-local/tests/control.spec.ts
           packages/connector/windows-desktop/tests/windows.spec.ts
+          packages/connector/windows-desktop/tests/scripts.spec.ts
 
   # Stable required check for the Windows lanes, with the same semantics as
   # ci.yml's "all checks passed": every blocking job in THIS workflow is

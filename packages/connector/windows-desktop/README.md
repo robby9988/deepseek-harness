@@ -87,7 +87,7 @@ The worker preserves exact document COM references between calls and releases tr
 | [script.ts](src/script.ts) | Allowlisted Office, clipboard, and CIM operations. |
 | [clipboard.ts](src/clipboard.ts) | CF_HTML byte framing. |
 
-Package tests cover the real Loader and Session tool pipeline with external process/model fixtures. The native Windows smoke is read-only, runs in the blocking native test job in [Windows CI](../../../.github/workflows/ci-windows.yml), and self-skips elsewhere. PowerShell protocol tests execute the actual script with mock Office/CIM objects when a PowerShell executable is available. Real Office attachment, clipboard persistence, permission differences, and user dialogs still require Windows acceptance checks; these tests do not establish the roadmap's latency targets.
+Package tests cover the real Loader and Session tool pipeline with external process/model fixtures. The native Windows smoke is read-only, runs in the blocking native test job in [Windows CI](../../../.github/workflows/ci-windows.yml), and self-skips elsewhere. The same blocking job also selects the PowerShell protocol tests, which execute the actual script with mock Office/CIM objects for each available Windows PowerShell or PowerShell 7 executable. Real Office attachment, clipboard persistence, permission differences, and user dialogs still require Windows acceptance checks; these tests do not establish the roadmap's latency targets.
 
 </details>
 

@@ -87,7 +87,7 @@ JSON 解码保留字符串，包括看起来像时间戳的文本。有相应参
 | [script.ts](src/script.ts) | 白名单内的 Office、剪贴板和 CIM 操作。 |
 | [clipboard.ts](src/clipboard.ts) | CF_HTML 字节封装。 |
 
-包测试使用外部进程/模型夹具覆盖真实 Loader 与 Session 工具管道。原生 Windows 冒烟测试只读，纳入 [Windows CI](../../../.github/workflows/ci-windows.yml) 的阻塞性原生测试任务，在其他系统上自行跳过。有可用 PowerShell 时，协议测试使用 Mock Office/CIM 对象执行实际脚本。真实 Office 连接、剪贴板持久性、权限差异和用户弹窗仍需要 Windows 验收；这些测试不能证明路线图中的延迟目标。
+包测试使用外部进程/模型夹具覆盖真实 Loader 与 Session 工具管道。原生 Windows 冒烟测试只读，纳入 [Windows CI](../../../.github/workflows/ci-windows.yml) 的阻塞性原生测试任务，在其他系统上自行跳过。同一阻塞任务也选入 PowerShell 协议测试，针对每个可用的 Windows PowerShell 或 PowerShell 7 可执行文件，使用 mock Office/CIM 对象执行实际脚本。真实 Office 连接、剪贴板持久性、权限差异和用户弹窗仍需要 Windows 验收；这些测试不能证明路线图中的延迟目标。
 
 </details>
 
