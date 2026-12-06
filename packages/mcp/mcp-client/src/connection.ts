@@ -115,9 +115,7 @@ export interface ConnectionOutcome {
 /** Handle for one plugin instance's supervised connection. */
 export interface ConnectionHandle extends ServerContext {
   /**
-   * Settles when the first connection attempt completes or the instance is disposed.
-   * The supervisor applies its retry or credential-wait policy; the caller
-   * decides whether a failed startup is fatal via `failOnStartupError`.
+   * Settles when plugin activation is ready or the instance is disposed. In `connectionMode: on-demand`, activation is ready before a transport is created; the registered connect tool owns the first attempt. In `eager` mode, this retains the original first-attempt semantics.
    */
   ready: Promise<ConnectionOutcome>
   /**
@@ -129,9 +127,9 @@ export interface ConnectionHandle extends ServerContext {
 }
 
 /**
- * Start the supervised connection for one MCP server and keep it alive per
- * the reconnect policy. The first attempt starts in a microtask; the caller
- * must register disposal before yielding.
+ * Create the supervised connection for one MCP server and keep it alive per
+ * the reconnect policy. Eager mode starts the first attempt in a microtask;
+ * on-demand mode starts it only when the registered connect tool is called.
  *
  * @param ctx - Cordis context providing the `tools` registry and logger.
  * @param config - Resolved plugin config selecting the transport and server identity.
