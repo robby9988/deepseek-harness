@@ -17,6 +17,7 @@
  */
 
 import { Client } from '@modelcontextprotocol/client'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { assertNever, deepEqualJson, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ServerContext } from './server-context.ts'
@@ -114,9 +115,7 @@ export interface ConnectionOutcome {
 /** Handle for one plugin instance's supervised connection. */
 export interface ConnectionHandle extends ServerContext {
   /**
-   * Settles when the first connection attempt completes or the instance is disposed.
-   * The supervisor applies its retry or credential-wait policy; the caller
-   * decides whether a failed startup is fatal via `failOnStartupError`.
+   * Settles when plugin activation is ready or the instance is disposed. In `connectionMode: on-demand`, activation is ready before a transport is created; the registered connect tool owns the first attempt. In `eager` mode, this retains the original first-attempt semantics.
    */
   ready: Promise<ConnectionOutcome>
   /**
@@ -128,9 +127,9 @@ export interface ConnectionHandle extends ServerContext {
 }
 
 /**
- * Start the supervised connection for one MCP server and keep it alive per
- * the reconnect policy. The first attempt starts in a microtask; the caller
- * must register disposal before yielding.
+ * Create the supervised connection for one MCP server and keep it alive per
+ * the reconnect policy. Eager mode starts the first attempt in a microtask;
+ * on-demand mode starts it only when the registered connect tool is called.
  *
  * @param ctx - Cordis context providing the `tools` registry and logger.
  * @param config - Resolved plugin config selecting the transport and server identity.
@@ -160,6 +159,8 @@ export function startConnection(
     expired?: McpSessionRefused['replacement']
   }
   let current: Generation | undefined
+  let started = false
+  const connectName = `mcp__${config.serverName}__connect`
   let bindingValue: { config?: Config; grantId?: string } | undefined
   let disposed = false
   let serverInstructions = ''
@@ -234,6 +235,7 @@ export function startConnection(
         // Closure waits for this task to take ownership, even if cancellation rejects its caller first.
         disposers = await syncTools(record.wire.client, ctx, {
           serverName: config.serverName,
+          ...config.connectionMode === 'on-demand' ? { connectName } : {},
           toolCallTimeoutMs: config.toolCallTimeoutMs,
           signal,
           recovery: { refusal: error => refusal(record, error), publish: (next) => { sends = next } },
@@ -332,7 +334,7 @@ export function startConnection(
   function isStopped(): boolean { return disposed || closureFailure !== undefined }
 
   function requestCredentialRefresh(): void {
-    if (isStopped()) return
+    if (isStopped() || !started) return
     credentialsDirty = true
     checkingCredentials ??= (async () => {
       while (credentialsDirty && !isStopped()) {
@@ -492,7 +494,38 @@ export function startConnection(
     }
   }
 
-  settling = Promise.resolve().then(connectGeneration)
+  function startInitialConnection(): Promise<void> {
+    if (!started) {
+      started = true
+      settling = Promise.resolve().then(connectGeneration)
+    }
+    return settling
+  }
+
+  if (config.connectionMode === 'on-demand') {
+    const connectTool = defineTool({
+      name: connectName,
+      description: `Connect to MCP server ${config.serverName} on first use. After connecting, its configured tools become available in the next tool step.`,
+      parameters: {},
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: value }],
+      },
+      execute: async () => {
+        await startInitialConnection()
+        const state = status.current()
+        if (state.state !== 'connected') {
+          const detail = 'lastError' in state ? state.lastError : state.state
+          throw new McpToolError(`MCP server ${config.serverName} is not connected: ${detail}`, 'MCP_SERVER_UNAVAILABLE')
+        }
+        return `Connected to MCP server ${config.serverName}; ${state.toolCount} tool definitions are available.`
+      },
+    })
+    status.register(ctx, connectTool)
+    readiness.resolve({})
+  } else {
+    void startInitialConnection()
+  }
 
   return {
     ready: readiness.promise,

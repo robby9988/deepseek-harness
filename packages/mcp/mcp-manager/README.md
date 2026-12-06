@@ -72,6 +72,7 @@ A profile’s `cordis.patch.yml` replaces the entry’s complete `servers` map. 
 | `enabled` | `true` | Durable intent: `false` unmounts the instance and keeps the entry |
 | `startupTimeoutMs` | `30,000` | Budget for template resolution, negotiation, connection, and initial tool discovery |
 | `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` | mcp-client defaults | Per-server call, closure, and reconnect budgets |
+| `connectionMode` | `eager` | `eager` connects during startup; `on-demand` defers the transport until `mcp__<serverName>__connect` is called |
 | `toolLoading` | `eager` | `on-demand` supplies a prompt catalog; `search` uses [bounded tool search](../mcp-client/README.md#search-tool-discovery) before loading |
 | `toolSearchPageSize` / `toolSearchMaxBytes` | `20` / `16,384` | Per-server result count and complete JSON byte limits; the [client](../mcp-client/README.md#search-tool-discovery) defines their behavior |
 

@@ -68,6 +68,7 @@ Add one entry per server; nothing else is required. After the harness starts, th
 | `reconnect.initialDelayMs` | `500` | First reconnect delay; doubles per consecutive failed attempt |
 | `reconnect.maxDelayMs` | `30,000` | Backoff ceiling; also the uptime after which the attempt budget resets |
 | `reconnect.maxAttempts` | `10` | Consecutive failed attempts per outage before giving up |
+| `connectionMode` | `eager` | `eager` connects during startup; `on-demand` registers a small connect tool and starts the transport only when that tool is called |
 | `toolLoading` | `eager` | `eager` exposes all definitions; `on-demand` lists a prompt catalog; `search` discovers names through bounded search results before loading |
 | `catalogDescriptionMaxLength` | `160` | Maximum characters of each tool summary in the on-demand prompt catalog or search results |
 | `toolSearchPageSize` | `20` | Maximum results per search page, from `1` to `100`; applies only to `search` |
@@ -107,6 +108,8 @@ When a server connection drops â€” for example a local server process crashes â€
 
 <a id="on-demand-tool-loading"></a>
 ### On-demand tool loading
+
+Set `connectionMode: on-demand` when a configured server should not start during harness activation. The client registers `mcp__<serverName>__connect`; the first call starts transport negotiation and tool discovery. After it succeeds, the server's configured tools are available on the next tool step. The default `eager` preserves existing startup behavior. The connect control name is reserved and a remote tool with that name is omitted.
 
 Set `toolLoading: on-demand` for a server whose tool definitions are too large to send with every request. Its tools stay out of the tool list: the system prompt lists each tool's raw name with the first line of its description, and the model loads the tools it needs with `mcp__<serverName>__load_tools`. A server tool named `load_tools` is left out of the catalog with a logged warning.
 

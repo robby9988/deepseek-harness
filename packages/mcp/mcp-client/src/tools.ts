@@ -31,6 +31,8 @@ import type { McpToolLoader } from './tool-loading.ts'
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
   serverName: string
+  /** Reserved public name for the explicit first-use connection control. */
+  connectName?: string
   toolCallTimeoutMs: number
   /** Generation cancellation combined with each tool execution's signal. */
   signal: AbortSignal
@@ -210,6 +212,10 @@ export async function syncTools(
       throw new Error(
         `mcp-client(${opts.serverName}): server listed tool "${tool.name}" more than once — invalid tool list`,
       )
+    }
+    if (publicName === opts.connectName) {
+      ctx.logger.warn(`mcp-client(${opts.serverName}): server tool "${tool.name}" is not offered because its name is reserved for connection control`)
+      continue
     }
     if (publicName === opts.loader?.name) {
       ctx.logger.warn(`mcp-client(${opts.serverName}): server tool "${tool.name}" is not offered because its name is the on-demand loader's`)
