@@ -8,7 +8,7 @@ Source: [`packages/core/tools/src/index.ts`](../../packages/core/tools/src/index
 
 ## `ToolDefinition` — a registered tool
 
-A `ToolSchema` (the model-facing fields) plus a mandatory canonical output declaration, the `execute` function, host-only scheduler metadata, an optional final-content callback, and optional UI presenters. The registry holds these; the loop dispatches calls through them. `projectToolSchema()` builds each model-facing `ToolSchema` by an explicit allowlist — `output`/`execute`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` must never leak into a model request.
+A `ToolSchema` (the model-facing fields) plus a mandatory canonical output declaration, the `execute` function, host-only scheduler metadata, an optional final-content callback, and optional UI presenters. The registry holds these; the loop dispatches calls through them. `projectToolSchema()` builds each model-facing `ToolSchema` by an explicit allowlist — `output`/`execute`/`prepareRead`/`accessMode`/`lockKeys`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` must never leak into a model request.
 
 ```ts type-equiv
 /** Tool-owned canonical output contract used after the body returns a JSON value. */
@@ -75,6 +75,25 @@ interface ToolDefinition extends ToolSchema {
    * than `ctx.tools` ignore it.
    */
   readonly guidance?: ToolGuidance
+  /**
+   * Opt-in resource scheduling declaration for sibling calls in one batch.
+   * Reads may overlap reads; writes exclude calls touching the same resources.
+   * Declaring this asserts that body and result-policy effects commute for
+   * disjoint resources and do not mutate unrelated parent-owned state. Omission
+   * preserves `isConcurrencySafe` classification. Deployment configuration
+   * controls resource scheduling; this metadata is never model-visible.
+   */
+  readonly accessMode?: 'read' | 'write'
+  /**
+   * Pure resource classifier used with `accessMode`. Names must be canonical
+   * within the batch, include the provider namespace, and cover aliases and
+   * every affected resource. The executor does not infer filesystem paths.
+   * Omission or an empty set covers every resource; `*` explicitly does the
+   * same. A global write or a failed classifier remains an exclusive barrier.
+   * @param args - parsed arguments; `defineTool` validates before calling.
+   * @returns all resources needed through ordered result settlement.
+   */
+  lockKeys?(args: unknown): readonly string[]
   /**
    * Pure synchronous classifier for overlap with sibling tool calls. Only
    * `true` opts in; omission, exceptions, non-`true` returns, and invalid
@@ -410,7 +429,14 @@ The agent loop asks the registry for each pending call's execution mode and uses
  * `exclusive` runs alone and forms an ordering barrier.
  */
 type ToolExecutionMode =
-  | { kind: 'parallel' }
+  | {
+    kind: 'parallel'
+    /** Present only when this batch enables resource scheduling. */
+    resources?: {
+      readonly mode: 'read' | 'write'
+      readonly keys: readonly string[]
+    }
+  }
   | { kind: 'exclusive' }
 ```
 

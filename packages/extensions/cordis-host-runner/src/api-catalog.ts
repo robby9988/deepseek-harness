@@ -9877,6 +9877,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PreparedReferencedMessage {\n    content: ContentBlock[];\n    additionalContext?: UserMessage;\n}',
   },
   {
+    name: 'PreparedToolRead',
+    declaration: 'export interface PreparedToolRead {\n    readonly scope: object;\n    readonly key: string;\n    run(signal: AbortSignal): Promise<unknown>;\n}',
+  },
+  {
     name: 'PrepareSessionOptions',
     declaration: 'export type PrepareSessionOptions = (CreateSessionOptions & {\n    readonly eventState?: undefined;\n}) | RestoredSessionOptions;',
   },
@@ -12042,7 +12046,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolExecutionMetrics',
-    declaration: 'export interface ToolExecutionMetrics {\n    readonly toolName: string;\n    readonly callId: ToolCallId;\n    readonly rootCallId: ToolCallId;\n    readonly isError: boolean;\n    readonly dispatched: boolean;\n    readonly phasesMs: ToolExecutionPhases;\n}',
+    declaration: 'export interface ToolExecutionMetrics {\n    readonly toolName: string;\n    readonly callId: ToolCallId;\n    readonly rootCallId: ToolCallId;\n    readonly isError: boolean;\n    readonly dispatched: boolean;\n    readonly singleflightHit: boolean;\n    readonly phasesMs: ToolExecutionPhases;\n}',
   },
   {
     name: 'ToolExecutionPhases',

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-06-batch-resource-scheduling.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-06-batch-resource-scheduling.md
+/agent-note-batch-owned-resources-and-prepared-read-sharing:
+  en: f0f81a6c0bfee65c
+  zh: 1fabaca524f20ed5
+/agent-note-batch-owned-resources-and-prepared-read-sharing/problem:
+  en: 1eb9f7f81db9f949
+  zh: 6d0657df750e3999
+/agent-note-batch-owned-resources-and-prepared-read-sharing/decision:
+  en: d4a5aaf15aa5908b
+  zh: a7c08986356b6fd0
+/agent-note-batch-owned-resources-and-prepared-read-sharing/alternatives-considered:
+  en: 712e97572c734b06
+  zh: 0ee0849590ecf1f3
+/agent-note-batch-owned-resources-and-prepared-read-sharing/consequences:
+  en: d4c9cea7656fa45f
+  zh: 163f4cba2090af2b

@@ -8,7 +8,7 @@
 
 ## `ToolDefinition` — 一个已注册的工具
 
-由一个 `ToolSchema`（面向模型的字段）、必需的规范输出声明、`execute` 函数、仅供宿主使用的调度器元数据、可选的最终内容回调和可选 UI 展示函数组成。注册表持有这些定义，循环通过它们分派调用。`projectToolSchema()` 通过显式允许列表构建每个面向模型的 `ToolSchema`；`output`/`execute`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` 绝不能泄漏到模型请求中。
+由一个 `ToolSchema`（面向模型的字段）、必需的规范输出声明、`execute` 函数、仅供宿主使用的调度器元数据、可选的最终内容回调和可选 UI 展示函数组成。注册表持有这些定义，循环通过它们分派调用。`projectToolSchema()` 通过显式允许列表构建每个面向模型的 `ToolSchema`；`output`/`execute`/`prepareRead`/`accessMode`/`lockKeys`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` 绝不能泄漏到模型请求中。
 
 ```ts type-equiv
 /** Tool-owned canonical output contract used after the body returns a JSON value. */
@@ -75,6 +75,25 @@ interface ToolDefinition extends ToolSchema {
    * than `ctx.tools` ignore it.
    */
   readonly guidance?: ToolGuidance
+  /**
+   * Opt-in resource scheduling declaration for sibling calls in one batch.
+   * Reads may overlap reads; writes exclude calls touching the same resources.
+   * Declaring this asserts that body and result-policy effects commute for
+   * disjoint resources and do not mutate unrelated parent-owned state. Omission
+   * preserves `isConcurrencySafe` classification. Deployment configuration
+   * controls resource scheduling; this metadata is never model-visible.
+   */
+  readonly accessMode?: 'read' | 'write'
+  /**
+   * Pure resource classifier used with `accessMode`. Names must be canonical
+   * within the batch, include the provider namespace, and cover aliases and
+   * every affected resource. The executor does not infer filesystem paths.
+   * Omission or an empty set covers every resource; `*` explicitly does the
+   * same. A global write or a failed classifier remains an exclusive barrier.
+   * @param args - parsed arguments; `defineTool` validates before calling.
+   * @returns all resources needed through ordered result settlement.
+   */
+  lockKeys?(args: unknown): readonly string[]
   /**
    * Pure synchronous classifier for overlap with sibling tool calls. Only
    * `true` opts in; omission, exceptions, non-`true` returns, and invalid
@@ -412,7 +431,14 @@ agent loop（智能体循环）向注册表查询每个待处理调用的执行�
  * `exclusive` runs alone and forms an ordering barrier.
  */
 type ToolExecutionMode =
-  | { kind: 'parallel' }
+  | {
+    kind: 'parallel'
+    /** Present only when this batch enables resource scheduling. */
+    resources?: {
+      readonly mode: 'read' | 'write'
+      readonly keys: readonly string[]
+    }
+  }
   | { kind: 'exclusive' }
 ```
 
