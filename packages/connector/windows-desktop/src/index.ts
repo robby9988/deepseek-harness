@@ -70,6 +70,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         }
       })
     }
-    return worker.request(operation, args, AbortSignal.any([signal, lifecycle.signal]))
-  })
+    return worker.request(operation, args, signal)
+  }, lifecycle.signal)
 }

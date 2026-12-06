@@ -73,7 +73,7 @@ function filePaths(paths: string[], config: DesktopConfig): void {
   }
 }
 
-async function approve(ctx: Context, exec: ToolRunContext, reason: { en: string; zh: string }): Promise<void> {
+async function approve(ctx: Context, exec: ToolRunContext, reason: { en: string; zh: string }, signal: AbortSignal): Promise<void> {
   const agent = owner(exec)
   const approval = ctx.get('approval')
   if (approval === undefined) {
@@ -81,9 +81,9 @@ async function approve(ctx: Context, exec: ToolRunContext, reason: { en: string;
   }
   const outcome = await approval.request({
     agent, toolName: exec.name, callId: exec.callId,
-    reason: reason.en, displayReason: reason, signal: exec.signal,
+    reason: reason.en, displayReason: reason, signal,
   })
-  exec.signal.throwIfAborted()
+  signal.throwIfAborted()
   switch (outcome) {
     case 'allowed-once': return
     case 'rejected':
@@ -103,23 +103,30 @@ async function approve(ctx: Context, exec: ToolRunContext, reason: { en: string;
  * @param config - resolved acquisition and input budgets.
  * @param capabilities - installed Office applications whose tools can be offered.
  * @param invoke - agent-owned structured worker dispatch, with no shell text input.
+ * @param lifecycle - plugin lifetime that cancels pending approval and desktop operations on unload.
  */
-export function registerDesktopTools(ctx: Context, config: DesktopConfig, capabilities: DesktopCapabilities, invoke: DesktopInvoke): void {
+export function registerDesktopTools(
+  ctx: Context, config: DesktopConfig, capabilities: DesktopCapabilities, invoke: DesktopInvoke, lifecycle: AbortSignal,
+): void {
   const prepare = (args: Record<string, JsonValue>, exec: ToolRunContext) => {
+    const signal = AbortSignal.any([exec.signal, lifecycle])
+    signal.throwIfAborted()
     const agent = owner(exec)
     if (Buffer.byteLength(JSON.stringify(args), 'utf8') > config.maxRequestBytes) {
       invalid(`arguments exceed the ${config.maxRequestBytes} byte request limit`)
     }
-    return agent
+    return { agent, signal }
   }
-  const dispatch = (operation: DesktopOperation, args: Record<string, JsonValue>, exec: ToolRunContext) =>
-    invoke(operation, args, exec.signal, prepare(args, exec))
+  const dispatch = (operation: DesktopOperation, args: Record<string, JsonValue>, exec: ToolRunContext) => {
+    const { agent, signal } = prepare(args, exec)
+    return invoke(operation, args, signal, agent)
+  }
   const mutate = async (
     operation: DesktopOperation, args: Record<string, JsonValue>, exec: ToolRunContext, reason: { en: string; zh: string },
   ) => {
-    const agent = prepare(args, exec)
-    await approve(ctx, exec, reason)
-    return invoke(operation, args, exec.signal, agent)
+    const { agent, signal } = prepare(args, exec)
+    await approve(ctx, exec, reason, signal)
+    return invoke(operation, args, signal, agent)
   }
 
   ctx.tools.register(defineTool({

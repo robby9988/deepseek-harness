@@ -50,7 +50,7 @@ The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-windo
 | `maxTextChars` | `32768` | Caps input fields and individual cell text. |
 | `maxResultBytes` / `maxRequestBytes` | `262144` | Caps complete UTF-8 response/request frames. |
 
-Approval happens inside each mutation executor. A missing approval service or channel, rejection, or cancellation prevents dispatch. The existing approval service records the request and decision in the Session. Excel edits, Outlook drafts, and clipboard writes require separate approval; none accepts an `approved` argument supplied by the model.
+Approval happens inside each mutation executor. A missing approval service or channel, rejection, or cancellation prevents dispatch. Unloading the plugin cancels pending approval requests and prevents their writes from dispatching, even if an approval answer arrives later. The existing approval service records the request and decision in the Session. Excel edits, Outlook drafts, and clipboard writes require separate approval; none accepts an `approved` argument supplied by the model.
 
 ### Attached documents and clipboard content
 
@@ -58,7 +58,7 @@ List Excel or Word documents before reading or writing them. Each returned id be
 
 Excel reads return raw `Value2` values, including serial numbers for dates. Writes require an exact rectangular matrix and accept literal JSON scalar values; formula-like strings are rejected. A write does not call `Save`, and `saved:false` describes that action, not a guarantee against Office AutoSave or the user's own save. Excel events and recalculation may run. Word outlines scan at most `maxItems` paragraphs and disclose incomplete results through `truncated`.
 
-Outlook creates and saves a plain-text draft without sending it; the default Drafts folder may synchronize with the user's mail service. HTML clipboard writes require a plain-text fallback and use UTF-8 byte offsets. File clipboard writes carry existing local absolute file paths, not file handles or contents. The connector does not paste, press keys, or deliver messages; clipboard content remains available after the worker exits.
+Outlook explicitly selects plain-text format before saving a draft without sending it; the default Drafts folder may synchronize with the user's mail service. HTML clipboard writes require a plain-text fallback and use UTF-8 byte offsets. File clipboard writes carry existing local absolute file paths, not file handles or contents. The connector does not paste, press keys, or deliver messages; clipboard content remains available after the worker exits.
 
 ### Failure and recovery
 
@@ -76,6 +76,8 @@ The connector neither closes attached Office applications nor changes global `Di
 
 The Host validates tool arguments, acquires approval, and sends JSON lines to an Agent-owned STA worker. A short encoded bootstrap reads the fixed script over stdin, avoiding Windows command-line length limits. The script accepts only fixed operations and CIM projections. COM and foreground-window access use a small in-process .NET interop definition; no additional C++/Rust build tools, kernel driver, or native package is required.
 
+JSON decoding preserves strings, including timestamp-looking text. It uses `ConvertFrom-Json -DateKind String` when available and otherwise the framework JSON reader in the interop type. The compatibility path initializes that type at worker startup; newer PowerShell versions defer initialization until a desktop operation needs it.
+
 The worker preserves exact document COM references between calls and releases transient references after each operation. The existing persistent PowerShell tool remains independent: its interactive PTY and user-entered commands do not carry the desktop protocol or document state. Plugin and Agent disposal join worker termination before releasing owned resources.
 
 | Source | Responsibility |
@@ -85,7 +87,7 @@ The worker preserves exact document COM references between calls and releases tr
 | [script.ts](src/script.ts) | Allowlisted Office, clipboard, and CIM operations. |
 | [clipboard.ts](src/clipboard.ts) | CF_HTML byte framing. |
 
-Package tests cover the real Loader and Session tool pipeline with external process/model fixtures. The native Windows smoke is read-only and self-skips elsewhere. PowerShell protocol tests execute the actual script with mock Office/CIM objects when a PowerShell executable is available. Real Office attachment, clipboard persistence, permission differences, and user dialogs still require Windows acceptance checks; these tests do not establish the roadmap's latency targets.
+Package tests cover the real Loader and Session tool pipeline with external process/model fixtures. The native Windows smoke is read-only, runs in the blocking native test job in [Windows CI](../../../.github/workflows/ci-windows.yml), and self-skips elsewhere. PowerShell protocol tests execute the actual script with mock Office/CIM objects when a PowerShell executable is available. Real Office attachment, clipboard persistence, permission differences, and user dialogs still require Windows acceptance checks; these tests do not establish the roadmap's latency targets.
 
 </details>
 

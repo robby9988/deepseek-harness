@@ -797,7 +797,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
         outlook: true,
       }, () => {
         throw new Error('gen-tool-catalog: desktop execution is unavailable during schema harvest')
-      })
+      }, new AbortController().signal)
       return Promise.resolve()
     },
     note: 'Optional Windows connector. This catalog includes all Office capabilities and enabled mutations; the default is read-only, and installed COM registrations determine the available Office tools. Each write requires host approval. The connector does not send email, paste into a window, or explicitly save an attached document; Office AutoSave, add-ins, or draft synchronization may still persist changes.',

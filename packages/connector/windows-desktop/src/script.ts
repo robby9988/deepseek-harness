@@ -8,6 +8,11 @@ $InformationPreference = 'SilentlyContinue'
 $script:documents = @{}
 $script:mutationStarted = $false
 
+function ConvertFrom-DesktopJson($line) {
+    if ($script:jsonStringDates) { return ,(ConvertFrom-Json -InputObject $line -DateKind String -NoEnumerate) }
+    return ,([DshWindowsDesktopNative]::ParseJson($line))
+}
+
 function Fail-Desktop($code, $message) {
     $failure = New-Object System.InvalidOperationException($message)
     $failure.Data['desktopCode'] = $code
@@ -47,12 +52,58 @@ function Assert-Limits($limits) {
 
 function Initialize-DesktopInterop {
     if ($null -ne ('DshWindowsDesktopNative' -as [type])) { return }
-    Add-Type -TypeDefinition @'
+    $compilation = @{}
+    # Core supplies framework references by default; Windows PowerShell adds these to its default references.
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { $compilation.ReferencedAssemblies = @('System.Runtime.Serialization.dll', 'System.Xml.dll') }
+    Add-Type @compilation -TypeDefinition @'
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Management.Automation;
 using System.Runtime.InteropServices;
+using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Xml;
 public static class DshWindowsDesktopNative {
+    // Preserve JSON strings, including ISO and legacy date text, on every supported PowerShell edition.
+    public static object ParseJson(string json) {
+        XmlDictionaryReaderQuotas quotas = new XmlDictionaryReaderQuotas();
+        XmlDictionaryReaderQuotas.Max.CopyTo(quotas);
+        // Host input bytes are bounded; the fixed request schema needs fewer than 16 levels.
+        quotas.MaxDepth = 16;
+        using (XmlDictionaryReader reader = JsonReaderWriterFactory.CreateJsonReader(Encoding.UTF8.GetBytes(json), quotas)) {
+            XmlDocument document = new XmlDocument();
+            document.Load(reader);
+            return JsonValue(document.DocumentElement);
+        }
+    }
+    private static object JsonValue(XmlElement element) {
+        switch (element.GetAttribute("type")) {
+            case "object":
+                PSObject value = new PSObject();
+                if (element.HasAttribute("__type")) {
+                    value.Properties.Add(new PSNoteProperty("__type", element.GetAttribute("__type")));
+                }
+                foreach (XmlElement child in element.ChildNodes) {
+                    string name = child.HasAttribute("item") ? child.GetAttribute("item") : child.LocalName;
+                    value.Properties.Add(new PSNoteProperty(name, JsonValue(child)));
+                }
+                return value;
+            case "array":
+                object[] items = new object[element.ChildNodes.Count];
+                int index = 0;
+                foreach (XmlElement child in element.ChildNodes) { items[index++] = JsonValue(child); }
+                return items;
+            case "string": return element.InnerText;
+            case "number":
+                long integer;
+                if (Int64.TryParse(element.InnerText, NumberStyles.Integer, CultureInfo.InvariantCulture, out integer)) { return integer; }
+                return Double.Parse(element.InnerText, NumberStyles.Float, CultureInfo.InvariantCulture);
+            case "boolean": return element.InnerText == "true";
+            case "null": return null;
+            default: throw new FormatException("Unsupported JSON value.");
+        }
+    }
     [DllImport("oleaut32.dll", PreserveSig = false)]
     private static extern void GetActiveObject(ref Guid clsid, IntPtr reserved, [MarshalAs(UnmanagedType.IUnknown)] out object result);
     [DllImport("user32.dll")]
@@ -320,6 +371,7 @@ function New-OutlookDraft($arguments, $limits) {
         $outlook = Get-ActiveOffice 'outlook'
         $script:mutationStarted = $true
         $draft = $outlook.CreateItem(0)
+        $draft.BodyFormat = 1 # olFormatPlain
         $draft.Subject = $arguments.subject
         $draft.Body = $arguments.body
         if ($null -ne $arguments.PSObject.Properties['to']) { $draft.To = $arguments.to }
@@ -445,6 +497,9 @@ function Write-DesktopEnvelope($envelope, $maxBytes) {
     return $true
 }
 
+$script:jsonStringDates = (Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')
+if (!$script:jsonStringDates) { Initialize-DesktopInterop }
+
 # JSONL request loop.
 try {
     while ($null -ne ($line = [Console]::In.ReadLine())) {
@@ -452,7 +507,7 @@ try {
         $maxBytes = 4096
         $script:mutationStarted = $false
         try {
-            try { $request = ConvertFrom-Json -InputObject $line }
+            try { $request = ConvertFrom-DesktopJson $line }
             catch { Fail-Desktop 'WINDOWS_DESKTOP_INVALID_ARGS' 'Expected one JSON request per line.' }
             Assert-Fields $request @('id', 'operation', 'args', 'limits')
             Assert-Text $request.id 128

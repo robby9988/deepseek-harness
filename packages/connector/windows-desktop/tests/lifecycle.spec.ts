@@ -10,12 +10,14 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubprocessRuntime from '@deepseek-ai/dsh-subprocess'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec, SubprocessTerminalEnvironment, SubprocessTerminalHandle } from '@deepseek-ai/dsh-subprocess'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import * as Desktop from '../src/index.ts'
 import { resolveDesktopConfig } from '../src/config.ts'
 import { WindowsDesktopError } from '../src/error.ts'
 import { DesktopWorker } from '../src/worker-client.ts'
+import type { DesktopConfig } from '../src/types.ts'
 
 function isRecord(value: unknown): value is Record<string, JsonValue> {
   return isJsonValue(value) && value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -170,9 +172,11 @@ async function fixture(options: PeerOptions = {}) {
   await ctx.plugin(DesktopPeer, options)
   if (!(ctx.subprocess instanceof DesktopPeer)) throw new Error('Missing external desktop peer')
   const peer = ctx.subprocess
-  const mount = () => ctx.plugin(Desktop, resolveDesktopConfig({}))
-  const call = (agent: Agent, name: string, args: Record<string, JsonValue>) => executeToolFixture(ctx, {
-    agent, name, arguments: args, signal: new AbortController().signal, callId: brandString<ToolCallId>('desktop-lifecycle-call'),
+  const mount = (config: Partial<DesktopConfig> = {}) => ctx.plugin(Desktop, resolveDesktopConfig(config))
+  const call = (
+    agent: Agent, name: string, args: Record<string, JsonValue>, signal = new AbortController().signal,
+  ) => executeToolFixture(ctx, {
+    agent, name, arguments: args, signal, callId: brandString<ToolCallId>('desktop-lifecycle-call'),
   })
   return { ctx, peer, harness, mount, call }
 }
@@ -192,6 +196,46 @@ describe('Windows desktop plugin lifecycle', () => {
     expect(f.ctx.tools.getAll()).toEqual([])
     expect(f.peer.channels).toHaveLength(1)
     expect(f.peer.channels[0]).toMatchObject({ terminated: 1, waited: 1 })
+  })
+
+  it('cancels and records pending write approval when the plugin unloads', async () => {
+    const f = await fixture()
+    await f.ctx.plugin(ApprovalService)
+    const plugin = await f.mount({ enableMutations: true })
+    const agent = await f.harness.create(brandString<SessionId>('desktop-unload-during-approval'))
+    agent.session.append('turn/start', { turn: 1 })
+    const asked = Promise.withResolvers<ApprovalRequest>()
+    const answer = Promise.withResolvers<ApprovalOutcome>()
+    const decisions: ApprovalOutcome[] = []
+    f.ctx.on('approval/request', (request) => {
+      asked.resolve(request)
+      return answer.promise
+    })
+    f.ctx.on('session/event', (session, event) => {
+      if (session === agent.session && event.type === 'approval/decided') decisions.push(event.data.outcome)
+    })
+    const controller = new AbortController()
+    const pending = f.call(agent, 'windows_excel_write', {
+      documentId: 'selected-workbook', sheet: 'Sheet1', range: 'A1', values: [[42]],
+    }, controller.signal)
+    try {
+      const request = await asked.promise
+      expect(request.signal?.aborted).toBe(false)
+      await plugin.dispose()
+      expect(request.signal?.aborted).toBe(true)
+      expect(await pending).toMatchObject({
+        isError: true, error: { info: { code: 'WINDOWS_DESKTOP_DISPOSED' } },
+      })
+      expect(decisions).toEqual(['cancelled'])
+      answer.resolve('allowed-once')
+      await answer.promise
+      expect(f.peer.channels.map(channel => channel.operations)).toEqual([['capabilities']])
+      expect(f.ctx.tools.getAll()).toEqual([])
+    } finally {
+      controller.abort()
+      answer.resolve('cancelled')
+      await pending
+    }
   })
 
   it('keeps document handles local to each Agent and unregisters tools on unload', async () => {

@@ -47,7 +47,11 @@ async function fixture(options: FixtureOptions = {}) {
   const capabilities = options.capabilities ?? { excel: true, word: true, outlook: true }
   const plugin = ctx.plugin({
     name: 'desktop-tools-test', inject: ['tools'],
-    apply: (inner: Context) => { registerDesktopTools(inner, config, capabilities, invoke) },
+    apply: (inner: Context) => {
+      const lifecycle = new AbortController()
+      inner.effect(() => () => { lifecycle.abort() })
+      registerDesktopTools(inner, config, capabilities, invoke, lifecycle.signal)
+    },
   })
   await plugin
   const call = (name: string, args: Record<string, JsonValue>, signal = new AbortController().signal) => executeToolFixture(ctx, {
