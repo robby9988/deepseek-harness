@@ -97,6 +97,28 @@ ctx.tools.register(defineTool({
 
 工具的 `projectContent` 在执行后策略之前安装执行期间准备的图文内容。策略仍可替换或阻止这些内容；`finalizeContent` 保留为策略之后的最终内容处理。
 
+<a id="execution-metrics"></a>
+### 测量工具执行
+
+在 `dsh-tools` 插件配置中设置 `executionMetrics: true`，即可在流水线调用结算后接收 `tools/metrics(metrics)`。默认值为 `false`；关闭时，流水线不分配计时 span，也不读取计时时钟。监听器采用与其他工具事件相同的 Agent 作用域过滤。每条记录及其阶段耗时均被冻结；监听器失败会被报告，但不会改变工具结果或阻止后续监听器。
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `executionMetrics` | `false` | 为已完成的流水线调用发出进程内计时事件。 |
+
+各项测量划分单次调用内经过的墙钟时间。异步等待计入当前阶段；输出校验与渲染不会重复计入外层分发或策略区间。
+
+| `phasesMs` 中的阶段 | 测量区间 |
+|---|---|
+| `prepare` | 定义查找与无损参数快照；工具自身的 schema 校验仍计入 `dispatch`。 |
+| `policy` | 执行前后策略、审批等待与执行守卫。 |
+| `dispatch` | 执行包装层与工具主体，包括提供方准备及主体内的 I/O。 |
+| `finalize` | 流水线输出校验、渲染、内容转换与结果实体化。 |
+| `settlementWait` | 流水线阶段之间的时间，包括等待较早调用按模型顺序结算。 |
+| `total` | 从进入准备阶段到最终结果被冻结，截止于结果及指标观察者运行前。 |
+
+载荷包含调用身份与结果状态，不含参数或结果值。指标既不持久化到 Session，也不进入模型请求。调度器在准备前跳过的调用不发出指标；准备前的等待不计入 `total`。提供方准备与 spill 没有独立计时器，其耗时归入实际执行该工作的流水线阶段。可复现工作负载见[工具执行基线](../../../benchmarks/tool-execution/README.zh.md)，归因与校准限制见[测量决策](../../../.agents/notes/implemented/testing/2026-12-06-tool-execution-baseline.zh.md)。
+
 ### Host 展示描述
 
 工具可以为 Host 本地消费方保留纯函数 `presentCall()` 与 `presentResult()` 方法。内置 Web Client 不消费这些值，而是通过 `tool.call.toolview` 选择 renderer，并从原始调用参数、结果内容、失败状态与持久 metadata 派生 card props。[Client 派生展示决策](../../../.agents/notes/implemented/architecture/2026-08-23-client-derived-tool-presentation.zh.md)负责该 transport 拆分。
@@ -127,6 +149,7 @@ ctx.tools.register(defineTool({
 - [`src/pipeline.ts`](src/pipeline.ts) — 共享的 `prepare`、`dispatch`、`complete` 阶段、阶段结果类型与批次入口。
 - [`src/batch.ts`](src/batch.ts) — 并发调度、结果顺序与可选 Session 日志.
 - [`src/events.ts`](src/events.ts) — 共享执行策略事件.
+- [`src/metrics.ts`](src/metrics.ts) — 可选的耗时测量与不可变指标类型。
 - [`src/schema.ts`](src/schema.ts) — 类型化工具定义与面向模型的 schema 投影。
 - [`src/json-schema.ts`](src/json-schema.ts) — 支持的 JSON Schema 校验.
 - [`src/presentation.ts`](src/presentation.ts) — 工具卡片呈现意图.
@@ -142,7 +165,7 @@ ctx.tools.register(defineTool({
 <a id="extension-points"></a>
 ### 扩展点
 
-工具插件调用 `ctx.tools.register()`，其 schema 经由选中的根注册表流入提示词组装。`tools/pre-execute` 是可重排的允许／拒绝／询问门禁；`ctx.tools.guard()` 在其后添加单调的拥有方策略；`tools/execute` 为超时、重试或指标包装规范化后的规范分发；`tools/post-execute` 可以替换内容或值、通过反馈阻止，或附加有序上下文；`tools/result` 观测不可变的最终结果。MCP 服务器发现工具后，用服务器的 schema 调用 `ctx.tools.register()`。
+工具插件调用 `ctx.tools.register()`，其 schema 经由选中的根注册表流入提示词组装。`tools/pre-execute` 是可重排的允许／拒绝／询问门禁；`ctx.tools.guard()` 在其后添加单调的拥有方策略；`tools/execute` 为超时、重试或指标包装规范化后的规范分发；`tools/post-execute` 可以替换内容或值、通过反馈阻止，或附加有序上下文；`tools/result` 观测不可变的最终结果。可选的 `tools/metrics` 事件公开流水线耗时。MCP 服务器发现工具后，用服务器的 schema 调用 `ctx.tools.register()`。
 
 </details>
 

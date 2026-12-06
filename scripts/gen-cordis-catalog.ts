@@ -981,6 +981,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ToolExecutionInput: 'tools.md',
   ToolExecutionMode: 'tools.md',
   ToolExecutionResult: 'tools.md',
+  ToolExecutionMetrics: 'tools.md',
+  ToolExecutionPhases: 'tools.md',
   ToolExecutionToken: 'tools.md',
   ToolGuard: 'tools.md',
   ToolGuardDenial: 'tools.md',

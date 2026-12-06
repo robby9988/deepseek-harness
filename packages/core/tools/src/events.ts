@@ -2,6 +2,7 @@
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { ToolExecution, ToolDispatchExecution, ToolExecutionResult, PreToolDecision, PostToolDecision } from './contracts.ts'
 import type { ToolsService } from './index.ts'
+import type { ToolExecutionMetrics } from './metrics.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
@@ -47,6 +48,17 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'tools/result'(this: Scoped<ToolsService>, exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): undefined
+    /**
+     * Observe a completed invocation when `tools.executionMetrics` is enabled.
+     * Durations stop before result observers run. Metrics are frozen, contain no
+     * arguments or results, and are neither model-visible nor persisted in Sessions.
+     * Listener failures are contained and do not prevent later listeners from running.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by the calling Agent.
+     * Calls skipped by the batch scheduler before preparation emit no timing event.
+     * @param metrics - call identity, outcome, and mutually exclusive stage durations.
+     * @mode emit
+     */
+    'tools/metrics'(this: Scoped<ToolsService>, metrics: Readonly<ToolExecutionMetrics>): undefined
     /**
      * A tool was registered or unregistered, a registry inclusion changed, a
      * scoped restriction changed, or a root registry was selected or unloaded.

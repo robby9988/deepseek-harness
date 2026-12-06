@@ -6372,6 +6372,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'exec', description: 'the allowed call about to dispatch (name, parsed arguments, caller agent, signal).' }],
   },
   {
+    name: 'tools/metrics',
+    mode: 'emit',
+    signature: '\'tools/metrics\'(this: Scoped<ToolsService>, metrics: Readonly<ToolExecutionMetrics>): undefined',
+    summary: 'Observe a completed invocation when `tools.executionMetrics` is enabled.',
+    description: 'Observe a completed invocation when `tools.executionMetrics` is enabled. Durations stop before result observers run. Metrics are frozen, contain no arguments or results, and are neither model-visible nor persisted in Sessions. Listener failures are contained and do not prevent later listeners from running. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by the calling Agent. Calls skipped by the batch scheduler before preparation emit no timing event.',
+    parameters: [{ name: 'metrics', description: 'call identity, outcome, and mutually exclusive stage durations.' }],
+  },
+  {
     name: 'tools/post-execute',
     mode: 'waterfall',
     signature: '\'tools/post-execute\'(this: Scoped<ToolsService>, exec: ToolExecution, result: Readonly<ToolExecutionResult>, next: () => Promise<PostToolDecision>): Promise<PostToolDecision>',
@@ -11864,6 +11872,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolExecutionInput {\n    readonly callId: ToolCallId;\n    readonly rootCallId?: ToolCallId;\n    readonly name: string;\n    readonly schema?: ToolSchema;\n    readonly arguments: unknown;\n    readonly agent?: Agent;\n    readonly toolStep?: ToolStep;\n    readonly parent?: ToolExecutionToken;\n    readonly signal: AbortSignal;\n}',
   },
   {
+    name: 'ToolExecutionMetrics',
+    declaration: 'export interface ToolExecutionMetrics {\n    readonly toolName: string;\n    readonly callId: ToolCallId;\n    readonly rootCallId: ToolCallId;\n    readonly isError: boolean;\n    readonly dispatched: boolean;\n    readonly phasesMs: ToolExecutionPhases;\n}',
+  },
+  {
+    name: 'ToolExecutionPhases',
+    declaration: 'export interface ToolExecutionPhases {\n    readonly prepare: number;\n    readonly policy: number;\n    readonly dispatch: number;\n    readonly finalize: number;\n    readonly settlementWait: number;\n    readonly total: number;\n}',
+  },
+  {
     name: 'ToolExecutionResult',
     declaration: 'export type ToolExecutionResult = ToolExecutionSuccess | ToolExecutionFailure;',
   },
@@ -11949,7 +11965,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolsService',
-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config: z<Config>;\n    constructor(ctx: Context, readonly config: Config = {});\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
   },
   {
     name: 'ToolStep',

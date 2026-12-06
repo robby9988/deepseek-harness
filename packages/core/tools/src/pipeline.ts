@@ -12,6 +12,7 @@ import { APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UN
 import { validateJsonSchemaValue } from './json-schema.ts'
 import type { ToolsService } from './index.ts'
 import type { ToolStep } from './step.ts'
+import { ToolTimingSpan, type ToolExecutionMetrics } from './metrics.ts'
 import type { ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
 
 /** Registry-owned lookup and refusals for the calls one pipeline runs. */
@@ -86,6 +87,7 @@ interface FusedToolSignal {
  */
 export class ToolExecutionPipeline {
   private readonly tools: ToolsService
+  private readonly timings: WeakMap<ToolExecution, ToolTimingSpan> | undefined
 
   /**
    * @param ctx - registry context owning policy events and approval lookup.
@@ -94,6 +96,7 @@ export class ToolExecutionPipeline {
   constructor(private readonly ctx: Context, private readonly source: ToolExecutionSource) {
     // Accepted calls retain their event subject while the service is withdrawn during shutdown.
     this.tools = ctx.tools
+    this.timings = this.tools.config.executionMetrics === true ? new WeakMap() : undefined
   }
 
   private resolveExecution(exec: ToolExecutionInput): ToolDefinition | undefined {
@@ -259,13 +262,19 @@ export class ToolExecutionPipeline {
    * @returns the prepared execution plus the next scheduler stage.
    */
   async prepare(input: ToolExecutionInput): Promise<ScheduledToolPreparation> {
+    const timing = this.timings === undefined ? undefined : new ToolTimingSpan()
     const created = this.createExecution(input)
-    if (created.kind !== 'ready') return created
-    const exec = created.exec
-    if (this.callerCancelled(exec)) {
-      return { kind: 'final-result', exec, result: toolAbortedBeforeDispatchResult() }
+    if (timing !== undefined) this.timings?.set(created.exec, timing)
+    if (created.kind !== 'ready') {
+      timing?.enter('settlementWait')
+      return created
     }
+    const exec = created.exec
+    timing?.enter('policy')
     try {
+      if (this.callerCancelled(exec)) {
+        return { kind: 'final-result', exec, result: toolAbortedBeforeDispatchResult() }
+      }
       const carrier = scopeTarget(this.tools, exec.agent)
       const gate = await this.ctx.waterfall(
         carrier, 'tools/pre-execute', exec,
@@ -300,6 +309,8 @@ export class ToolExecutionPipeline {
       return { kind: 'dispatch', exec }
     } catch (error: unknown) {
       return { kind: 'final-result', exec, result: toolErrorResult(error) }
+    } finally {
+      timing?.enter('settlementWait')
     }
   }
 
@@ -373,6 +384,8 @@ export class ToolExecutionPipeline {
    * @returns whether the result still needs post-execute.
    */
   async dispatch(exec: ToolRunContext): Promise<ScheduledToolDispatch> {
+    const timing = this.timings?.get(exec)
+    timing?.enter('dispatch')
     try {
       const mutableExec = exec as MutableToolRunContext
       const carrier = scopeTarget(this.tools, exec.agent)
@@ -401,6 +414,8 @@ export class ToolExecutionPipeline {
       }
     } catch (error: unknown) {
       return { kind: 'final-result', result: this.wrapperFailureResult(exec, error) }
+    } finally {
+      timing?.enter('settlementWait')
     }
   }
 
@@ -423,6 +438,7 @@ export class ToolExecutionPipeline {
    * @returns the same materialized result delivered to final observers.
    */
   async complete(exec: ToolRunContext, outcome: ScheduledToolDispatch): Promise<ToolExecutionResult> {
+    this.timings?.get(exec)?.enter('finalize')
     switch (outcome.kind) {
       case 'final-result':
         return this.finish(exec, outcome.result)
@@ -473,7 +489,16 @@ export class ToolExecutionPipeline {
     } catch (error: unknown) {
       finalResult = this.materializeFinalResult(toolErrorResult(error))
     }
+    const metrics = this.timings?.get(exec)?.finish({
+      toolName: exec.name,
+      callId: exec.callId,
+      rootCallId: exec.rootCallId,
+      isError: finalResult.isError,
+      dispatched: this.cancellationStates.get(exec)?.bodyInvoked === true,
+    })
+    this.timings?.delete(exec)
     this.notifyResult(exec, finalResult)
+    if (metrics !== undefined) this.notifyMetrics(exec, metrics)
     return finalResult
   }
 
@@ -504,6 +529,28 @@ export class ToolExecutionPipeline {
       } catch (error: unknown) {
         reportFailure(error)
       }
+    }
+  }
+
+  /** Deliver process-local diagnostics without letting observers change the invocation outcome. */
+  private notifyMetrics(exec: ToolExecution, metrics: ToolExecutionMetrics): void {
+    const reportFailure = (error: unknown): void => {
+      this.ctx.logger.warn(`tool "${metrics.toolName}" (${metrics.callId}): tools/metrics observer failed: ${toolErrorMessage(error)}`)
+    }
+    try {
+      const callbacks = this.ctx.events.dispatch('emit', [
+        scopeTarget(this.tools, exec.agent), 'tools/metrics', metrics,
+      ])
+      for (const callback of callbacks) {
+        try {
+          const returned: unknown = callback(metrics)
+          void Promise.resolve(returned).catch(reportFailure)
+        } catch (error: unknown) {
+          reportFailure(error)
+        }
+      }
+    } catch (error: unknown) {
+      reportFailure(error)
     }
   }
 
@@ -574,10 +621,17 @@ export class ToolExecutionPipeline {
    * Runs inside `execute`'s outer try/catch (a throwing listener → isError).
    */
   private async postExecute(exec: ToolExecution, result: ToolExecutionResult): Promise<ToolExecutionResult> {
-    const decision = await this.ctx.waterfall(
-      scopeTarget(this.tools, exec.agent), 'tools/post-execute', exec, result,
-      () => Promise.resolve<PostToolDecision>({ kind: 'accept' }),
-    )
+    const timing = this.timings?.get(exec)
+    let decision: PostToolDecision
+    timing?.enter('policy')
+    try {
+      decision = await this.ctx.waterfall(
+        scopeTarget(this.tools, exec.agent), 'tools/post-execute', exec, result,
+        () => Promise.resolve<PostToolDecision>({ kind: 'accept' }),
+      )
+    } finally {
+      timing?.enter('finalize')
+    }
     const decisionContexts = decision.additionalContexts ?? []
     if (decision.kind === 'block') {
       const message = failureMessageFromContent(decision.feedback)
@@ -623,6 +677,14 @@ export class ToolExecutionPipeline {
 
   /** Snapshot, validate, render, and optionally project one successful body value. */
   private createSuccessResult(exec: ToolExecution, tool: ToolDefinition, candidate: unknown): ToolExecutionSuccess {
+    const timing = this.timings?.get(exec)
+    return timing === undefined
+      ? this.materializeSuccessResult(exec, tool, candidate)
+      : timing.measure('finalize', () => this.materializeSuccessResult(exec, tool, candidate))
+  }
+
+  /** Validate and render the canonical value inside the caller's finalization timing interval. */
+  private materializeSuccessResult(exec: ToolExecution, tool: ToolDefinition, candidate: unknown): ToolExecutionSuccess {
     const detached = snapshotToolValue(tool.name, candidate)
     const violations = validateJsonSchemaValue(tool.output.schema, detached, 'value')
     if (violations.length > 0) throw new ToolOutputError(tool.name, violations)
