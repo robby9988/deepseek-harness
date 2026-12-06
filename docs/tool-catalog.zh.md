@@ -9,7 +9,7 @@
 
 英文源文件由系统**生成**，并通过 `pnpm run verify-tool-catalog`（`doc-sync`（文档同步门禁）的一部分）验证新鲜度；本中文文件作为经评审对侧通过双语配对维护。与 Cordis 目录（纯源码 AST 处理）不同，英文生成器会在真实上下文中**启动**每个工具插件并读取 `ctx.tools.getAll()`，因为工具 schema 无法通过静态分析完全确定，例如运行时展开的枚举、拼接的描述、由配置决定的名称以及使用原始 JSON Schema 的 MCP 工具。完整性守卫会 glob 匹配 `packages/*/tool-*`；如果生成器的启动 manifest（元数据清单）遗漏任何包，检查就会失败，因此新工具不会在无人察觉的情况下缺少文档。
 
-范围：`packages/*/tool-*` 下已发布的产品工具，每个工具均使用其**默认**配置启动；但如果某个 Config 字段是**必填项**且没有默认值，生成器就必须作出选择，对应包的说明会记录本页展示的是哪个分支。注册的工具**名称**可以是加载时配置，例如 `tool-subagent` 的 `toolName`，因此部署可能以不同名称或额外名称提供某个包；如果存在随产品发布的别名，对应包的说明会予以记录。`examples/` 中的演示工具（例如 `echo`）不在范围内，这与 Cordis 目录仅涵盖包的范围一致。
+范围：已发布的产品工具，包括 `packages/*/tool-*` 下的工具，均以默认配置启动，除非对应包的说明指出必填字段或主动启用的配置选择。注册的工具**名称**可以是加载时配置，例如 `tool-subagent` 的 `toolName`，因此部署可能以不同名称或额外名称提供某个包；如果存在随产品发布的别名，对应包的说明会予以记录。`examples/` 中的演示工具（例如 `echo`）不在范围内，这与 Cordis 目录仅涵盖包的范围一致。
 
 <a id="tool-package-map"></a>
 
@@ -23,6 +23,7 @@
 | `@deepseek-ai/dsh-tool-session-control` | `session_send_message` | `ctx.tools`、`ctx.sessionController`、`ctx.workspaceRegistry`、调用 Agent | `tool/call`、接收方的 `agent/inbox/spliced`、`tool/result` | - | dsh-web-app bundle 以禁用行挂载本包；Web Session controller 负责激活每个目标。 |
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
+| `@deepseek-ai/dsh-mcp-client` | `mcp__example__load_tools`, `mcp__example__search_tools` | `ctx.tools`, `a calling Agent (load_tools)` | `tool/call`, `tool/result`, `calling Agent tool registrations (load_tools)` | - | example 服务器名代表配置中的 serverName；这些工具使用该服务器的命名空间。`toolLoading: search` 提供 search_tools、load_tools 与固定的发现说明。`on-demand` 只提供 load_tools 与提示词目录；`eager` 直接提供远程工具。搜索返回有界元数据页面，不调用远程工具；加载只将选定定义加入调用方 Agent 的下一次模型步骤。 |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-ask-user` | `ask_user_question` | `ctx.tools`、`ctx.userQuestions` | `tool/call`、`tool/result after an answer or timeout`、`late user/message` | - | ask_user_question 默认保持原有阻塞行为；设置 `mode: timed` 后才启用前台超时与 pending 结果，同时问题仍可回答；timed 模式内 `timeout: -1` 让本次调用无限期阻塞。 |
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`、`ctx.tools`、`ctx.ptcRuntime`、`ctx.systemPrompt` | `tool/call`、`one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`、`tool/result` | - | PTC 根注册表只向模型公开 run_code，并在生成的 TypeScript SDK 中声明其作用域提供的其他工具。程序绑定按提交顺序进入共享的受守卫工具流水线；并行安全的函数体最多重叠 maxParallelSubCalls 个，嵌套结果保持与外层程序关联。最终超时时间与 maxSubCallsPerMinute 决定调用总额度；超限会终止程序。 |
@@ -433,6 +434,58 @@ dsh-web-app bundle 以禁用行挂载本包；Web Session controller 负责激�
 ```
 
 来源： [`packages/boot/plugin-market/src/tools.ts`](../packages/boot/plugin-market/src/tools.ts)
+
+<a id="deepseek-aidsh-mcp-client"></a>
+
+## `@deepseek-ai/dsh-mcp-client`
+
+### `mcp__example__load_tools`
+
+把 MCP 服务器 example 的工具加入你的工具列表。用 mcp__example__search_tools 查找原始名称；完整定义会出现在下一次工具列表中。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tools": {
+      "type": "array",
+      "description": "Raw tool names exactly as search_tools returns them.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "tools"
+  ]
+}
+```
+
+来源： [`packages/mcp/mcp-client/src/tool-loading.ts`](../packages/mcp/mcp-client/src/tool-loading.ts)
+
+### `mcp__example__search_tools`
+
+用名称或描述中不区分大小写的字面子串查找 MCP 服务器 example 的工具。省略 query 可列出工具。调用前先用 mcp__example__load_tools 加载选中的原始名称。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Literal text to match; omit or use an empty string to list all tools."
+    },
+    "cursor": {
+      "type": "string",
+      "description": "nextCursor from the previous page with the same query. If it expires, restart without a cursor."
+    }
+  }
+}
+```
+
+来源： [`packages/mcp/mcp-client/src/tool-loading.ts`](../packages/mcp/mcp-client/src/tool-loading.ts)
+
+example 服务器名代表配置中的 serverName；这些工具使用该服务器的命名空间。`toolLoading: search` 提供 search_tools、load_tools 与固定的发现说明。`on-demand` 只提供 load_tools 与提示词目录；`eager` 直接提供远程工具。搜索返回有界元数据页面，不调用远程工具；加载只将选定定义加入调用方 Agent 的下一次模型步骤。
 
 <a id="deepseek-aidsh-mcp-resources"></a>
 

@@ -7,7 +7,7 @@ Every model-facing tool a shipped plugin contributes to `ctx.tools`: the `name`,
 
 This file is GENERATED and verified fresh by `pnpm run verify-tool-catalog` (part of `doc-sync`) — do not edit it by hand. Unlike the cordis catalog (a pure source-AST pass), this generator BOOTS each tool plugin on a real context and reads `ctx.tools.getAll()`, because a tool schema is not statically knowable (runtime-spread enums, concatenated descriptions, config-driven names, raw-JSON-Schema MCP tools). A completeness guard globs `packages/*/tool-*` and fails if any package is missing from the generator's boot manifest, so a new tool cannot be silently undocumented.
 
-Scope: shipped product tools under `packages/*/tool-*`, each booted with its DEFAULT config, except where a Config field is REQUIRED with no default — there the generator must choose, and the per-package note records which branch this page shows. The registered tool NAME can be a load-time config (e.g. `tool-subagent`'s `toolName`), so a deployment may expose a package under a different or additional name — a per-package note records those shipped aliases where they exist. The `examples/` demo tools (e.g. `echo`) are excluded, matching the cordis catalog's packages-only scope.
+Scope: shipped product tools, including `packages/*/tool-*`, booted with default configuration unless a per-package note identifies a required or opt-in configuration choice. The registered tool NAME can be a load-time config (e.g. `tool-subagent`'s `toolName`), so a deployment may expose a package under a different or additional name — a per-package note records those shipped aliases where they exist. The `examples/` demo tools (e.g. `echo`) are excluded, matching the cordis catalog's packages-only scope.
 
 ## Tool Package Map
 
@@ -19,6 +19,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-session-control` | `session_send_message` | `ctx.tools`, `ctx.sessionController`, `ctx.workspaceRegistry`, `a calling Agent` | `tool/call`, `agent/inbox/spliced in the recipient`, `tool/result` | - | The dsh-web-app bundle mounts this package on a disabled row; the Web Session controller activates each target. |
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
+| `@deepseek-ai/dsh-mcp-client` | `mcp__example__load_tools`, `mcp__example__search_tools` | `ctx.tools`, `a calling Agent (load_tools)` | `tool/call`, `tool/result`, `calling Agent tool registrations (load_tools)` | - | The example server name represents the configured serverName; these tools use that server's namespace. `toolLoading: search` exposes search_tools and load_tools with fixed discovery guidance. `on-demand` exposes only load_tools and a prompt catalog; `eager` exposes the remote tools directly. Search returns bounded metadata pages without invoking a remote tool, and loading adds selected definitions only to the calling Agent's next model step. |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after an answer or timeout`, `late user/message` | - | ask_user_question keeps the original blocking behavior by default; set `mode: timed` to opt into a foreground timeout and pending result while the question remains answerable. In timed mode, `timeout: -1` keeps that call blocking indefinitely. |
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`, `ctx.tools`, `ctx.ptcRuntime`, `ctx.systemPrompt` | `tool/call`, `one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`, `tool/result` | - | A PTC root registry exposes only run_code to the model and declares the other tools its scope offers in a generated TypeScript SDK. Program bindings enter the shared guarded tool pipeline in submission order; concurrency-safe bodies overlap up to maxParallelSubCalls, and nested results remain linked to the outer program. The resolved timeout and maxSubCallsPerMinute set the total call allowance; exceeding it terminates the program. |
@@ -429,6 +430,58 @@ List the plugin market indexes the user configured, the installable bundles one 
 ```
 
 Source: [`packages/boot/plugin-market/src/tools.ts`](../packages/boot/plugin-market/src/tools.ts)
+
+<a id="deepseek-aidsh-mcp-client"></a>
+
+## `@deepseek-ai/dsh-mcp-client`
+
+### `mcp__example__load_tools`
+
+Add tools from MCP server example to your tool list. Find their raw names with mcp__example__search_tools; their full definitions appear in your next tool list.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tools": {
+      "type": "array",
+      "description": "Raw tool names exactly as search_tools returns them.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "tools"
+  ]
+}
+```
+
+Source: [`packages/mcp/mcp-client/src/tool-loading.ts`](../packages/mcp/mcp-client/src/tool-loading.ts)
+
+### `mcp__example__search_tools`
+
+Find tools from MCP server example by a case-insensitive literal substring of their name or description. Omit query to list tools. Load selected raw names with mcp__example__load_tools before calling them.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Literal text to match; omit or use an empty string to list all tools."
+    },
+    "cursor": {
+      "type": "string",
+      "description": "nextCursor from the previous page with the same query. If it expires, restart without a cursor."
+    }
+  }
+}
+```
+
+Source: [`packages/mcp/mcp-client/src/tool-loading.ts`](../packages/mcp/mcp-client/src/tool-loading.ts)
+
+The example server name represents the configured serverName; these tools use that server's namespace. `toolLoading: search` exposes search_tools and load_tools with fixed discovery guidance. `on-demand` exposes only load_tools and a prompt catalog; `eager` exposes the remote tools directly. Search returns bounded metadata pages without invoking a remote tool, and loading adds selected definitions only to the calling Agent's next model step.
 
 <a id="deepseek-aidsh-mcp-resources"></a>
 

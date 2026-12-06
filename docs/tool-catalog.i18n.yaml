@@ -6,11 +6,11 @@
   en: 0be8ffbf23193557
   zh: ce2c69aa86875171
 /tool-schema-catalog:
-  en: 066f9812e4654a0e
-  zh: 856d14e1884d4efe
+  en: c6dfb94b39022fb1
+  zh: 25a829b0ecaa78d7
 /tool-schema-catalog/tool-package-map:
-  en: 96423cbb6364fc3b
-  zh: 125137d0b1315723
+  en: a5a8d0b0e60cf1fb
+  zh: ec1b31623c0f3646
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -54,8 +54,17 @@
   en: 1ec7b4cbc3d98e28
   zh: 1ec7b4cbc3d98e28
 /tool-schema-catalog/deepseek-ai-dsh-plugin-market/plugin-market:
-  en: ecb8ee73c7bc68b8
-  zh: 59af75c81d7d529d
+  en: 510a4588dfef7847
+  zh: 0a22519bee1f50e3
+/tool-schema-catalog/deepseek-ai-dsh-mcp-client:
+  en: 38ab72469e03a28e
+  zh: 38ab72469e03a28e
+/tool-schema-catalog/deepseek-ai-dsh-mcp-client/mcp-example-load-tools:
+  en: 6cdc9d4d7b74e880
+  zh: ad82858e3d5a8919
+/tool-schema-catalog/deepseek-ai-dsh-mcp-client/mcp-example-search-tools:
+  en: 5a45dbeb2617846b
+  zh: ad357a31c5d1600c
 /tool-schema-catalog/deepseek-ai-dsh-mcp-resources:
   en: dd78bd55ec83a539
   zh: dd78bd55ec83a539

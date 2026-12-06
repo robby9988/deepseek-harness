@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-mcp-client` 让模型使用外部 MCP（Model Context Protocol）服务器的工具与资源。每台服务器配置一条记录；其工具使用 `mcp__github__create_issue` 这样的名称。默认不启用任何服务器。随附 profile 已提供[共享资源发现与读取](../mcp-resources/README.zh.md)。调用方作用域为空时，不添加 MCP 工具或提示词文本。服务器指令作为字面文本加入已记录的系统提示词；MCP 提示词模板不受支持。配置 `toolLoading: on-demand` 时，系统提示词列出这些工具，由各 agent 加载所需的工具。缓慢或崩溃的服务器可能延迟启动，或让调用失败直至恢复。
+`dsh-mcp-client` 让模型使用外部 MCP 工具与资源，工具名称如 `mcp__github__create_issue`。每台服务器配置一条记录；默认不启用任何服务器。随附 profile 提供[共享资源发现与读取](../mcp-resources/README.zh.md)。空作用域不添加 MCP 内容。可选择全部工具定义、按需提示词目录或有界工具搜索；每个 agent（智能体）独立加载选中的工具。服务器指令以字面文本进入已记录的系统提示词；MCP 提示词模板不受支持。缓慢或崩溃的服务器可能延迟启动，或让调用失败直至恢复。
 
 ## 目录
 
@@ -68,8 +68,10 @@ kind: "package-reference"
 | `reconnect.initialDelayMs` | `500` | 首次重连延迟；每次连续失败尝试翻倍 |
 | `reconnect.maxDelayMs` | `30,000` | 退避上限；同时是重置尝试预算所需的正常运行时长 |
 | `reconnect.maxAttempts` | `10` | 每次中断内连续失败尝试次数上限，超出后放弃 |
-| `toolLoading` | `eager` | `on-demand` 让服务器的工具不进入任何工具列表，直到 agent 用 `mcp__<serverName>__load_tools` 加载 |
-| `catalogDescriptionMaxLength` | `160` | 按需服务器提示词目录中每个工具摘要的最大字符数 |
+| `toolLoading` | `eager` | `eager` 提供全部定义；`on-demand` 列出提示词目录；`search` 先通过有界搜索结果发现名称，再加载工具 |
+| `catalogDescriptionMaxLength` | `160` | 按需提示词目录或搜索结果中每个工具摘要的最大字符数 |
+| `toolSearchPageSize` | `20` | 每页搜索结果的最大数量，范围为 `1` 至 `100`；仅适用于 `search` |
+| `toolSearchMaxBytes` | `16,384` | 完整搜索结果的最大 UTF-8 字节数，范围为 `256` 至 `1,048,576`；仅适用于 `search` |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-mcp-client)是每个受支持字段的穷尽式真源。
 
@@ -106,7 +108,16 @@ kind: "package-reference"
 <a id="on-demand-tool-loading"></a>
 ### 按需加载工具
 
-工具定义太大、不适合随每次请求发送的服务器，可以设置 `toolLoading: on-demand`。这样它的工具不进入工具列表：系统提示词列出每个工具的原始名称及其描述的第一行，模型用 `mcp__<serverName>__load_tools` 加载需要的工具。加载的工具只加入调用方 agent 的工具列表；子 agent、fork 和恢复的会话开始时都没有已加载的工具。之后的每次同步（包括重连后的同步）会重新注册服务器仍提供的已加载工具，并移除其余工具。服务器自己名为 `load_tools` 的工具不列入目录，并记录一条警告。能看到加载器的 agent 都能加载目录中的任何工具；工具限制见[已知限制](#known-limitations-and-deferred-work)。
+工具定义太大、不适合随每次请求发送的服务器，可以设置 `toolLoading: on-demand`。这样它的工具不进入工具列表：系统提示词列出每个工具的原始名称及其描述的第一行，模型用 `mcp__<serverName>__load_tools` 加载需要的工具。服务器自己名为 `load_tools` 的工具不列入目录，并记录一条警告。
+
+`on-demand` 与 `search` 都只将已加载工具加入调用方 agent 的下一次模型请求；子 agent、fork 和恢复的会话开始时都没有已加载的工具。之后的每次同步（包括重连后的同步）会重新注册服务器仍提供的已加载工具，并移除其余工具。能看到加载器的 agent 都能加载服务器提供的任何工具；工具限制见[已知限制](#known-limitations-and-deferred-work)。
+
+<a id="search-tool-discovery"></a>
+### 搜索发现工具
+
+设置 `toolLoading: search` 后，逐工具提示词目录会被固定的发现说明和两个工具替代：`mcp__<serverName>__search_tools` 与 `mcp__<serverName>__load_tools`。搜索接受可选的 `query` 与 `cursor`，用一个不区分大小写的字面子串匹配原始名称或完整描述；省略查询或使用空查询会列出工具。空格与词序保持原样参与匹配。每次结果按原始名称排序，包含 `tools`，其中列出原始 `name` 与缩短的 `description`，还包含匹配总数 `total`，有后续页面时包含 `nextCursor`。用 `load_tools` 加载选中的原始名称；定义从下一次模型步骤开始可用。
+
+`toolSearchPageSize` 限制结果数量，`toolSearchMaxBytes` 限制包含游标在内的完整 JSON 结果。一页可以减少工具数量以满足字节上限。单条结果无法放入时，搜索以 `MCP_TOOL_SEARCH_PAGE_TOO_LARGE` 失败；此时增加字节上限，或减小 `catalogDescriptionMaxLength`。原始名称不会被截断。游标只能用于相同的大小写规范化查询与当前工具列表代次；无效游标以 `MCP_TOOL_SEARCH_CURSOR_INVALID` 失败，刷新或重连后需不带游标重新开始搜索。此模式会省略服务器自己名为 `load_tools` 或 `search_tools` 的工具，并记录一条警告。
 
 <a id="runtime-templates-and-credentials"></a>
 ### 运行时模板与凭据
@@ -155,7 +166,8 @@ kind: "package-reference"
 | [`src/templates.ts`](src/templates.ts) | 凭据模板语法、替换与引用发现 |
 | [`src/server-context.ts`](src/server-context.ts) | 资源提供方注册与字面服务器指令 |
 | [`src/tools.ts`](src/tools.ts) | 工具桥接：发现、命名、注册交换、执行、图片投影 |
-| [`src/tool-loading.ts`](src/tool-loading.ts) | 按需加载：加载器工具及其作为 `guidance` 的提示词目录，以及各 agent 已加载的工具 |
+| [`src/tool-loading.ts`](src/tool-loading.ts) | 工具发现、加载器说明及每个 agent 已加载的工具 |
+| [`src/tool-search.ts`](src/tool-search.ts) | 有界元数据搜索与按代次失效的续读游标 |
 | [`src/transport.ts`](src/transport.ts) | 传输工厂：带清洗环境的 stdio spawn、Streamable HTTP |
 | [`src/status.ts`](src/status.ts) | 以 Fiber 为键的状态单元，保留最终清理结果 |
 | [`src/probe.ts`](src/probe.ts) | 一次性探测：连接、取身份、列工具、关闭——不注册任何东西 |
@@ -172,7 +184,7 @@ kind: "package-reference"
 
 `apply` 解析重连策略、在当前注册作用域内预留 `serverName`、启动监督器，并等待初始连接加发现完成。独立 agent（智能体）作用域可以复用相同 namespace，因为其工具与传输彼此隔离；同一作用域内重复会在加载时失败。监督器把所有同步——初始、通知与重连——串行到同一条队列，因此两次同步绝不会交错执行各自的先 dispose 后注册交换。dispose 会取消待执行的重连、关闭协商中的传输或已绑定的客户端、等待进行中的尝试与排队同步完全停稳，然后注销当前世代。
 
-宿主的 `mount` 在实例激活完成后给出其状态句柄。同一 Fiber 重载后句柄保持不变，dispose 后仍保留最终连接与清理结果；最终 dispose 会移除观察者。句柄的 `registers(definition)` 回答某个工具定义是否属于该实例当前生效的注册项（其当前世代的工具，或在按需加载时，其加载器工具以及各 Agent 已加载的工具），因此按 Agent 挂载服务器的插件可以区分自己的工具与继承而来的工具。状态观察者可以在重载时销毁 Fiber；清理仍覆盖该轮连接尝试。宿主的 `probe(config, options)` 测试服务器，不预留名称或注册工具。其 `timeoutMs` 共同约束模板解析、连接与列表查询，独立于运行时的 `startupTimeoutMs`；清理使用 `closeTimeoutMs`，并单独报告 `closeConfirmed`。传输关闭已确认时仍可能存在 `cleanupError`；关闭未确认或清理失败都会阻止替换。
+宿主的 `mount` 在实例激活完成后给出其状态句柄。同一 Fiber 重载后句柄保持不变，dispose 后仍保留最终连接与清理结果；最终 dispose 会移除观察者。句柄的 `registers(definition)` 回答某个工具定义是否属于该实例当前生效的注册项（其当前世代的工具，或在 `on-demand` 与 `search` 模式下，其发现与加载器工具以及各 Agent 已加载的工具），因此按 Agent 挂载服务器的插件可以区分自己的工具与继承而来的工具。状态观察者可以在重载时销毁 Fiber；清理仍覆盖该轮连接尝试。宿主的 `probe(config, options)` 测试服务器，不预留名称或注册工具。其 `timeoutMs` 共同约束模板解析、连接与列表查询，独立于运行时的 `startupTimeoutMs`；清理使用 `closeTimeoutMs`，并单独报告 `closeConfirmed`。传输关闭已确认时仍可能存在 `cleanupError`；关闭未确认或清理失败都会阻止替换。
 
 SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器将每次重新同步排队并重新发布已连接的工具数；获取失败时保留之前的注册代，注册冲突则回滚本次尝试并关闭连接，再按重连策略处理。每次故障共享一个尝试预算：连续失败达到 `maxAttempts` 后注销工具并停止重连；连接持续超过 `maxDelayMs` 则重置预算。
 
@@ -234,19 +246,19 @@ SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器�
 
 仅追加；新可见内容位于可复用请求前缀之后，不会使现有 KV-cache 条目失效。
 
-### 按需工具
+### 按需与搜索工具
 
 #### 模型看到什么
 
-按需服务器提供一个工具 `mcp__<serverName>__load_tools`，以及一个标题为 `On-demand tools from MCP server <serverName>` 的系统提示词段落，列出每个工具的原始名称和摘要。该段落是加载器的 `guidance`，因此只有能调用加载器的 agent 才会看到它。某一代工具被撤回时，见过该段落的会话会收到 `The earlier instructions from mcp:<serverName>:tools no longer apply.`，下一代工具会再次添加该段落；在没有加载器的情况下恢复的会话会保留它见过的目录，且不会收到这条通知。一次加载返回它新增或已经加载的公开名称；下一次请求带上这些工具的定义，会话日志记录这次工具添加。
+设为 `on-demand` 时，服务器提供 `mcp__<serverName>__load_tools`，以及标题为 `On-demand tools from MCP server <serverName>` 的系统提示词段落，列出全部原始名称与摘要。设为 `search` 时，服务器提供加载器、`mcp__<serverName>__search_tools` 及固定的发现说明；模型通过显式请求的搜索结果读取目录。搜索返回元数据，不加载工具，也不调用服务器的工具。 发现段落属于工具的 `guidance`，随关联工具的可见性变化。某一代工具被撤回时，见过该段落的会话会收到 `The earlier instructions from mcp:<serverName>:tools no longer apply.`，下一代工具会再次添加该段落；在没有该来源的情况下恢复的会话会保留此前的说明，且不会收到这条通知。一次加载返回它新增或已经加载的公开名称；下一次请求带上这些工具的定义，会话日志记录这次工具添加。
 
 #### Token 影响
 
-在 agent 加载工具之前，服务器的开销是加载器定义加每个工具一行目录，每条摘要以 `catalogDescriptionMaxLength` 为上限，而不是全部工具定义。每个已加载的工具会把完整定义加入该 agent 的请求。
+加载前，`on-demand` 的开销是加载器定义加每个工具一行目录；`search` 的开销是两个定义加固定说明，与服务器提供的工具数量无关。搜索结果以有界页面加入历史。两种模式都用 `catalogDescriptionMaxLength` 限制摘要，每个已加载工具都会把完整定义加入该 agent 的请求。服务器指令与资源发现仍有各自的开销。
 
 #### KV Cache 影响
 
-一次加载会改变该 agent 的工具列表。声明了工具更新的路由会追加这次添加并保留前缀；其他路由开始新的请求序列。服务器工具列表变化时追加更新后的目录段落，与服务器指令变化的情况相同。
+一次加载会改变该 agent 的工具列表。声明了工具更新的路由会追加这次添加并保留前缀；其他路由开始新的请求序列。`on-demand` 在服务器工具列表变化时追加更新后的目录段落；`search` 的发现说明保持固定，搜索结果追加到历史中。已加载定义的变化仍影响下一次请求。
 
 ### 服务器指令
 
@@ -275,7 +287,7 @@ SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器�
 - **图片是唯一的持久丰富结果桥接**——PNG、JPEG、WebP 与 GIF 在确切能力得到证明后进入 Native 上下文。音频与嵌入资源载荷仍只存在于执行局部并带明确诊断，资源链接只以文本保留名称与 URI。
 - **无效的协议结果或输出 schema 由 SDK 拒绝**——桥接器不接受旧式 `toolResult` 替代结果，也不绕过已声明的 schema 校验。
 - **OAuth 授权需要浏览器能直接访问 Host Web 服务器**——回调地址是该服务器自身的源地址：监听地址加端口，启用 TLS 时使用 HTTPS。只能通过代理或 Web 应用的 `publicUrl` 访问 DSH 的浏览器无法完成授权。动态客户端注册以该回调地址区分，监听地址或端口改变、或端口随机分配时，下一次显式授权会注册新的客户端；退出登录会保留之前的注册记录。
-- **按需加载不受工具限制约束**——已加载的工具位于调用方 agent 自己的作用域，`tools.restrict()` 的 allow 与 deny 掩码不过滤它们，而且 `allow` 掩码会拒绝继承工具列表中不存在的名称。要按名称禁止可加载的工具，使用执行 guard（`tools.guard`）。PTC 模式下程序在开始时绑定工具，`run_code` 内加载的工具要到下一个程序才能调用。
+- **按需与搜索加载不受工具限制约束**——已加载的工具位于调用方 agent 自己的作用域，`tools.restrict()` 的 allow 与 deny 掩码不过滤它们，而且 `allow` 掩码会拒绝继承工具列表中不存在的名称。要按名称禁止可加载的工具，使用执行 guard（`tools.guard`）。PTC 模式下程序在开始时绑定工具，`run_code` 内加载的工具要到下一个程序才能调用。
 - **目录可能在重启后比其服务器存留更久**——只有当前进程见过的来源才会被检测为退役，因此在没有该服务器加载器的进程中恢复的会话会保留它见过的目录，且不会收到通知（[来源生命周期](../../core/system-prompt/README.zh.md#known-limitations-and-deferred-work)）。
 - **要求基于任务的 MCP 工具在调用时被拒绝**——要求使用基于任务的执行（task-based execution）扩展的工具会抛出异常而非被桥接；该扩展未实现。
 

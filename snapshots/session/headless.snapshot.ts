@@ -1,6 +1,7 @@
 /** Recorded-session replay through the shipped headless `dsh` profile. */
 
 import { startHttpMcpFixture } from '../../packages/mcp/mcp-client/tests/http-fixture.ts'
+import { startSearchMcpFixture } from '../../packages/mcp/mcp-manager/tests/fixtures/search-server.ts'
 import { chmod, cp, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -1426,8 +1427,10 @@ describe('headless recorded-session snapshots', () => {
       const locatorRoot = snapshotSpillRoot(fixturePath)
       const mcpDemo = ['plugin-manager-mcp', 'mcp-template-error', 'mcp-oauth-error', 'mcp-tool-loading', 'linear-plugin', 'notion-plugin', 'tencent-docs-plugin'].includes(scenario.name)
         ? await startHttpMcpFixture({ rejectToolCalls: scenario.name === 'mcp-template-error', authorizationFailure: scenario.name === 'mcp-oauth-error' }) : undefined
+      let mcpSearch: Awaited<ReturnType<typeof startSearchMcpFixture>> | undefined
       let result: Awaited<ReturnType<typeof runLoaderSmoke>>
       try {
+        if (scenario.name === 'mcp-tool-search') mcpSearch = await startSearchMcpFixture()
         result = await runLoaderSmoke({
           label: `${scenario.name} headless snapshot`,
           tempDirPrefix: 'dsh-log-snap-',
@@ -1473,6 +1476,7 @@ describe('headless recorded-session snapshots', () => {
             NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' '),
             DSH_TELEMETRY_DISABLED: '1',
             ...(mcpDemo === undefined ? {} : { DSH_MCP_DEMO_URL: mcpDemo.url }),
+            ...(mcpSearch === undefined ? {} : { DSH_MCP_SEARCH_URL: mcpSearch.url }),
           },
           prepare: async (cwd) => {
             if (scenario.manifest.workspace?.parent === 'outside-temp') assertWorkspaceOutsideTemp(cwd)
@@ -1538,6 +1542,27 @@ describe('headless recorded-session snapshots', () => {
               expect(headers[0]?.tools?.some(tool => tool.name === 'mcp__demo__ping')).toBe(false)
               expect(headers.at(-1)?.tools?.some(tool => tool.name === 'mcp__demo__ping')).toBe(true)
               expect(mcpDemo.calls).toEqual(['ping'])
+            }
+            if (scenario.name === 'mcp-tool-search' && mcpSearch !== undefined) {
+              const events = parseSessionLog(actualLogs[0]!.content)
+              const headers = events.flatMap(event => event.type === 'request/header' ? [event.data.header] : [])
+              const prompt = events.find(event => event.type === 'system/message')
+              expect(headers[0]?.tools?.filter(tool => tool.name.startsWith('mcp__demo__')).map(tool => tool.name))
+                .toEqual(['mcp__demo__load_tools', 'mcp__demo__search_tools'])
+              expect(JSON.stringify(prompt)).not.toContain('employee_lookup')
+              expect(JSON.stringify(prompt)).not.toContain('catalog_')
+              expect(JSON.stringify(headers[0])).not.toContain('PRIVATE_SCHEMA_')
+              expect(headers.at(-1)?.tools?.filter(tool => tool.name.startsWith('mcp__demo__')).map(tool => tool.name))
+                .toEqual(['mcp__demo__employee_lookup', 'mcp__demo__load_tools', 'mcp__demo__search_tools'])
+              const calls = events.flatMap(event => event.type === 'tool/call' ? [event.data.name] : [])
+              expect(calls).toEqual(['mcp__demo__search_tools', 'mcp__demo__load_tools', 'mcp__demo__employee_lookup'])
+              const results = events.flatMap(event => event.type === 'tool/result' ? [event.data.message] : [])
+              expect(results).toHaveLength(3)
+              expect(results.every(result => !result.isError)).toBe(true)
+              expect(results[0]?.content).toEqual([{ type: 'text', text: JSON.stringify({
+                tools: [{ name: 'employee_lookup', description: 'Look up an employee by email.' }], total: 1,
+              }) }])
+              expect(mcpSearch.calls).toEqual([{ name: 'employee_lookup', email: 'ada@example.test' }])
             }
             if (scenario.name === 'linear-plugin' && mcpDemo !== undefined) {
               // Without a saved grant the Linear server is never contacted: the fixture records the authorization
@@ -1672,8 +1697,12 @@ describe('headless recorded-session snapshots', () => {
           },
         })
       } finally {
-        await mcpDemo?.close()
-        await rm(spillRoot, { recursive: true, force: true })
+        try {
+          await mcpDemo?.close()
+          await mcpSearch?.close()
+        } finally {
+          await rm(spillRoot, { recursive: true, force: true })
+        }
       }
 
       const stderrLog = mode === 'replay' ? primaryFixture : actualLogs[0]?.content

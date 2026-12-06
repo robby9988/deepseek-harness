@@ -71,7 +71,9 @@ A profile’s `cordis.patch.yml` replaces the entry’s complete `servers` map. 
 | `url` / `headers` | — | streamable-http: endpoint URL and extra request headers |
 | `enabled` | `true` | Durable intent: `false` unmounts the instance and keeps the entry |
 | `startupTimeoutMs` | `30,000` | Budget for template resolution, negotiation, connection, and initial tool discovery |
-| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` / `toolLoading` | mcp-client defaults | Per-server overrides; `toolLoading: on-demand` lets agents [load the server's tools when they need them](../mcp-client/README.md#on-demand-tool-loading) |
+| `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` | mcp-client defaults | Per-server call, closure, and reconnect budgets |
+| `toolLoading` | `eager` | `on-demand` supplies a prompt catalog; `search` uses [bounded tool search](../mcp-client/README.md#search-tool-discovery) before loading |
+| `toolSearchPageSize` / `toolSearchMaxBytes` | `20` / `16,384` | Per-server result count and complete JSON byte limits; the [client](../mcp-client/README.md#search-tool-discovery) defines their behavior |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-manager) is the exhaustive source for every accepted field.
 
