@@ -147,6 +147,7 @@ export class McpToolLoader {
       throw error
     }
     this.offered = tools
+    this.catalogCache = undefined
     this.search?.publish(tools)
     for (const loads of this.loads.values()) {
       for (const name of loads.names) {
