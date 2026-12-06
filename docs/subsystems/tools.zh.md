@@ -600,6 +600,12 @@ type PostToolDecision =
 
 后置策略可以替换内容或值，但不能同时替换两者。替换内容会保留规范值和现有元数据；替换值会重新校验并重新计算内容/元数据；阻止会移除值，并转为包含纠正反馈的 `isError`。内容替换是展示策略，而非保密策略；需要隐藏程序化值的监听器必须阻止或替换该值。`tools/result` 在归一化后接收冻结的执行和结果；观察者无法对其进行变换，观察者的失败也会被隔离。未知工具和抛出异常的工具都会变为结构化错误（`ToolNotFoundError` 映射为 `UNKNOWN_TOOL`），调用失败但不终止当前轮次。工具主体所需的 Agent、服务或进行中的 turn 不存在时，抛出 `ToolContextUnavailableError`（`TOOL_CONTEXT_UNAVAILABLE`）。
 
+## 执行计时
+
+`ToolExecutionMetrics` 通过 `toolName`、`callId` 和 `rootCallId` 标识已完成的调用，报告最终的 `isError`、主体是否已 `dispatched`，并携带 `phasesMs: ToolExecutionPhases`。调用 ID 属于调用方作用域，不是全局标识符。启用工具服务的 `executionMetrics` 配置即可接收按作用域过滤、仅限当前进程的 `tools/metrics` 事件。冻结的载荷不含参数或结果，也不是 Session 事件。
+
+`ToolExecutionPhases` 将单调时钟测得的毫秒数划分为互不重叠的 `prepare`（定义查找与参数快照）、`policy`（前后置策略、审批与守卫）、`dispatch`（包装层与工具主体）、`finalize`（流水线输出校验、渲染、内容变换与物化）和 `settlementWait`（流水线阶段之间的等待）。各阶段之和等于 `total`，从准备入口计至最终结果被冻结。结果与指标观察者、准备之前的批次准入以及持久化结果追加不在该区间内。工具自身的参数校验、环境准备和主体内的溢出落盘仍计入 `dispatch`；流水线不估算其各自成本。准备之前被跳过的调用没有计时事件。
+
 ## 已强制执行的原始 JSON Schema 子集
 
 subagent、工作流、MCP 和动态注册提供的原始 schema 使用作者侧 DSL 在协议层的对应表示。`assertSupportedJsonSchema()` 接受任意 JSON 根，`validateJsonSchemaValue()` 强制执行该 schema，`JsonSchemaError` 则报告每条不受支持或格式错误的 schema 路径。仅含注解的空节点表示不受约束的无损 JSON。`oneOf` 至少要求两个分支，且一个值必须恰好匹配其中一个。仍要求对象根的消费方调用 `assertObjectJsonSchema()` 并携带 `ObjectJsonSchema`；这样，subagent/工作流中由调用方定义的结构化输出可以继续以对象为根，而不会限制共享词汇。
@@ -853,6 +859,30 @@ Around-dispatch waterfall for timeout, retry, or metrics. `next()` returns a nor
  * @mode waterfall
  */
 'tools/execute'(this: Scoped<ToolsService>, exec: ToolDispatchExecution, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult>
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
+<a id="toolsmetrics--emit"></a>
+
+#### `tools/metrics` — emit
+
+Observe a completed invocation when `tools.executionMetrics` is enabled. Durations stop before result observers run. Metrics are frozen, contain no arguments or results, and are neither model-visible nor persisted in Sessions. Listener failures are contained and do not prevent later listeners from running. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by the calling Agent. Calls skipped by the batch scheduler before preparation emit no timing event.
+
+```ts cordis-catalog
+/**
+ * Observe a completed invocation when `tools.executionMetrics` is enabled.
+ * Durations stop before result observers run. Metrics are frozen, contain no
+ * arguments or results, and are neither model-visible nor persisted in Sessions.
+ * Listener failures are contained and do not prevent later listeners from running.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by the calling Agent.
+ * Calls skipped by the batch scheduler before preparation emit no timing event.
+ * @param metrics - call identity, outcome, and mutually exclusive stage durations.
+ * @mode emit
+ */
+'tools/metrics'(this: Scoped<ToolsService>, metrics: Readonly<ToolExecutionMetrics>): undefined
 ```
 
 Types: [Scoped](scope.zh.md)

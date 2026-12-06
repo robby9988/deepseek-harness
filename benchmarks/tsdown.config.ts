@@ -44,6 +44,16 @@ const shared = {
 export default defineConfig([
   {
     ...shared,
+    entry: {
+      'tool-execution.worker': 'tool-execution/tool-execution.worker.ts',
+      'stdout-fixture': 'tool-execution/stdout-fixture.ts',
+    },
+    outDir: '.dsh-build/tool-execution',
+    clean: true,
+    tsconfig: 'tsconfig.host.json',
+  },
+  {
+    ...shared,
     entry: { 'terminal-io.worker': 'terminal-io/terminal-io.worker.ts' },
     outDir: '.dsh-build/terminal-io',
     clean: true,
