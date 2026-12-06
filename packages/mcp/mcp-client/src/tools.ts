@@ -28,11 +28,25 @@ import { describeError, McpLocalError, mcpRequestError, McpToolError } from './d
 import type { McpToolRegistrar } from './status.ts'
 import type { McpToolLoader } from './tool-loading.ts'
 
+/** Short-lived, connection-instance-owned snapshot of MCP tool metadata. */
+export interface McpToolMetadataCache {
+  /** Return the current snapshot when it is still within its TTL. */
+  get(): readonly Tool[] | undefined
+  /** Store a successfully published tool list. */
+  set(tools: readonly Tool[]): void
+  /** Invalidate the snapshot when the credential identity changes. */
+  clear(): void
+}
+
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
   serverName: string
   /** Reserved public name for the explicit first-use connection control. */
   connectName?: string
+  /** Per-instance short-lived metadata cache used on reconnect, never shared across server identities. */
+  metadataCache?: McpToolMetadataCache
+  /** Bypass the metadata cache for a tools/list_changed notification. */
+  refreshMetadata?: boolean
   toolCallTimeoutMs: number
   /** Generation cancellation combined with each tool execution's signal. */
   signal: AbortSignal
@@ -202,9 +216,12 @@ export async function syncTools(
   // Phase 1: fetch and build the next generation without touching the registry.
   const definitions = new Map<string, { rawName: string; definition: ToolDefinition }>()
   const sends = new Map<string, McpToolSend>()
+  const cached = opts.refreshMetadata === true ? undefined : opts.metadataCache?.get()
   const response = client.getServerCapabilities()?.tools === undefined
     ? { tools: [] }
-    : await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.signal })
+    : cached === undefined
+      ? await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.signal })
+      : { tools: [...cached] }
   const outputValidators = new AjvJsonSchemaValidator()
   for (const tool of response.tools) {
     const publicName = publicToolName(opts.serverName, tool.name)
@@ -306,6 +323,7 @@ export async function syncTools(
     throw new McpToolRegistrationError('MCP tool registration failed', { cause: error })
   }
   opts.recovery?.publish(sends)
+  if (cached === undefined) opts.metadataCache?.set(response.tools)
   return disposers
 }
 
