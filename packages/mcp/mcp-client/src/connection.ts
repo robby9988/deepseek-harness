@@ -34,7 +34,7 @@ import { McpTemplateBinding } from './credentials.ts'
 import { MissingTemplateValue } from './templates.ts'
 import { McpSessionRefused, McpToolRegistrationError, syncTools } from './tools.ts'
 import { McpToolLoader } from './tool-loading.ts'
-import type { McpToolSend, ToolDisposers } from './tools.ts'
+import type { McpToolMetadataCache, McpToolSend, ToolDisposers } from './tools.ts'
 import type { Config } from './index.ts'
 
 /** Automatic reconnect policy for one MCP server connection. */
@@ -65,6 +65,11 @@ export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768
  * longer knows. A request the server had refused by then reports {@link McpSessionRefused} instead.
  */
 const SESSION_EXPIRED = 'MCP server session expired; this call returned no result and may not have run. A new call may succeed after the client reconnects. State the server kept for the expired session may be lost.'
+
+/** Short reconnect window for reusing validated tool schemas without another tools/list round trip. */
+const TOOL_METADATA_CACHE_TTL_MS = 30_000
+/** Per-server in-memory cap; oversized tool catalogs simply bypass the cache. */
+const TOOL_METADATA_CACHE_MAX_BYTES = 1_048_576
 
 /** Fully resolved reconnect policy captured at plugin load. */
 export type ResolvedReconnectPolicy = Readonly<Required<ReconnectConfig>>
@@ -166,6 +171,29 @@ export function startConnection(
   let serverInstructions = ''
   let disposers: ToolDisposers = new Map()
   let sends: ReadonlyMap<string, McpToolSend> = new Map()
+  let metadataSnapshot: { tools: readonly import('@modelcontextprotocol/client').Tool[]; expiresAt: number } | undefined
+  const metadataCache: McpToolMetadataCache = {
+    get() {
+      if (metadataSnapshot === undefined || metadataSnapshot.expiresAt <= Date.now()) {
+        metadataSnapshot = undefined
+        return undefined
+      }
+      return metadataSnapshot.tools
+    },
+    set(tools) {
+      try {
+        const serialized = JSON.stringify(tools)
+        if (Buffer.byteLength(serialized, 'utf8') > TOOL_METADATA_CACHE_MAX_BYTES) {
+          metadataSnapshot = undefined
+          return
+        }
+        metadataSnapshot = { tools, expiresAt: Date.now() + TOOL_METADATA_CACHE_TTL_MS }
+      } catch {
+        metadataSnapshot = undefined
+      }
+    },
+    clear() { metadataSnapshot = undefined },
+  }
   let syncChain: Promise<void> = Promise.resolve()
   let settling: Promise<void> = Promise.resolve()
   let reconnectTimer: NodeJS.Timeout | undefined
@@ -228,7 +256,7 @@ export function startConnection(
     return closureFailure === undefined
   }
 
-  function enqueueSync(record: Generation): Promise<void> {
+  function enqueueSync(record: Generation, refreshMetadata = false): Promise<void> {
     const run = syncChain.then(async () => {
       if (!isCurrent(record)) return
       await record.wire.run(async (signal) => {
@@ -236,6 +264,8 @@ export function startConnection(
         disposers = await syncTools(record.wire.client, ctx, {
           serverName: config.serverName,
           ...config.connectionMode === 'on-demand' ? { connectName } : {},
+          metadataCache,
+          refreshMetadata,
           toolCallTimeoutMs: config.toolCallTimeoutMs,
           signal,
           recovery: { refusal: error => refusal(record, error), publish: (next) => { sends = next } },
@@ -346,6 +376,7 @@ export function startConnection(
         }
         const nextValue = next === undefined ? {} : { config: next.config, ...next.grant === undefined ? {} : { grantId: next.grant.id } }
         if (disposed || bindingValue !== undefined && deepEqualJson(nextValue, bindingValue)) continue
+        metadataCache.clear()
         stopTimers()
         const record = current
         const attempt = settling
@@ -429,7 +460,7 @@ export function startConnection(
       if (!isCurrent(record)) return
       ctx.logger.info(`${label}: tool list changed, re-syncing`)
       try {
-        await enqueueSync(record)
+        await enqueueSync(record, true)
         // An expired generation stays `reconnecting`: calls the server rejected wait for the next `connected`.
         if (isCurrent(record) && record.expired === undefined && record.connectedAt !== undefined) {
           status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
