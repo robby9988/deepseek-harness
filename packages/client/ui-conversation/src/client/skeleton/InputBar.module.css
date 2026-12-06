@@ -461,3 +461,11 @@
 .activity { display: flex; align-items: center; flex: none; }
 .activity:empty { display: none; }
 .activityExpanded { flex: 1; min-width: 0; }
+
+/* Optical Signal Workbench: Mobile 16px floor & Haptic Rim */
+@media (max-width: 767px) {
+  .input,
+  textarea {
+    font-size: 16px;
+  }
+}

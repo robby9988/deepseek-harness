@@ -22,7 +22,7 @@
   /* Unbreakable tokens (URLs, paths) must not push past max-width. */
   overflow-wrap: break-word;
   pointer-events: none;
-  animation: tooltip-in 150ms var(--ds-ease-in-out);
+  animation: tooltip-in 180ms var(--dsh-ease-detent, var(--ds-ease-in-out));
 }
 
 .bubble[data-portal] { z-index: 1100; }

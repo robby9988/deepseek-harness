@@ -27,6 +27,7 @@ import { createAppearanceRowStore, createFontRowStore } from './settings-store.t
 import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { installIconSprite, type IconReplacements } from './icon-sprite.ts'
 import { installThemeStyles } from './styles.ts'
+import { installThemeWavefront } from './theme-wavefront.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type ThemeKey } from './locales.ts'
 import {
   DEFAULT_FONT_SIZES, DEFAULT_PREFERENCE, FONT_FAMILY_FIELDS, FONT_ROLES, FONT_SIZE_SPECS,
@@ -635,6 +636,7 @@ export function apply(ctx: ClientContext): void {
   } satisfies RootStandardSourceContribution)
   ctx.provide('theme', theme)
   installIconSprite(ctx, theme.getTheme().active.icons)
+  installThemeWavefront(ctx, () => theme.getTheme().active.colorScheme)
 
   const store = createAppearanceRowStore()
   let bound: BoundActions<typeof store> | undefined

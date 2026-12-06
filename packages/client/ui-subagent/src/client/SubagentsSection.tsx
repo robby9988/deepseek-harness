@@ -8,6 +8,7 @@ import {
   CatalogTree, deriveCatalogs, levelPreparer, progressOf, type Catalogs, type SubagentCatalogInjected, type SubagentCatalogSnapshot,
 } from './SubagentCatalog.tsx'
 import type { createSubagentsSectionStore } from './subagents-store.ts'
+import { SubagentOpticalPatchbay } from './SubagentOpticalPatchbay.tsx'
 import css from './SubagentCatalog.module.css'
 
 /** Full props of the subagents section. */
@@ -114,6 +115,7 @@ export function SubagentsSection({
   const label = unfolded ? t('list.less') : t('list.more', { count: ordered.length - FOLD_LIMIT })
   return (
     <div className={css.sectionBody} data-subagents-section="">
+      <SubagentOpticalPatchbay entries={ordered} onSelect={(id) => { dismissOverlay(); openChild(id) }} />
       {/* Moving between rows swaps their hover cards without another dwell. */}
       <HoverCardGroup>
         <CatalogTree
