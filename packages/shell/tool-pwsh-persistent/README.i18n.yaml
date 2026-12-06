@@ -18,14 +18,14 @@
   en: bf14301b0954a49f
   zh: fc1387e6cd7f6bc9
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/when-to-choose-it:
-  en: bf8a28b21acb1dbd
-  zh: 452afa796b0ae38e
+  en: f60a19b0ba4ab046
+  zh: ed99aca4024669f9
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/minimal-configuration:
-  en: 6faae7346983f822
-  zh: c9b267634d4adffa
+  en: 6e4e66869e8e6ab0
+  zh: 213e4fd26d3d174c
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/what-the-agent-can-rely-on:
-  en: 9f4c22b06f940caf
-  zh: 61f755cec7ff5b76
+  en: a944f2f1e6d1b253
+  zh: c044ceaaf0c417a1
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/what-can-go-wrong:
   en: 3abc9cc73411c042
   zh: 31c9e3ddf7160414
@@ -39,8 +39,8 @@
   en: 857e036f41c913ac
   zh: e9f383f7ee384c59
 /deepseek-ai-dsh-tool-pwsh-persistent/understand-the-implementation/command-flow:
-  en: 7440916d998ed5bd
-  zh: 66f70f803c519802
+  en: e482523728b7478d
+  zh: 79fbbc31894ffbd6
 /deepseek-ai-dsh-tool-pwsh-persistent/further-exploration:
   en: e836ecbf7370bc76
   zh: 84fed68318df81ff
@@ -63,8 +63,8 @@
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-tool-pwsh-persistent/model-experience/tool-results/what-the-model-sees:
-  en: bc99957e721951de
-  zh: e384874a0f2f63e8
+  en: 45fa47e484f06acb
+  zh: cba518aab26a02a2
 /deepseek-ai-dsh-tool-pwsh-persistent/model-experience/tool-results/token-effect:
   en: 5dea04ce6a30ad48
   zh: c2434253dc517d3d
@@ -72,8 +72,8 @@
   en: ba6a48888c3361e5
   zh: 3a8f648053555dc9
 /deepseek-ai-dsh-tool-pwsh-persistent/known-limitations-and-deferred-work:
-  en: e2f1a18c599a82ba
-  zh: 1f00c387a4bb85a8
+  en: 25ce4c86d1e3eb02
+  zh: 31755a43478a5b82
 /deepseek-ai-dsh-tool-pwsh-persistent/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

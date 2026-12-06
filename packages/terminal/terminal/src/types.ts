@@ -53,6 +53,17 @@ export interface TerminalSendRequest {
   submit: boolean
   /** Cancellation for the wait; backends also interrupt the foreground command. */
   signal?: AbortSignal
+  /**
+   * Optional per-send literal line emitted before the next controlled prompt.
+   * Supporting backends require the line and subsequent complete prompt for
+   * `stdin_read`, after draining terminal replies and verifying foreground
+   * ownership, without the prompt's idle fence. Other backends may ignore it.
+   * Use a unique marker of 1–128 UTF-16 code units without C0 controls or DEL.
+   * The complete output line may have trailing ASCII spaces before its newline.
+   * Silence, timeout, exit, and cancellation still bound the wait. Omit the hint
+   * for interactive stdin readiness or to preserve the backend's existing path.
+   */
+  promptAfter?: string
 }
 
 /** Incremental output consumed from one live send operation. */

@@ -11,7 +11,8 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
  * {@link TerminalBackendCleanupError}) when startup failed and the partial
  * resources it left could not be cleaned. A consumer that drives a shell
  * through the service uses `INIT_REJECTED` when that shell rejects the
- * consumer's own setup input.
+ * consumer's own setup input. A backend supporting command-specific prompt
+ * readiness uses `INVALID_PROMPT_ANCHOR` for an invalid `promptAfter` hint.
  */
 export type TerminalErrorCode =
   | 'CLEANUP_FAILED'
@@ -19,6 +20,7 @@ export type TerminalErrorCode =
   | 'DUPLICATE_NAME'
   | 'FOREIGN_SESSION'
   | 'INIT_REJECTED'
+  | 'INVALID_PROMPT_ANCHOR'
   | 'NO_BACKEND'
   | 'NO_SANDBOX'
   | 'NO_SESSION'

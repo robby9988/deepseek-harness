@@ -65,6 +65,8 @@ kind: "package-reference"
 
 两种方言暴露相同的就绪约定，因此消费方与方言无关。当 shell 再次就绪时发送即结算：受控提示符被验证之后、前台进程组被证明在等待 stdin（Linux）之后、输出静默（`inferred_idle`）之后，或到达绝对 `timeoutMs`。若提示符标记已到达而其可打印尾部尚未到达，send 会在 `idleSilenceMs + handoffGraceMs` 之外继续等待 `promptTailGraceMs`，因为标记与尾部由同一次提示符渲染写出。`inferred_idle` 或 `timeout` 结果并不证明前台命令已退出。
 
+带有 `promptAfter` 的发送只有收到其唯一输出行及随后完整的受控提示符，才返回 `stdin_read`。后端随输出到达检查这些证据，并要求已知的前台所有权和已排空的协议工作。此提示仍有效时，常规提示符轮询与 Linux stdin 检查不能独立返回 `stdin_read`。静默、超时与退出路径仍可用；取消或显式信号请求会撤销此提示，并恢复该次发送的常规就绪行为。持久 pwsh 工具通过默认关闭的 [`eventDrivenReadiness` 配置](../../shell/tool-pwsh-persistent/README.zh.md#minimal-configuration)提供这一选择。
+
 ### 沙箱与安全运行
 
 shell 在整个生命周期内运行在有效的沙箱边界之下。当所有者仍有打开的会话或进行中的 spawn 时，改变有效沙箱模式会被拒绝——请先等待创建完成并关闭会话，避免以更宽权限打开的终端在权限降级后继续存在。后端只提供终端专属的环境覆盖；共享凭据清理由子进程提供方负责。
@@ -98,9 +100,12 @@ Scrollback 和尚未读取的发送输出保留独立拥有的字符串，并增
 | [`src/session.ts`](src/session.ts) | `LocalPtySession`：发送生命周期、就绪轮询、scrollback、信号、关闭 |
 | [`src/sanitize.ts`](src/sanitize.ts) | 流式控制序列清理器与行规范化 |
 
+<a id="readiness-model"></a>
 ### 就绪模型
 
-三个有界档位结算一次发送：来自子进程提供方的精确 stdin 等待证据（仅 Linux）、带精确可打印尾部的受控私有提示符标记，以及输出静默（`inferred_idle`）；绝对超时始终限制等待。pwsh 启动的完整设置循环共用同一个截止时间，因此 `inferred_idle` 后续发送不会重新计时。提供方写入前收集的证据会在写入边界丢弃，早于写入的 stdin 等待不算写入后就绪，未知的前台状态绝不是精确空闲的正向信号。
+未提供每次发送的提示时，三个有界档位结算一次发送：来自子进程提供方的精确 stdin 等待证据（仅 Linux）、带精确可打印尾部的受控私有提示符标记，以及输出静默（`inferred_idle`）；绝对超时始终限制等待。pwsh 启动的完整设置循环共用同一个截止时间，因此 `inferred_idle` 后续发送不会重新计时。提供方写入前收集的证据会在写入边界丢弃，早于写入的 stdin 等待不算写入后就绪，未知的前台状态绝不是精确空闲的正向信号。
+
+启用 `promptAfter` 时，后端匹配完整的字面行，允许其换行符前带有 ASCII 空格填充，然后随输出到达检查后续提示符。检查在该分块的输出与提示符状态更新后进行。未完成的控制序列、待完成的输入写入、前台中断或终端协议响应都会阻止提示符结算。后端排空已投递的协议工作，并复核当前操作与已知的前台所有权后，才能不等待轮询延时就返回 `stdin_read`。证据缺失或失效时继续等待静默、超时或退出，而不接受缺少关联的提示符或 stdin 观察。省略此字段时保留常规就绪行为。[决策记录](../../../.agents/notes/implemented/architecture/2026-12-06-terminal-prompt-after-readiness.zh.md)解释每次发送独有的标记及此观察方式的限制。
 
 ### 发送取消与关闭
 
@@ -168,6 +173,8 @@ Scrollback 和尚未读取的发送输出保留独立拥有的字符串，并增
 
 - **仅逐行输出**——headless xterm 只为终端协议响应维护控制序列状态。返回输出仍按行规范化；不支持全屏备用缓冲区交互。
 - **没有精确档时，就绪是启发式的**——精确 stdin 等待检测取决于已挂载的子进程提供方；无法证明该状态的提供方（macOS、Windows）按提示符标记与静默／超时就绪结算。
+- **输入等待不代表输出已完成**——Linux stdin 检查可能在命令末尾 PTY 字节到达后端之前返回。默认路径随后可能将迟到的提示符归到下一次发送；[已记录的失败](../../../.agents/notes/implemented/architecture/2026-12-06-terminal-prompt-after-readiness.zh.md#observed-default-path-defect)并未被可选提示修复。
+- **就绪检查提示不能预测未来的终端查询**——协议排空只涵盖已投递的数据。新的光标位置请求可能稍后到达；依赖可选的提前路径之前，需要验证实际 shell 与终端提供方。Linux 测量不能证明原生 Windows 的延迟。
 - **受限沙箱中的 pwsh 引导**——提示符函数与 UTF-8 编码固定操作通过 `[Console]::` 写入，Windows ACL 沙箱的只读模式可能拒绝。若因此无法获得标记就绪状态，启动会在 `timeoutMs` 到期时拒绝，而不会发布不完整的 shell。
 - **清理保证属于提供方**——进程树清理是 `SubprocessTerminalHandle` 的约定，而不是此后端的。
 - **会话不随进程退出存活**——harness 重启会销毁所有会话。
