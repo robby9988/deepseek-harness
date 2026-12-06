@@ -19,17 +19,23 @@
 
 .markdown h1 {
   font: var(--dsw-font-markdown-h1);
+  letter-spacing: -0.022em;
+  text-wrap: balance;
   margin: 32px 0 16px;
 }
 
 .markdown h2 {
   font: var(--dsw-font-markdown-h2);
+  letter-spacing: -0.016em;
+  text-wrap: balance;
   margin: 32px 0 16px;
 }
 
 .markdown h3 {
   font: var(--dsw-font-markdown-h3);
-  margin: 32px 0 16px;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  margin: 28px 0 14px;
 }
 
 .markdown h4 {
@@ -48,6 +54,7 @@
 
 .markdown p {
   margin: 16px 0;
+  text-wrap: pretty;
 }
 
 /* Tighten h4–h6 against a following list (design: 8px gap). */
@@ -163,9 +170,10 @@
 }
 
 .markdown blockquote {
-  border-left: 2px solid var(--dsw-alias-label-caption);
+  border-left: 2px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, var(--dsw-alias-border-l3));
+  color: var(--dsw-alias-label-secondary);
   margin: 16px 0 0;
-  padding-left: 14px;
+  padding: 2px 0 2px 16px;
 }
 
 .markdown pre {
@@ -276,6 +284,7 @@
   padding: 10px 16px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   font: var(--dsw-font-markdown-table);
+  font-variant-numeric: tabular-nums;
   max-width: 320px;
   max-width: min(30vw, 320px);
   min-width: 100px;

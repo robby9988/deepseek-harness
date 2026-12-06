@@ -70,6 +70,7 @@
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-specific-input-major);
   box-shadow: var(--dsw-elevation-soft);
+  transition: box-shadow 160ms var(--ds-ease-detent);
   /* The draft text follows the Settings font-size preference (the textarea,
      mirror, and backdrop all inherit from here, so the three layers stay in
      step); the line height keeps the default 10px leading via the shared px
@@ -83,6 +84,19 @@
      (see ui-theme styles/scrollbar.css for the rebinding contract). */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.card:focus-within:not(.cardWorkspaceTrigger) {
+  --dsw-elevation-stroke-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 42%, var(--dsw-alias-border-l2));
+  box-shadow:
+    var(--dsw-elevation-soft),
+    0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
 }
 
 @media (pointer: coarse) {
@@ -402,9 +416,39 @@
   background: var(--dsw-alias-button-info-fill);
   /* On-color ink, not the foreground token: the arrow stays white on the blue
      fill in both themes (design 34:10465). */
+  position: relative;
   color: var(--dsw-alias-label-on-color);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.24), 0 1px 2px rgba(23, 22, 20, 0.14);
   cursor: pointer;
-  transition: background-color 100ms ease;
+  transition:
+    background-color 120ms var(--ds-ease-detent),
+    transform 100ms var(--ds-ease-detent),
+    opacity 120ms var(--ds-ease-detent);
+}
+
+.primary:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+@media (pointer: coarse) {
+  .primary::before,
+  .add::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+  .add {
+    position: relative;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primary {
+    transition: none;
+  }
+  .primary:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 /* Solid artwork uses a smaller footprint than the thin send arrow. */
