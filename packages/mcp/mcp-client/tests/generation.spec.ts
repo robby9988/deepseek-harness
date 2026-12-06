@@ -40,6 +40,7 @@ it('defers transport startup until the explicit connect tool is called', async (
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const serving = serveStdio(() => server, { transport: serverTransport })
   mockTransport.mockReturnValue(clientTransport)
+  mockTransport.mockClear()
   const status = new McpStatusCell(() => {})
   const connection = startConnection(ctx, { ...config, connectionMode: 'on-demand' },
     resolveReconnectPolicy({ enabled: false }, 'fixture'), status)
