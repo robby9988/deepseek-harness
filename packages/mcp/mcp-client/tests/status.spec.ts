@@ -346,22 +346,22 @@ describe('connection status surface', () => {
     }
   })
 
-  it('closes a reload when its retained status observer disposes the Fiber', async () => {
+  it.each(['eager', 'on-demand'] as const)('closes a reload when its retained status observer disposes the Fiber (%s)', async (connectionMode) => {
     captureWarns(ctx)
-    const fiber = await ctx.plugin(McpClient, stdioConfig({ reconnect: { enabled: false } }))
+    const fiber = await ctx.plugin(McpClient, stdioConfig({ connectionMode, reconnect: { enabled: false } }))
     const handle = connectionStatusOf(fiber)!
     const connect: PromiseWithResolvers<void> = Promise.withResolvers()
     mockConnect.mockImplementation(() => connect.promise)
     let disposing: Promise<void> | undefined
     handle.onChange((status) => {
-      if (status.state === 'connecting') disposing = fiber.dispose()
+      if (status.state === 'connecting' || status.state === 'idle') disposing = fiber.dispose()
     })
     try {
       await fiber.restart()
       await disposing
       expect(fiber.uid).toBeNull()
       expect(handle.current()).toEqual({ state: 'closed', result: { closeConfirmed: true } })
-      expect(mockConnect).toHaveBeenCalledTimes(1)
+      expect(mockConnect).toHaveBeenCalledTimes(connectionMode === 'eager' ? 1 : 0)
       expect(ctx.tools.getAll()).toEqual([])
     } finally {
       connect.resolve()

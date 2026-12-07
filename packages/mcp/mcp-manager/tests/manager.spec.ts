@@ -1191,6 +1191,16 @@ describe('mcp-manager', () => {
     await expect(manager.whenSettled(new AbortController().signal)).resolves.toEqual([])
   })
 
+  it('settles an idle on-demand server without starting its first connection attempt', async () => {
+    const { ctx, manager } = await mountWorld({ withSettings: false, managerConfig: {
+      servers: { lazy: stdioEntry({ connectionMode: 'on-demand' }) },
+    } })
+    await waitForState(manager, 'lazy', 'idle')
+    expect(ctx.tools.get('mcp__lazy__connect')).toBeDefined()
+    await expect(manager.whenSettled(new AbortController().signal)).resolves.toEqual([])
+    expect(mockConnect).not.toHaveBeenCalled()
+  })
+
   it('settles when a server in its first connection attempt connects', async () => {
     const connecting = Promise.withResolvers<undefined>()
     mockConnect.mockImplementationOnce(() => connecting.promise)
@@ -1249,7 +1259,7 @@ describe('server row schema', () => {
 
   it('resolves the registration defaults beside the server name, without the dictionary entry\'s enabled field', () => {
     expect(McpServerRow.Config({ serverName: 'a', transport: 'stdio', command: 'echo', startupTimeoutMs: 5_000 })).toEqual({
-      serverName: 'a', transport: 'stdio', command: 'echo', args: [], env: {}, cwd: '', url: '', headers: {}, startupTimeoutMs: 5_000, toolLoading: 'eager',
+      serverName: 'a', transport: 'stdio', command: 'echo', args: [], env: {}, cwd: '', url: '', headers: {}, startupTimeoutMs: 5_000, connectionMode: 'eager', toolLoading: 'eager',
     })
   })
 })
@@ -1262,6 +1272,12 @@ describe('entry schema bounds', () => {
     expect(() => {
       McpServerManager.Config({ servers: { a: { transport: 'stdio', command: 'echo', ...patch } } })
     }).toThrow()
+  })
+
+  it('accepts first-use connection mode', () => {
+    expect(() => {
+      McpServerManager.Config({ servers: { a: { transport: 'stdio', command: 'echo', connectionMode: 'on-demand' } } })
+    }).not.toThrow()
   })
 
   it('accepts in-bounds overrides', () => {

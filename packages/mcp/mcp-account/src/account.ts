@@ -170,6 +170,11 @@ export function present(view: McpAccountView, copy: McpAccountCopy): ConnectorAc
   const failure = attempt?.phase === 'failed' ? { failure: { text: text('failed') } } : {}
   const status = server.status
   switch (status.state) {
+    case 'idle':
+      return {
+        phase: 'disconnected', status: text('status.disconnected'), badge: text('badge.disconnected'),
+        detail: text('detail.idle'), buttons: [], notes: [], ...failure,
+      }
     case 'connected': {
       const signOut = text('action.signOut')
       return {

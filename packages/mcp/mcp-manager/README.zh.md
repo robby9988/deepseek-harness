@@ -72,6 +72,7 @@ profile 的 `cordis.patch.yml` 会替换条目的完整 `servers` 映射。需�
 | `enabled` | `true` | 持久意图：`false` 卸载实例但保留条目 |
 | `startupTimeoutMs` | `30,000` | 模板解析、协商、连接与初次工具发现的预算 |
 | `toolCallTimeoutMs` / `closeTimeoutMs` / `reconnect` | mcp-client 默认值 | 逐服务器覆盖调用、关闭与重连预算 |
+| `connectionMode` | `eager` | `eager` 在启动时连接；`on-demand` 将连接推迟到调用 `mcp__<serverName>__connect` |
 | `toolLoading` | `eager` | `on-demand` 提供提示词目录；`search` 在加载前使用[有界工具搜索](../mcp-client/README.zh.md#search-tool-discovery) |
 | `toolSearchPageSize` / `toolSearchMaxBytes` | `20` / `16,384` | 每台服务器搜索结果的数量与完整 JSON 字节上限；[客户端](../mcp-client/README.zh.md#search-tool-discovery)定义其行为 |
 
@@ -151,7 +152,7 @@ export function apply(ctx: Context): void {
 
 `ctx.mcpManager.list()` 返回各服务器的 `name`、`configured` 标记与实时 `status`，配置条目排在注册条目之前。已移除、但仍在清理或清理失败的条目继续列出，`configured: false`；清理失败时该行保留到宿主重启。清理状态保留首个诊断；任一实例或探测未确认关闭时，`closeConfirmed` 保持 `false`。管理器存活期间，已发布状态的变化会发出 `mcp-manager/status`，包括条目移除后的清理失败。生命周期操作不等待监听器完成；监听器同步抛错或返回的 Promise 拒绝都会被记录，其他监听器仍会收到通知。
 
-`list()` 中没有服务器处于 `connecting` 且 `attempt: 0`（一次连接的首次尝试）时，`whenSettled(signal)` 完成。之后的任何状态都算数，包括尝试失败、重连尝试，以及等待凭据或授权；等待期间加入的服务器也计入。信号中止或管理器销毁时，它返回仍处于首次尝试的服务器名称；完成时返回空列表。[SDK server](../../sdk/server/README.zh.md) 用它推迟 `initialize`，最长不超过其 `startupWaitMs`。这是宿主方法；Remote 客户端通过 `watch` 观察相同状态。
+`list()` 中没有服务器处于 `connecting` 且 `attempt: 0`（一次连接的首次尝试）时，`whenSettled(signal)` 完成。处于 `idle` 的按需服务器也视为已完成启动，不会启动其传输。之后的任何状态都算数，包括尝试失败、重连尝试，以及等待凭据或授权；等待期间加入的服务器也计入。信号中止或管理器销毁时，它返回仍处于首次尝试的服务器名称；完成时返回空列表。[SDK server](../../sdk/server/README.zh.md) 用它推迟 `initialize`，最长不超过其 `startupWaitMs`。这是宿主方法；Remote 客户端通过 `watch` 观察相同状态。
 
 重连留在 mcp-client 内。`restart(name)` 替换实例并重置重连预算，预算耗尽后同样适用。传输关闭未确认或本地清理出错时，会阻止该服务器的替换与后续探测；需要重启宿主恢复。`probe(name, options)` 解析模板、连接、读取服务器身份与工具名，再关闭，不注册工具或预留 namespace。已停用条目也可探测；被关闭的服务器行没有加载，所以 `probe` 不认识它的服务器。对 OAuth 条目，探测可能刷新过期授权并保存新令牌。探测有独立的截止时间与取消信号，并分别报告连接/列表查询成功与关闭、清理结果。
 

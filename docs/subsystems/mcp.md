@@ -46,6 +46,8 @@ The client is a per-server connection plugin and a consumer of the harness tool 
 
 Configured `serverName` identifies a server in its registration scope. Two entries in that scope cannot reserve the same name; separate Agent scopes can reuse it. Public tool names include the configured server name, so equally named tools from different servers remain distinct. Registration effects own names and discovered tools; plugin disposal closes the connection and removes its contributions.
 
+The client status distinguishes an `idle` on-demand instance, whose activation completed without a transport, from an active `connecting` attempt. The manager treats `idle` as settled for startup waiting. The [first-use connection reference](../../packages/mcp/mcp-client/README.md#first-use-connection) defines the connect tool, caller cancellation, and recovery behavior.
+
 -----
 
 <a id="protocol-and-results"></a>
@@ -219,8 +221,9 @@ register(name: string, entry: McpServerRegistration): () => void
 
 /**
  * Wait until no listed server is in the first attempt of a connection: `list()` reports none as `connecting` with
- * `attempt: 0`. Every later state counts, including failures, reconnect attempts, and waiting for credentials or
- * authorization. Servers that join while the wait runs are included. Host callers only; this is not a Remote method.
+ * `attempt: 0`. Idle on-demand servers and later states count as settled, including failures, reconnect attempts,
+ * and waiting for credentials or authorization. Servers that join while the wait runs are included.
+ * Host callers only; this is not a Remote method.
  * @param signal - ends the wait before every server leaves its first attempt.
  * @returns the names still in their first attempt when the signal or manager disposal ended the wait; empty once settled.
  */

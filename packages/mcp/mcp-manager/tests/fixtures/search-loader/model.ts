@@ -20,6 +20,17 @@ class SearchModelFixture extends LlmAdapter {
   async* stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const result = options.messages.findLast(message => message.role === 'tool')
     if (result === undefined) {
+      if (options.tools?.some(tool => tool.name === 'mcp__demo__connect')) {
+        yield* call('connect-demo', 'mcp__demo__connect', {})
+        return
+      }
+      yield* call('search-employee', 'mcp__demo__search_tools', { query: 'employee' })
+      return
+    }
+    if (result.toolCallId === 'connect-demo' && !result.isError) {
+      if (!options.tools?.some(tool => tool.name === 'mcp__demo__search_tools')) {
+        throw new Error('Connecting did not expose discovery to the next model step')
+      }
       yield* call('search-employee', 'mcp__demo__search_tools', { query: 'employee' })
       return
     }

@@ -8,9 +8,10 @@ const transports = [
 
 describe.each(transports)('tool discovery configuration for $transport', (transport) => {
   it('retains eager defaults and resolves bounded search budgets', () => {
-    expect(Config(transport)).toMatchObject({ toolLoading: 'eager', toolSearchPageSize: 20, toolSearchMaxBytes: 16_384 })
+    expect(Config(transport)).toMatchObject({ connectionMode: 'eager', toolLoading: 'eager', toolSearchPageSize: 20, toolSearchMaxBytes: 16_384 })
     expect(Config({ ...transport, toolLoading: 'search' })).toMatchObject({ toolLoading: 'search', toolSearchPageSize: 20, toolSearchMaxBytes: 16_384 })
     expect(Config({ ...transport, toolLoading: 'on-demand' }).toolLoading).toBe('on-demand')
+    expect(Config({ ...transport, connectionMode: 'on-demand' }).connectionMode).toBe('on-demand')
     expect(Config({ ...transport, toolLoading: 'search', toolSearchPageSize: 1, toolSearchMaxBytes: 256 }))
       .toMatchObject({ toolSearchPageSize: 1, toolSearchMaxBytes: 256 })
     expect(Config({ ...transport, toolSearchPageSize: 100, toolSearchMaxBytes: 1_048_576 }))

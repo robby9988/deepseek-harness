@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { Client, InMemoryTransport, type Transport } from '@modelcontextprotocol/client'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -22,9 +24,104 @@ vi.mock('../src/transport.ts', () => ({ createTransport: mockTransport }))
 const config: Config = {
   transport: 'stdio', serverName: 'fixture', command: 'fixture', args: [], env: {}, cwd: '',
   toolCallTimeoutMs: 60_000, startupTimeoutMs: 30, closeTimeoutMs: 5_000,
-  expandTemplates: false, failOnStartupError: true, toolLoading: 'eager', catalogDescriptionMaxLength: 160,
+  expandTemplates: false, failOnStartupError: true, connectionMode: 'eager', toolLoading: 'eager', catalogDescriptionMaxLength: 160,
   toolSearchPageSize: 20, toolSearchMaxBytes: 16_384,
 }
+
+async function onDemandConnection() {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  ctx.tools.setRoot(new NativeToolRegistry())
+  const server = new McpServer({ name: 'fixture', version: '1' })
+  server.registerTool('ping', { inputSchema: z.object({}) }, async () => ({ content: [] }))
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  const serving = serveStdio(() => server, { transport: serverTransport })
+  mockTransport.mockReturnValue(clientTransport)
+  mockTransport.mockClear()
+  const status = new McpStatusCell(() => {})
+  const connection = startConnection(ctx, { ...config, connectionMode: 'on-demand', startupTimeoutMs: 30_000 },
+    resolveReconnectPolicy({ enabled: false }, 'fixture'), status)
+  onTestFinished(async () => {
+    await connection.dispose()
+    await serving.close()
+  })
+  await connection.ready
+  return { ctx, status, connection, clientTransport }
+}
+
+it('defers transport startup until the explicit connect tool is called', async () => {
+  const { ctx, status } = await onDemandConnection()
+  expect(mockTransport).not.toHaveBeenCalled()
+  expect(status.current()).toEqual({ state: 'idle' })
+  expect(ctx.tools.get('mcp__fixture__connect')).toBeDefined()
+  expect(ctx.tools.get('mcp__fixture__ping')).toBeUndefined()
+
+  const result = await executeToolFixture(ctx, {
+    name: 'mcp__fixture__connect', arguments: {}, callId: ToolCallId('connect'),
+    signal: new AbortController().signal,
+  })
+  expect(result).toMatchObject({ isError: false })
+  expect(mockTransport).toHaveBeenCalledOnce()
+  expect(status.current()).toMatchObject({ state: 'connected' })
+  expect(ctx.tools.get('mcp__fixture__ping')).toBeDefined()
+})
+
+it('cancels one connect caller while another waits for the shared connection', async () => {
+  const { ctx, status, clientTransport } = await onDemandConnection()
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  const release: PromiseWithResolvers<void> = Promise.withResolvers()
+  onTestFinished(() => { release.resolve() })
+  const send = clientTransport.send.bind(clientTransport)
+  clientTransport.send = async (...args) => {
+    entered.resolve()
+    await release.promise
+    return send(...args)
+  }
+  const caller = new AbortController()
+  const first = executeToolFixture(ctx, {
+    name: 'mcp__fixture__connect', arguments: {}, callId: ToolCallId('cancelled-connect'), signal: caller.signal,
+  })
+  await entered.promise
+  const second = executeToolFixture(ctx, {
+    name: 'mcp__fixture__connect', arguments: {}, callId: ToolCallId('shared-connect'), signal: new AbortController().signal,
+  })
+  caller.abort()
+  const cancelled = await first
+  expect(cancelled).toMatchObject({ isError: true, error: { info: { code: 'ABORTED' } } })
+  expect(status.current()).toMatchObject({ state: 'connecting' })
+  expect(mockTransport).toHaveBeenCalledOnce()
+  release.resolve()
+  await expect(second).resolves.toMatchObject({ isError: false })
+  expect(status.current()).toMatchObject({ state: 'connected' })
+  expect(mockTransport).toHaveBeenCalledOnce()
+})
+
+it('removes an idle connect control on supervisor disposal without starting a transport', async () => {
+  const { ctx, status, connection } = await onDemandConnection()
+  const control = ctx.tools.get('mcp__fixture__connect')!
+  expect(status.registers(control)).toBe(true)
+  await connection.dispose()
+  expect(ctx.tools.getAll()).toEqual([])
+  expect(status.registers(control)).toBe(false)
+  expect(status.current()).toEqual({ state: 'closed', result: { closeConfirmed: true } })
+  expect(mockTransport).not.toHaveBeenCalled()
+})
+
+it('keeps the configured retry policy after a first-use failure', async () => {
+  const { ctx, status } = await onDemandConnection()
+  mockTransport.mockImplementation(() => { throw new Error('server unavailable') })
+  for (const id of ['first-connect', 'retry-connect']) {
+    const result = await executeToolFixture(ctx, {
+      name: 'mcp__fixture__connect', arguments: {}, callId: ToolCallId(id), signal: new AbortController().signal,
+    })
+    expect(result).toMatchObject({ isError: true, error: { info: { code: 'MCP_SERVER_UNAVAILABLE' } } })
+  }
+  expect(status.current()).toMatchObject({ state: 'failed', reason: 'reconnect-disabled' })
+  expect(mockTransport).toHaveBeenCalledOnce()
+})
 
 it('unregisters tools when disposal interrupts the registration result', async () => {
   const ctx = new Context()

@@ -48,6 +48,7 @@ The returned disposer withdraws the account from every page.
 | Manager view | Phase | Buttons |
 |---|---|---|
 | Not listed yet | Checking | None |
+| Idle until first use | Disconnected, with the first-use connection explanation | None |
 | Authorization waiting for the browser | Connecting | Open the authorization page, Cancel |
 | Authorization starting, exchanging, or saving the grant | Connecting | Cancel |
 | Connected | Connected | Authorize again, which changes the account or workspace and keeps the saved grant until the new one is saved; Sign out, after a confirmation |
