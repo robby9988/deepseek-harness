@@ -48,6 +48,7 @@ const {
     }
     close = mockClose
     getServerCapabilities = (): object => ({ tools: {} })
+    getServerVersion(): { name: string; version: string } { return { name: 'fixture', version: '1' } }
     getInstructions(): string | undefined { return undefined }
     listResources = async () => ({ resources: [] })
     listTools = mockListTools
@@ -96,6 +97,7 @@ import { connectionStatusIn as connectionStatusOf } from '@deepseek-ai/dsh-mcp-c
 import { RECONNECT_DEFAULTS, resolveReconnectPolicy, startConnection } from '@deepseek-ai/dsh-mcp-client/src/connection.ts'
 import { McpStatusCell } from '@deepseek-ai/dsh-mcp-client/src/status.ts'
 import { McpGeneration } from '@deepseek-ai/dsh-mcp-client/src/generation.ts'
+import { ToolMetadataCache } from '../src/tool-metadata-cache.ts'
 
 // ---- Helpers ----
 
@@ -415,6 +417,228 @@ describe('reconnect supervisor', () => {
   function callRemote(signal: AbortSignal = testToolSignal): ReturnType<typeof executeToolFixture> {
     return executeToolFixture(ctx, { name: 'mcp__srv__remote', arguments: { key: 'value' }, callId: nextCallId(), signal })
   }
+
+  const cachedConfig = (): Config => ({ ...quickReconnect(), toolMetadataCacheTtlMs: 30_000 })
+
+  async function reconnect(cell: McpStatusCell): Promise<void> {
+    const ready: PromiseWithResolvers<void> = Promise.withResolvers()
+    const stop = cell.onChange((value) => {
+      if (value.state === 'connected') ready.resolve()
+      else if (value.state === 'failed') ready.reject(new Error(`Reconnect failed: ${value.reason}`))
+    })
+    try {
+      instances.at(-1)!.transport!.onclose!()
+      await ready.promise
+    } finally { stop() }
+  }
+
+  it('reuses opt-in metadata after reconnect while calls use the replacement client', async () => {
+    const { cell, client } = await connectWithSession(cachedConfig())
+    const prior = ctx.tools.get('mcp__srv__remote')
+    mockListTools.mockResolvedValue(listing('changed'))
+
+    await reconnect(cell)
+
+    expect(mockListTools).toHaveBeenCalledOnce()
+    expect(instances).toHaveLength(2)
+    expect(ctx.tools.get('mcp__srv__remote')).not.toBe(prior)
+    expect(ctx.tools.get('mcp__srv__changed')).toBeUndefined()
+    expect((await callRemote()).isError).toBe(false)
+    expect(mockCallTool.mock.contexts.at(-1)).toBe(instances[1])
+    expect(mockCallTool.mock.contexts.at(-1)).not.toBe(client)
+
+    instances[1]!.transport!.sessionId = 'session-2'
+    rejectNextCall(instances[1]!)
+    expect((await callRemote()).isError).toBe(false)
+    expect(instances).toHaveLength(3)
+    expect(mockListTools).toHaveBeenCalledOnce()
+    expect(mockCallTool).toHaveBeenCalledTimes(3)
+    expect(mockCallTool.mock.contexts.at(-1)).toBe(instances[2])
+  })
+
+  it('lists again when the opt-in snapshot expires before reconnect', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    onTestFinished(() => { clock.mockRestore() })
+    const { cell } = await connectWithSession({ ...cachedConfig(), toolMetadataCacheTtlMs: 100 })
+    clock.mockReturnValue(1_100)
+    mockListTools.mockResolvedValue(listing('fresh'))
+
+    await reconnect(cell)
+
+    expect(mockListTools).toHaveBeenCalledTimes(2)
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__fresh')).toBeDefined()
+  })
+
+  it('does not reuse a known-stale snapshot after a list-changed refresh fails', async () => {
+    const { errors } = captureLogs(ctx)
+    const { cell } = await connectWithSession(cachedConfig())
+    mockListTools.mockRejectedValueOnce(new Error('listing unavailable'))
+    const changed = mockSetNotificationHandler.mock.calls[0]![1] as () => void
+    changed()
+    await vi.waitFor(() => { expect(errors.some(line => line.includes('listing unavailable'))).toBe(true) })
+    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+    mockListTools.mockResolvedValue(listing('fresh'))
+
+    await reconnect(cell)
+
+    expect(mockListTools).toHaveBeenCalledTimes(3)
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__fresh')).toBeDefined()
+  })
+
+  it('does not retain a listing overtaken by another notification whose refresh fails', async () => {
+    const { errors } = captureLogs(ctx)
+    const { cell } = await connectWithSession(cachedConfig())
+    const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+    const pending: PromiseWithResolvers<ReturnType<typeof listing>> = Promise.withResolvers()
+    onTestFinished(() => { pending.resolve(listing('outdated')) })
+    mockListTools.mockImplementationOnce(() => { entered.resolve(); return pending.promise })
+    mockListTools.mockRejectedValueOnce(new Error('latest listing unavailable'))
+    const changed = mockSetNotificationHandler.mock.calls[0]![1] as () => void
+    changed()
+    await entered.promise
+    changed()
+    pending.resolve(listing('outdated'))
+    await vi.waitFor(() => { expect(errors.some(line => line.includes('latest listing unavailable'))).toBe(true) })
+    mockListTools.mockResolvedValue(listing('fresh'))
+
+    await reconnect(cell)
+
+    expect(mockListTools).toHaveBeenCalledTimes(4)
+    expect(ctx.tools.get('mcp__srv__outdated')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__fresh')).toBeDefined()
+  })
+
+  it('invalidates cached metadata when reconnect resolves a changed credential without an update event', async () => {
+    await ctx.plugin(TestCredentials)
+    const credentials = ctx.credentials as TestCredentials
+    credentials.values.set('MCP_TOKEN', 'first-token')
+    const config = { ...cachedConfig(), headers: { Authorization: '${credential:MCP_TOKEN}' }, expandTemplates: true }
+    const { cell } = await connectWithSession(config)
+    credentials.values.set('MCP_TOKEN', 'replacement-token')
+    mockListTools.mockResolvedValue(listing('replacement-account-tool'))
+
+    await reconnect(cell)
+
+    expect(mockListTools).toHaveBeenCalledTimes(2)
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__replacement-account-tool')).toBeDefined()
+  })
+
+  it.each(['version', 'capabilities'] as const)('invalidates metadata when the reconnected server changes its %s', async (change) => {
+    const { cell } = await connectWithSession(cachedConfig())
+    mockConnect.mockImplementationOnce(function (this: InstanceType<typeof MockClient>) {
+      if (change === 'version') this.getServerVersion = () => ({ name: 'fixture', version: '2' })
+      else this.getServerCapabilities = () => ({ tools: { listChanged: true } })
+      return Promise.resolve()
+    })
+    mockListTools.mockResolvedValue(listing('fresh'))
+
+    await reconnect(cell)
+
+    expect(mockListTools).toHaveBeenCalledTimes(2)
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__fresh')).toBeDefined()
+  })
+
+  it('withdraws cached tools when the capability disappears and lists again when it returns', async () => {
+    const { cell } = await connectWithSession(cachedConfig())
+    mockConnect.mockImplementationOnce(function (this: InstanceType<typeof MockClient>) {
+      this.getServerCapabilities = () => ({})
+      return Promise.resolve()
+    })
+    await reconnect(cell)
+    expect(cell.current()).toMatchObject({ state: 'connected', toolCount: 0 })
+    expect(mockListTools).toHaveBeenCalledOnce()
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    mockListTools.mockResolvedValue(listing('restored'))
+
+    await reconnect(cell)
+
+    expect(mockListTools).toHaveBeenCalledTimes(2)
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__restored')).toBeDefined()
+  })
+
+  it.each(['dispose', 'reconnect-disabled', 'gave-up'] as const)('releases cached metadata on %s', async (stop) => {
+    const publication = vi.spyOn(ToolMetadataCache.prototype, 'set')
+    onTestFinished(() => { publication.mockRestore() })
+    const reconnectPolicy = stop === 'reconnect-disabled'
+      ? { enabled: false } : { initialDelayMs: 5, maxDelayMs: 40, maxAttempts: 1 }
+    const { cell, client, handle } = await connectWithSession({ ...cachedConfig(), reconnect: reconnectPolicy })
+    const cache = publication.mock.contexts[0]
+    if (!(cache instanceof ToolMetadataCache)) throw new Error('No metadata cache received the published list')
+    expect(cache.get()).toEqual(listing('remote').tools)
+
+    if (stop === 'dispose') await handle.dispose()
+    else {
+      if (stop === 'gave-up') mockConnect.mockRejectedValue(new Error('connection unavailable'))
+      client.transport!.onclose!()
+      await vi.waitFor(() => { expect(cell.current()).toMatchObject({ state: 'failed', reason: stop }) })
+    }
+
+    expect(cache.get()).toBeUndefined()
+  })
+
+  it('keeps the cache empty when a pending notification listing completes during disposal', async () => {
+    const publication = vi.spyOn(ToolMetadataCache.prototype, 'set')
+    onTestFinished(() => { publication.mockRestore() })
+    const { handle } = await connectWithSession(cachedConfig())
+    const cache = publication.mock.contexts[0]
+    if (!(cache instanceof ToolMetadataCache)) throw new Error('No metadata cache received the published list')
+    const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+    const pending: PromiseWithResolvers<ReturnType<typeof listing>> = Promise.withResolvers()
+    onTestFinished(() => { pending.resolve(listing('late')) })
+    mockListTools.mockImplementationOnce(() => { entered.resolve(); return pending.promise })
+    const changed = mockSetNotificationHandler.mock.calls[0]![1] as () => void
+    changed()
+    await entered.promise
+
+    const disposing = handle.dispose()
+    pending.resolve(listing('late'))
+    await disposing
+
+    expect(cache.get()).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__late')).toBeUndefined()
+  })
+
+  it('releases metadata republished after session expiry stops automatic reconnection', async () => {
+    const republished: PromiseWithResolvers<void> = Promise.withResolvers()
+    const publication = vi.spyOn(ToolMetadataCache.prototype, 'set')
+    onTestFinished(() => { publication.mockRestore() })
+    const { cell, client, handle } = await connectWithSession({ ...cachedConfig(), reconnect: { enabled: false } })
+    const cache = publication.mock.contexts[0]
+    if (!(cache instanceof ToolMetadataCache)) throw new Error('No metadata cache received the published list')
+    publication.mockRestore()
+    const set = cache.set.bind(cache)
+    const completion = vi.spyOn(cache, 'set').mockImplementation((tools, revision) => {
+      set(tools, revision)
+      if (tools[0]?.name === 'after-expiry') republished.resolve()
+    })
+    onTestFinished(() => { completion.mockRestore() })
+    vi.useFakeTimers()
+    try {
+      rejectNextCall(client)
+      expect((await callRemote()).error).toEqual(SESSION_EXPIRED_NOT_RUN)
+      expect(cell.current()).toMatchObject({ state: 'failed', reason: 'reconnect-disabled' })
+      mockListTools.mockResolvedValueOnce(listing('after-expiry'))
+      const changed = mockSetNotificationHandler.mock.calls[0]![1] as () => void
+      changed()
+      await republished.promise
+      expect(cache.get()).toEqual(listing('after-expiry').tools)
+
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(cache.get()).toBeUndefined()
+      expect(instances).toHaveLength(1)
+      expect(mockClose).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+      await handle.dispose()
+    }
+  })
 
   it.each([
     [404, 'Session not found'],

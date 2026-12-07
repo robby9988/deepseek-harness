@@ -24,4 +24,17 @@ describe.each(transports)('tool discovery configuration for $transport', (transp
   ])('rejects an invalid discovery budget %j', (budget) => {
     expect(() => Config({ ...transport, ...budget })).toThrow()
   })
+
+  it('disables reconnect metadata reuse by default and accepts explicit bounded reuse', () => {
+    expect(Config(transport)).toMatchObject({ toolMetadataCacheTtlMs: 0, toolMetadataCacheMaxBytes: 1_048_576 })
+    expect(Config({ ...transport, toolMetadataCacheTtlMs: 30_000, toolMetadataCacheMaxBytes: 256 }))
+      .toMatchObject({ toolMetadataCacheTtlMs: 30_000, toolMetadataCacheMaxBytes: 256 })
+  })
+
+  it.each([
+    { toolMetadataCacheTtlMs: -1 }, { toolMetadataCacheTtlMs: 0.5 }, { toolMetadataCacheTtlMs: 2_147_483_648 },
+    { toolMetadataCacheMaxBytes: 0 }, { toolMetadataCacheMaxBytes: 1.5 }, { toolMetadataCacheMaxBytes: Infinity },
+  ])('rejects an invalid metadata cache budget %j', (budget) => {
+    expect(() => Config({ ...transport, ...budget })).toThrow()
+  })
 })

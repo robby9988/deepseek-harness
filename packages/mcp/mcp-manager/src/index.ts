@@ -643,6 +643,8 @@ export default class McpServerManager extends TypertRemoteService {
       toolLoading: entry.toolLoading,
       ...entry.toolSearchPageSize === undefined ? {} : { toolSearchPageSize: entry.toolSearchPageSize },
       ...entry.toolSearchMaxBytes === undefined ? {} : { toolSearchMaxBytes: entry.toolSearchMaxBytes },
+      ...entry.toolMetadataCacheTtlMs === undefined ? {} : { toolMetadataCacheTtlMs: entry.toolMetadataCacheTtlMs },
+      ...entry.toolMetadataCacheMaxBytes === undefined ? {} : { toolMetadataCacheMaxBytes: entry.toolMetadataCacheMaxBytes },
     }
     const path = ['servers', name]
     if (entry.transport === 'stdio') {

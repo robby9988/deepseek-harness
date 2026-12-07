@@ -51,6 +51,10 @@ export interface McpManagedServerEntry {
   toolSearchPageSize?: number
   /** Search page UTF-8 byte limit; omission uses the MCP client default of 16384. */
   toolSearchMaxBytes?: number
+  /** Reconnect metadata maximum age in milliseconds; omission disables caching. */
+  toolMetadataCacheTtlMs?: number
+  /** Serialized metadata UTF-8 byte limit; omission uses the MCP client default of 1048576. */
+  toolMetadataCacheMaxBytes?: number
 }
 
 /** Entry fields the schema defaults. */
@@ -83,4 +87,6 @@ export const ServerEntrySchema = z.object({
   toolLoading: z.union(['eager', 'on-demand', 'search']).default('eager'),
   toolSearchPageSize: z.natural().min(1).max(100),
   toolSearchMaxBytes: z.natural().min(256).max(1_048_576),
+  toolMetadataCacheTtlMs: z.natural().max(MAX_TIMER_DELAY_MS),
+  toolMetadataCacheMaxBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER),
 }) as z<EntryInput, McpManagedServerEntry>

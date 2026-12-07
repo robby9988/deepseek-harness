@@ -73,6 +73,8 @@ Add one entry per server; nothing else is required. After the harness starts, th
 | `catalogDescriptionMaxLength` | `160` | Maximum characters of each tool summary in the on-demand prompt catalog or search results |
 | `toolSearchPageSize` | `20` | Maximum results per search page, from `1` to `100`; applies only to `search` |
 | `toolSearchMaxBytes` | `16,384` | Maximum UTF-8 bytes of a complete search result, from `256` to `1,048,576`; applies only to `search` |
+| `toolMetadataCacheTtlMs` | `0` | Maximum metadata age for reconnect reuse in milliseconds; `0` disables reuse |
+| `toolMetadataCacheMaxBytes` | `1,048,576` | Maximum serialized UTF-8 bytes retained for reconnect metadata |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-client) is the exhaustive source for every accepted field.
 
@@ -105,6 +107,10 @@ Images are supported when the current model accepts image input and the harness 
 In `eager` mode, the server's tools appear before the harness starts its first turn. Set `startupTimeoutMs` to bound each connection attempt in either connection mode, including template resolution and initial tool discovery; an omitted value adds no whole-attempt deadline. Tool-list notifications refresh the registered tools; discovery failures preserve the previous set, while registration conflicts close the connection and apply the reconnect policy.
 
 When a server connection drops — for example a local server process crashes — the plugin reconnects automatically with delays that double from 500 ms up to 30 s and then refreshes the tool set; reconnect progress is visible in the logs. During an outage the last known tools stay listed but calls to them fail until the server recovers. The plugin reconnects the same way when a remote server no longer accepts the connection's session, for example after the server restarts: a call the server rejected did not run and is sent once more after the reconnect, calls still waiting for an answer when the reconnect starts fail and are not sent again, and later calls use the new session. After ten consecutive failed attempts the server's tools are removed and reconnection stops until you reload the configuration or restart the harness; a server that stays connected for a while resets that counter. Set `reconnect.enabled: false` to disable automatic reconnection — tools then stay listed but fail until you reload. Editing the configuration entry reloads the server connection in place, and unchanged names stay unchanged.
+
+Reconnect metadata reuse is disabled by default. Set `toolMetadataCacheTtlMs` to a positive age, such as `30000`, to let a reconnect reuse the last successfully published list without another `tools/list` request. `toolMetadataCacheMaxBytes` bounds the serialized UTF-8 metadata retained by each instance; its default is 1 MiB, not a JavaScript heap limit. A cache hit keeps the original expiry and rebuilds all execution closures for the new connection. Credential bindings, OAuth grant identities, server identity, or advertised capabilities changing invalidate the snapshot. A `tools/list_changed` notification invalidates it immediately, including list requests already in flight; only a later successful publication can refill it. Authorization failures, permanent stops, and disposal also clear it.
+
+The age limit decides whether a snapshot may be adopted on reconnect; it does not schedule a later refresh of tools already published. A server that changes its tools while disconnected and sends no subsequent list-change notification can therefore leave the reused definitions stale until the next uncached sync. Leave reuse disabled when each reconnect must discover the current list. Snapshots belong to one connection instance and are neither shared between instances nor persisted.
 
 <a id="first-use-connection"></a>
 ### First-use connection
