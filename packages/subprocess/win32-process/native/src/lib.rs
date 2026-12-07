@@ -15,6 +15,28 @@ pub struct SpawnOptions {
     pub control: Option<i32>,
 }
 
+/// Restore a set of inherited-handle flags, retaining only failed entries for Drop retry.
+pub(crate) fn restore_inherited_flags<T: Copy, E>(
+    handles: &mut Vec<(T, u32)>,
+    mut restore: impl FnMut(T, u32) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut failed = Vec::new();
+    let mut first_error = None;
+    for (handle, flags) in handles.iter().copied() {
+        if let Err(error) = restore(handle, flags) {
+            if first_error.is_none() {
+                first_error = Some(error);
+            }
+            failed.push((handle, flags));
+        }
+    }
+    *handles = failed;
+    match first_error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
 /// Decode an explicitly terminated UTF-16LE value without Unicode replacement.
 fn wide(bytes: &[u8], environment: bool) -> napi::Result<Vec<u16>> {
     if !bytes.len().is_multiple_of(2) {
@@ -69,5 +91,50 @@ mod tests {
     fn environment_requires_two_terminators() {
         assert_eq!(wide(&[0, 0, 0, 0], true).unwrap(), [0, 0]);
         assert!(wide(&[0, 0], true).is_err());
+    }
+
+    #[test]
+    fn restores_every_inherited_flag_and_retains_only_failures_for_drop_retry() {
+        let mut handles = vec![(10u8, 1u32), (20, 0), (30, 1)];
+        let mut calls = Vec::new();
+        let first = restore_inherited_flags(&mut handles, |handle, flags| {
+            calls.push((handle, flags));
+            if handle == 20 || handle == 30 {
+                Err(handle)
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(first, Err(20));
+        assert_eq!(calls, [(10, 1), (20, 0), (30, 1)]);
+        assert_eq!(handles, [(20, 0), (30, 1)]);
+
+        let mut retry_calls = Vec::new();
+        let retry = restore_inherited_flags(&mut handles, |handle, flags| {
+            retry_calls.push((handle, flags));
+            if handle == 30 {
+                Err(handle)
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(retry, Err(30));
+        assert_eq!(retry_calls, [(20, 0), (30, 1)]);
+        assert_eq!(handles, [(30, 1)]);
+    }
+
+    #[test]
+    fn successful_inheritance_restore_clears_all_owned_flags() {
+        let mut handles = vec![(1u8, 0u32), (2, 1)];
+        let mut calls = Vec::new();
+        assert_eq!(
+            restore_inherited_flags(&mut handles, |handle, flags| {
+                calls.push((handle, flags));
+                Ok::<(), u8>(())
+            }),
+            Ok(())
+        );
+        assert_eq!(calls, [(1, 0), (2, 1)]);
+        assert!(handles.is_empty());
     }
 }
