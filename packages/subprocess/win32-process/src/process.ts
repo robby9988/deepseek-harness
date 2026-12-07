@@ -121,6 +121,15 @@ function freeNative(pointer: NativePtr | undefined): void {
   if (pointer !== undefined) requireKoffi().free(pointer)
 }
 
+/** Attempt one independent cleanup without replacing an earlier failure. */
+function attemptCleanup(operation: () => void, failures: unknown[]): void {
+  try {
+    operation()
+  } catch (error) {
+    failures.push(error)
+  }
+}
+
 function closeBestEffort(api: Win32ProcessBindings, handle: NativePtr | null | undefined): void {
   if (!isNullPtr(handle)) api.closeHandle(handle)
 }
@@ -325,22 +334,24 @@ export function waitForProcessExit(api: Win32ProcessBindings, process: NativePtr
 function createKillOnCloseJob(api: Win32ProcessBindings): NativePtr {
   const job = api.createJobObjectW(null, null)
   if (isNullPtr(job)) throwLastError(api, 'CreateJobObjectW')
-  const information = Buffer.alloc(abi.JOBOBJECT_EXTENDED_LIMIT_SIZE)
-  information.writeUInt32LE(
-    abi.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    abi.JOBOBJECT_EXTENDED_LIMIT_FLAGS_OFFSET,
-  )
-  if (api.setInformationJobObject(
-    job,
-    abi.JobObjectExtendedLimitInformation,
-    information,
-    information.length,
-  ) === 0) {
-    const win32Code = api.getLastError()
-    api.closeHandle(job)
-    throwWin32(api, 'SetInformationJobObject', win32Code)
+  try {
+    const information = Buffer.alloc(abi.JOBOBJECT_EXTENDED_LIMIT_SIZE)
+    information.writeUInt32LE(
+      abi.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+      abi.JOBOBJECT_EXTENDED_LIMIT_FLAGS_OFFSET,
+    )
+    if (api.setInformationJobObject(
+      job,
+      abi.JobObjectExtendedLimitInformation,
+      information,
+      information.length,
+    ) === 0) throwLastError(api, 'SetInformationJobObject')
+    return job
+  } catch (error) {
+    const failures = [error]
+    attemptCleanup(() => { api.closeHandle(job) }, failures)
+    throw failures[0]
   }
-  return job
 }
 
 interface ProcessStandardHandles {
@@ -390,104 +401,102 @@ function spawnJobProcess(
   createName: 'CreateProcessAsUserW',
   create: (startupInfo: NativePtr, processInfo: NativePtr) => number,
 ): SpawnedJobProcess {
-  const job = createKillOnCloseJob(api)
   const enabled: NativePtr[] = []
   let startupInfo: NativePtr | undefined
   let processInfo: NativePtr | undefined
   let controlDescriptorBlock: { pointer: NativePtr; length: number } | undefined
-  let created = 0
-  let createFailureCode = 0
+  let processHandle: NativePtr | null = null
+  let threadHandle: NativePtr | null = null
+  let assigned = false
+  const job = createKillOnCloseJob(api)
   try {
-    const stdio = resolveStdio()
-    const inherited: Array<readonly [NativePtr, string]> = [
-      [stdio.stdin, 'stdin'],
-      [stdio.stdout, 'stdout'],
-      [stdio.stderr, 'stderr'],
-    ]
-    if (stdio.control !== undefined) inherited.push([stdio.control.handle, 'control'])
-    for (const [handle, label] of inherited) {
-      if (api.setHandleInformation(handle, abi.HANDLE_FLAG_INHERIT, abi.HANDLE_FLAG_INHERIT) === 0) {
-        throwLastError(api, 'SetHandleInformation', `${label} (enable inherit)`)
+    let info: ReturnType<typeof decodeProcessInfo>
+    let prepared = false
+    try {
+      const stdio = resolveStdio()
+      const inherited: Array<readonly [NativePtr, string]> = [
+        [stdio.stdin, 'stdin'],
+        [stdio.stdout, 'stdout'],
+        [stdio.stderr, 'stderr'],
+      ]
+      if (stdio.control !== undefined) inherited.push([stdio.control.handle, 'control'])
+      for (const [handle, label] of inherited) {
+        if (api.setHandleInformation(handle, abi.HANDLE_FLAG_INHERIT, abi.HANDLE_FLAG_INHERIT) === 0) {
+          throwLastError(api, 'SetHandleInformation', `${label} (enable inherit)`)
+        }
+        enabled.push(handle)
       }
-      enabled.push(handle)
+      const controlBytes = stdio.control === undefined
+        ? undefined
+        : inheritedControlStdio(api, { ...stdio, control: stdio.control })
+      if (controlBytes !== undefined) {
+        const koffi = requireKoffi()
+        controlDescriptorBlock = { pointer: koffi.alloc('uint8', controlBytes.length) as NativePtr, length: controlBytes.length }
+        koffi.encode(controlDescriptorBlock.pointer, 'uint8', controlBytes, controlBytes.length)
+      }
+      startupInfo = allocStartupInfo()
+      encodeStartupInfo(startupInfo, {
+        cb: abi.STARTUPINFOW_SIZE,
+        // Preserve console inheritance: CREATE_NO_WINDOW can fail restricted-token DLL initialization.
+        dwFlags: abi.STARTF_USESTDHANDLES | abi.STARTF_USESHOWWINDOW,
+        wShowWindow: abi.SW_HIDE,
+        hStdInput: stdio.stdin,
+        hStdOutput: stdio.stdout,
+        hStdError: stdio.stderr,
+        ...controlDescriptorBlock === undefined ? {} : {
+          cbReserved2: controlDescriptorBlock.length,
+          lpReserved2: controlDescriptorBlock.pointer,
+        },
+      })
+      processInfo = allocProcessInfo()
+      if (create(startupInfo, processInfo) === 0) {
+        throwLastError(api, createName, `command: ${options.command}, cwd: ${options.cwd}`)
+      }
+      info = decodeProcessInfo(processInfo)
+      processHandle = info.hProcess
+      threadHandle = info.hThread
+      if (info.hProcess === null || info.hThread === null) {
+        throw new Error(`${createName} succeeded but returned null process/thread handles (pid ${info.dwProcessId})`)
+      }
+      prepared = true
+    } finally {
+      const allocations = [processInfo, startupInfo, controlDescriptorBlock?.pointer]
+      processInfo = undefined
+      startupInfo = undefined
+      controlDescriptorBlock = undefined
+      const failures: unknown[] = []
+      for (const pointer of allocations) attemptCleanup(() => { freeNative(pointer) }, failures)
+      for (const handle of enabled.splice(0)) {
+        // Returned reset failures remain best-effort; throws abort preparation.
+        attemptCleanup(() => { api.setHandleInformation(handle, abi.HANDLE_FLAG_INHERIT, 0) }, failures)
+      }
+      if (prepared && failures.length > 0) throw failures[0]
     }
-    const controlBytes = stdio.control === undefined
-      ? undefined
-      : inheritedControlStdio(api, { ...stdio, control: stdio.control })
-    if (controlBytes !== undefined) {
-      const koffi = requireKoffi()
-      controlDescriptorBlock = { pointer: koffi.alloc('uint8', controlBytes.length) as NativePtr, length: controlBytes.length }
-      koffi.encode(controlDescriptorBlock.pointer, 'uint8', controlBytes, controlBytes.length)
+    if (api.assignProcessToJobObject(job, info.hProcess) === 0) {
+      throwLastError(api, 'AssignProcessToJobObject', `pid ${info.dwProcessId}`)
     }
-    startupInfo = allocStartupInfo()
-    encodeStartupInfo(startupInfo, {
-      cb: abi.STARTUPINFOW_SIZE,
-      // Preserve console inheritance: CREATE_NO_WINDOW can fail restricted-token DLL initialization.
-      dwFlags: abi.STARTF_USESTDHANDLES | abi.STARTF_USESHOWWINDOW,
-      wShowWindow: abi.SW_HIDE,
-      hStdInput: stdio.stdin,
-      hStdOutput: stdio.stdout,
-      hStdError: stdio.stderr,
-      ...controlDescriptorBlock === undefined ? {} : {
-        cbReserved2: controlDescriptorBlock.length,
-        lpReserved2: controlDescriptorBlock.pointer,
-      },
-    })
-    processInfo = allocProcessInfo()
-    created = create(startupInfo, processInfo)
-    if (created === 0) createFailureCode = api.getLastError()
+    assigned = true
+    if (api.resumeThread(info.hThread) === 0xFFFFFFFF) {
+      throwLastError(api, 'ResumeThread', `pid ${info.dwProcessId}`)
+    }
+    const thread = threadHandle
+    threadHandle = null
+    closeBestEffort(api, thread)
+    return { pid: info.dwProcessId, process: info.hProcess, job }
   } catch (error) {
-    freeNative(processInfo)
-    api.closeHandle(job)
-    throw error
-  } finally {
-    freeNative(startupInfo)
-    freeNative(controlDescriptorBlock?.pointer)
-    for (const handle of enabled) {
-      // The runner spawns nothing else; cleanup failure must not mask the child.
-      api.setHandleInformation(handle, abi.HANDLE_FLAG_INHERIT, 0)
+    const failures = [error]
+    const childProcess = processHandle
+    const childThread = threadHandle
+    processHandle = null
+    threadHandle = null
+    if (!assigned && childProcess !== null) {
+      attemptCleanup(() => { api.terminateProcess(childProcess, 1) }, failures)
     }
+    for (const handle of [childThread, childProcess, job]) {
+      attemptCleanup(() => { closeBestEffort(api, handle) }, failures)
+    }
+    throw failures[0]
   }
-  if (created === 0) {
-    freeNative(processInfo)
-    api.closeHandle(job)
-    throwWin32(
-      api,
-      createName,
-      createFailureCode,
-      `command: ${options.command}, cwd: ${options.cwd}`,
-    )
-  }
-  let info: ReturnType<typeof decodeProcessInfo>
-  try {
-    info = decodeProcessInfo(processInfo)
-  } finally {
-    freeNative(processInfo)
-  }
-  if (info.hProcess === null || info.hThread === null) {
-    if (info.hProcess !== null) api.terminateProcess(info.hProcess, 1)
-    api.closeHandle(job)
-    closeBestEffort(api, info.hThread)
-    closeBestEffort(api, info.hProcess)
-    throw new Error(`${createName} succeeded but returned null process/thread handles (pid ${info.dwProcessId})`)
-  }
-  if (api.assignProcessToJobObject(job, info.hProcess) === 0) {
-    const win32Code = api.getLastError()
-    api.terminateProcess(info.hProcess, 1)
-    closeBestEffort(api, info.hThread)
-    closeBestEffort(api, info.hProcess)
-    api.closeHandle(job)
-    throwWin32(api, 'AssignProcessToJobObject', win32Code, `pid ${info.dwProcessId}`)
-  }
-  if (api.resumeThread(info.hThread) === 0xFFFFFFFF) {
-    const win32Code = api.getLastError()
-    closeBestEffort(api, info.hThread)
-    closeBestEffort(api, info.hProcess)
-    api.closeHandle(job)
-    throwWin32(api, 'ResumeThread', win32Code, `pid ${info.dwProcessId}`)
-  }
-  closeBestEffort(api, info.hThread)
-  return { pid: info.dwProcessId, process: info.hProcess, job }
 }
 
 /**
@@ -497,8 +506,12 @@ function spawnJobProcess(
  * @returns caller-owned process and Job handles after successful resume.
  * @remarks Node clears stdio handle inheritability at startup through
  * uv_disable_stdio_inheritance. This operation temporarily restores the bits
- * required by STARTF_USESTDHANDLES. Restoring them afterward is best-effort:
- * failure must not replace the already-created child's outcome.
+ * required by STARTF_USESTDHANDLES. Scratch release and inheritance reset
+ * precede assignment/resume. Cleanup return codes remain unchecked; a thrown
+ * cleanup failure aborts transfer and is reported unless an earlier operation
+ * already failed. Rollback independently attempts to close known handles;
+ * outputs not successfully decoded leave child handles unknown, and cleanup
+ * does not confirm exit.
  */
 export function spawnInheritedJobProcess(
   api: Win32ProcessBindings,
