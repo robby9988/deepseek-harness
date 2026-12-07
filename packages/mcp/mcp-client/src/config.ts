@@ -29,7 +29,7 @@ const DEFAULT_TOOL_SEARCH_MAX_BYTES = 16_384
 /** Valid `serverName`, kept below the public tool-name budget. */
 export const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 
-type DefaultedClientField = 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs'
+type DefaultedClientField = 'connectionMode' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs'
   | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength' | 'toolSearchPageSize' | 'toolSearchMaxBytes'
 
 /** {@link StdioConfig} before defaults. */
@@ -69,6 +69,7 @@ export const StdioSchema = z.object({
   closeTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_CLOSE_TIMEOUT_MS),
   expandTemplates: z.boolean().default(false),
   failOnStartupError: z.boolean().default(false),
+  connectionMode: z.union(['eager', 'on-demand']).default('eager'),
   maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
   reconnect: ReconnectSchema,
   toolLoading: z.union(['eager', 'on-demand', 'search']).default('eager'),
@@ -89,6 +90,7 @@ export const StreamableHttpSchema = z.object({
   closeTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_CLOSE_TIMEOUT_MS),
   expandTemplates: z.boolean().default(false),
   failOnStartupError: z.boolean().default(false),
+  connectionMode: z.union(['eager', 'on-demand']).default('eager'),
   maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
   reconnect: ReconnectSchema,
   toolLoading: z.union(['eager', 'on-demand', 'search']).default('eager'),

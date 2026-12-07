@@ -26,6 +26,10 @@ export interface McpCloseResult {
 
 /** Runtime state of one MCP instance and its current connection generation. */
 export type McpConnectionStatus =
+  | {
+    /** Activation completed without starting a transport; the first connect-tool call starts it. */
+    state: 'idle'
+  }
   | { state: 'closed'; result: McpCloseResult }
   | {
     /** A credential template names a missing value; the connection retries when a credential record changes. */

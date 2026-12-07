@@ -236,8 +236,9 @@ export default class McpServerManager extends TypertRemoteService {
 
   /**
    * Wait until no listed server is in the first attempt of a connection: `list()` reports none as `connecting` with
-   * `attempt: 0`. Every later state counts, including failures, reconnect attempts, and waiting for credentials or
-   * authorization. Servers that join while the wait runs are included. Host callers only; this is not a Remote method.
+   * `attempt: 0`. Idle on-demand servers and later states count as settled, including failures, reconnect attempts,
+   * and waiting for credentials or authorization. Servers that join while the wait runs are included.
+   * Host callers only; this is not a Remote method.
    * @param signal - ends the wait before every server leaves its first attempt.
    * @returns the names still in their first attempt when the signal or manager disposal ended the wait; empty once settled.
    */
@@ -638,6 +639,7 @@ export default class McpServerManager extends TypertRemoteService {
       ...entry.toolCallTimeoutMs === undefined ? {} : { toolCallTimeoutMs: entry.toolCallTimeoutMs },
       startupTimeoutMs: entry.startupTimeoutMs,
       ...entry.reconnect === undefined ? {} : { reconnect: entry.reconnect },
+      connectionMode: entry.connectionMode,
       toolLoading: entry.toolLoading,
       ...entry.toolSearchPageSize === undefined ? {} : { toolSearchPageSize: entry.toolSearchPageSize },
       ...entry.toolSearchMaxBytes === undefined ? {} : { toolSearchMaxBytes: entry.toolSearchMaxBytes },
