@@ -98,15 +98,21 @@ impl InheritedHandles {
         self.0.push((handle as usize, flags & HANDLE_FLAG_INHERIT));
         Ok(())
     }
+
+    fn restore(&mut self) -> napi::Result<()> {
+        crate::restore_inherited_flags(&mut self.0, |handle, flags| {
+            if unsafe { SetHandleInformation(handle as HANDLE, HANDLE_FLAG_INHERIT, flags) } == 0 {
+                Err(win32_error("SetHandleInformation"))
+            } else {
+                Ok(())
+            }
+        })
+    }
 }
 impl Drop for InheritedHandles {
     fn drop(&mut self) {
-        for (handle, flags) in &self.0 {
-            // This isolated runner spawns no second target. Cleanup cannot mask a created child.
-            unsafe {
-                SetHandleInformation(*handle as HANDLE, HANDLE_FLAG_INHERIT, *flags);
-            }
-        }
+        // Retry only flags that failed the explicit restore; never repeat successful calls.
+        let _ = self.restore();
     }
 }
 
@@ -249,7 +255,6 @@ impl NativeJob {
         {
             return Err(win32_error("CreateProcessW"));
         }
-        drop(inherited);
         let mut child = SuspendedProcess {
             process: OwnedHandle(information.hProcess as usize),
             thread: OwnedHandle(information.hThread as usize),
@@ -258,6 +263,9 @@ impl NativeJob {
         if unsafe { AssignProcessToJobObject(job.raw(), child.process.raw()) } == 0 {
             return Err(win32_error("AssignProcessToJobObject"));
         }
+        // Restore parent flags only after the suspended child is protected by the kill-on-close Job.
+        // Any failure aborts before resume; child and Job Drop then roll back the still-suspended process.
+        inherited.restore()?;
         if unsafe { ResumeThread(child.thread.raw()) } == u32::MAX {
             return Err(win32_error("ResumeThread"));
         }
