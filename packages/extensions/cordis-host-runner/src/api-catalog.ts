@@ -2019,6 +2019,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Abstract filesystem provider. Targets must preserve identity across aliases; reads expose regular UTF-8 text or typed errors, listings are stable and content-free, and single-file publication is atomic. Moves can retain their source after publishing the destination. Optional guards add stale protection without changing the unguarded provider contract.',
     methods: [
       {
+        signature: 'async captureChanges<T>(owner: object, action: () => Promise<T>): Promise<{ value: T; checkpoint?: FsCheckpointSummary }>',
+        description: 'Group mutations under a live owner. Providers without checkpoints run the action unchanged. A failed action keeps its original failure; supporting providers retain any captured changes for listing.',
+        parameters: [{ name: 'owner', description: 'live Agent or other trusted caller identity; never a caller-supplied ID string.' }, { name: 'action', description: 'filesystem work whose lifetime owns the capture scope.' }],
+        returns: 'the action value and an optional retained checkpoint.',
+      },
+      {
+        signature: 'listCheckpoints(owner: object): Promise<FsCheckpointSummary[]>',
+        description: 'List retained checkpoints belonging to the exact live owner.',
+        parameters: [{ name: 'owner', description: 'identity used when capturing changes.' }],
+        returns: 'checkpoints available to that owner, newest first; unsupported providers return none.',
+      },
+      {
+        signature: 'rollbackCheckpoint( owner: object, id: FsCheckpointId, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsCheckpointRollbackReport>',
+        description: 'Restore retained original file states after checking current versions and current write permissions. Restoration is sequential, not a multi-file atomic transaction.',
+        parameters: [{ name: 'owner', description: 'exact identity that captured the checkpoint.' }, { name: 'id', description: 'provider-issued checkpoint identity.' }, { name: 'signal', description: 'cancellation before restoration or between file commits.' }, { name: 'sandboxPolicy', description: 'current call\'s policy; prior escalation does not authorize restoration.' }],
+        returns: 'completed paths or a partial result with the first failure.',
+      },
+      {
         signature: 'watch(target: FsTarget, changed: (error?: Error) => void, signal: AbortSignal): Promise<() => Promise<void>>',
         description: 'Observe one file or a directory\'s direct entries in this provider\'s execution world.',
         parameters: [{ name: 'target', description: 'resolved file or directory, including an absent path to observe for creation.' }, { name: 'changed', description: 'invalidation callback; errors can be reported during or after initialization.' }, { name: 'signal', description: 'cancels watcher initialization; the caller closes an initialized watcher.' }],
@@ -8226,6 +8244,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeWorktreeWaiting',
     declaration: 'export type ForgeWorktreeWaiting = \'creation\' | \'restoration\';',
+  },
+  {
+    name: 'FsCheckpointId',
+    declaration: 'export type FsCheckpointId = Branded<\'FsCheckpointId\'>;',
+  },
+  {
+    name: 'FsCheckpointRollbackReport',
+    declaration: 'export type FsCheckpointRollbackReport = {\n    status: \'completed\';\n    restoredPaths: string[];\n} | {\n    status: \'partial\';\n    restoredPaths: string[];\n    failure: {\n        path: string;\n        code: FsErrorCode;\n        message: string;\n    };\n};',
+  },
+  {
+    name: 'FsCheckpointSummary',
+    declaration: 'export interface FsCheckpointSummary {\n    id: FsCheckpointId;\n    createdAt: number;\n    paths: string[];\n    bytes: number;\n    state: \'ready\' | \'unknown\';\n}',
   },
   {
     name: 'FsDeleteOutcome',

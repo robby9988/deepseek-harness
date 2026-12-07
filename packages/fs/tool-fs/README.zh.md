@@ -50,6 +50,7 @@ kind: "package-reference"
 | `write` | `file_path`、`content` | 创建或完整替换文件；有策略插件时，覆盖要求先在未变版本上执行 `read`，创建不需要 |
 | `edit` | `file_path`、`old_string`、`new_string`、`replace_all?` | 字面量替换，除非 `replace_all` 为 true 否则要求唯一匹配；有策略插件时，要求先执行 `read` 且文件未变 |
 | `apply_patch` | `input`，以及可用时的沙箱提权字段 | 新增/更新/删除/移动，整份预检后顺序执行并保留已知部分效果 |
+| `file_history` | `action: list` 或 `restore`、`checkpoint_id?`，恢复时可用的沙箱提权字段 | 可选的 Agent 专属检查点列表与版本校验恢复 |
 
 字段名使用 snake_case，与 Claude Code 和现有 harness 工具 schema 一致。`write` 和 `edit` 的路径描述要求模型先输出 `file_path`，再输出内容或替换字符串；这用于引导流式展示，不强制 JSON 成员顺序。成功返回紧凑信封——读取窗口、图像引用或 `Created file`/`Updated file` 确认——`write`/`edit` 还会派生可回放的 diff 卡片元数据供 UI 展示。
 
@@ -64,6 +65,7 @@ kind: "package-reference"
 | `write` | `true` | 注册 `write` 及其指导文本 |
 | `edit` | `true` | 注册 `edit` 及其指导文本 |
 | `applyPatch` | `edit` 的值 | 注册 `apply_patch` 及其提示 |
+| `checkpoints` | `false` | 注册 `file_history`；要求已启用检查点的提供方 |
 | `readLimit` | `2000` | 一次 `read` 调用返回的默认和最大行数 |
 | `readMaxLineLength` | `2000` | 每行截断前保留的字符数 |
 | `readMaxBytes` | `51200` | 一次 `read` 调用所选行的字节上限；溢出时以「已达上限」footer 结束窗口 |
@@ -72,6 +74,14 @@ kind: "package-reference"
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-fs)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
 挂载 `fs-observation-policy` 且关闭 `read` 时，`write` 仍可创建文件，成功写入或编辑会记录本会话后续修改所需的版本。未观察过的已有文件仍受保护；关闭 `read` 不会放宽策略。其他文件系统读取方必须发出 `fs/observed`，已有文件才会成为已观察状态。
+
+### 可选恢复历史
+
+在文件系统提供方启用检查点，并在本插件设置 `checkpoints: true`，即可提供 `file_history`。`fs-local` 或 `fs-sandbox` 的提供方配置为 `checkpoints: { enabled: true }`；[本地后端参考](../fs-local/README.zh.md)定义复制上限、保留期、ReFS 行为与清理。只启用工具会导致插件加载失败。省略这些选项时，现有工具集合和提示词保持不变。
+
+提供方支持检查点时，Agent 的每次 `write`、`edit` 或整次 `apply_patch` 调用都在一个捕获作用域内执行。`file_history` 的 `action: list` 返回该确切存活 Agent 的保留 ID 与受影响路径；`action: restore` 接受其中一个 ID。修改失败后可能仍有历史记录。恢复会检查当前权限和文件版本，返回已恢复路径或首个部分失败，继续编辑前必须重新读取受影响文件。之前的提权授权不适用于恢复。
+
+历史有界并属于运行中的提供方；重启后不保留，也不恢复 Shell 命令或外部应用的写入。多文件恢复按顺序执行。文件被外部修改或修改结果不确定时会拒绝自动恢复。普通 write/edit/patch 结果保持不变；通过列出历史发现检查点 ID。
 
 ### 策略与沙箱行为
 
@@ -113,6 +123,7 @@ kind: "package-reference"
 | [`src/apply-patch.ts`](src/apply-patch.ts)、[`apply-patch-output.ts`](src/apply-patch-output.ts) | `apply_patch` 注册、严格提交值与精简诊断 |
 | [`src/apply-patch-presentation.ts`](src/apply-patch-presentation.ts) | 纯调用预览与已知结果 diff |
 | [`src/edit.ts`](src/edit.ts) | `edit` 执行器：意图 waterfall、字面量编辑、观察 |
+| [`src/checkpoints.ts`](src/checkpoints.ts)、[`file-history.ts`](src/file-history.ts) | 修改捕获作用域与可选的 Agent 专属恢复工具 |
 | [`src/patch/index.ts`](src/patch/index.ts)、[`types.ts`](src/patch/types.ts) | 内部 `executePatch` 入口与可序列化的逐操作报告 |
 | [`src/patch/plan.ts`](src/patch/plan.ts) | 解析补丁并按 Session 工作目录解析路径；保留共享规范化目标的有序操作 |
 | [`src/patch/preflight.ts`](src/patch/preflight.ts) | 模拟前序成功操作，在任何写入前收集观察、类型、文本与 hunk 失败 |
@@ -181,6 +192,18 @@ Read an existing file before overwriting it with write and prefer edit for targe
 Read a file before editing it unless you just created or edited it in this session.
 ```
 
+##### 文件历史指导文本（启用时）
+
+```markdown
+File writes, edits, and patches retain bounded checkpoints while file history is enabled. Use file_history with action=list to find a checkpoint, then action=restore with its checkpoint_id to undo it. Restoration checks current permissions and rejects conflicting edits; it is not an atomic multi-file transaction. Shell commands and external applications are not captured. Re-read restored files before editing again.
+```
+
+##### 文件历史退役文本
+
+```markdown
+The file_history tool is no longer available. Its recovery guidance no longer applies.
+```
+
 #### Token 影响
 
 使用指引成本取决于 Agent 可以调用的工具和该插件的跨工具推荐；限制会移除受限工具的段。
@@ -193,7 +216,7 @@ Read a file before editing it unless you just created or edited it in this sessi
 
 #### 模型看到的内容
 
-模型会看到已生成的 [`read`、`read_image`、`write` 和 `edit` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-fs)，参数使用 snake_case。图片工具只在持久附件存储已挂载时出现；schema 本身与路由无关，严格门禁在执行时拒绝。作用域工具限制可以为某个 agent 移除任一定义。
+模型会看到已生成的[文件系统工具 schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-fs)，参数使用 snake_case。`file_history` 仅在显式启用时出现。图片工具只在持久附件存储已挂载时出现；schema 本身与路由无关，严格门禁在执行时拒绝。作用域工具限制可以为某个 agent 移除任一定义。
 
 #### Token 影响
 
@@ -307,7 +330,7 @@ Patch rejected before any change (1 problems):
 
 这些限制说明工具套件何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是通用文件系统对比或任务积压。
 
-- **补丁提交不回滚**——后续失败后，先前成功操作和已发布的移动目标仍保留在磁盘上，`unknown` 结果要求重读受影响文件后再重试。
+- **补丁提交不自动回滚**——后续失败后，先前成功操作和已发布的移动目标仍保留在磁盘上。可选 `file_history` 提供显式恢复；`unknown` 结果仍需检查受影响文件，不能自动恢复。
 - **未交付面向模型的目录列表工具**：`ctx.fs.listDir` 服务于 skill（技能）发现等提供方代码，同级 `dsh-tool-fs-search` 包则提供基于 ripgrep 的 `glob` 与 `grep`，而不是扩展文件系统 seam。
 - **`read` 只处理 UTF-8 文本文件**：图像使用独立的 `read_image` 工具；PDF、音频和视频仍延期处理。目录目标为 `FS_NOT_REGULAR_FILE`。
 - **媒体类型按扩展名声明**：扩展名选择声明类型，附件存储的魔数校验保持权威；扩展名错误但格式正确的图像会得到改名修复提示，而不是被嗅探接受。只有没有扩展名的路径按文件签名识别格式。

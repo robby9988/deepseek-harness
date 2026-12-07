@@ -1,0 +1,12 @@
+# Record an actual Session through the shipped profile with model decisions scripted.
+- id: llm-deepseek
+  disabled: true
+
+- id: agent-default-model
+  config:
+    provider: checkpoint-fixture
+    model: checkpoint-fixture
+
+- insert:
+    - id: checkpoint-fixture-model
+      name: ../../../packages/fs/tool-fs/tests/fixtures/checkpoints/mock-llm.ts

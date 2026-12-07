@@ -111,6 +111,42 @@ interface FsDirEntry {
 }
 ```
 
+## 可选文件检查点
+
+`supportsCheckpoints` 表示提供方是否保留有界恢复历史。`captureChanges(owner, action)` 按确切存活拥有者对修改分组，`listCheckpoints(owner)` 返回该拥有者的保留记录，`rollbackCheckpoint(owner, id, signal, sandboxPolicy)` 仅在当前版本与当前权限允许时恢复。支持该能力的本地提供方拒绝存活捕获作用域以外的修改。不支持此可选能力的提供方原样执行捕获动作、返回空历史，并拒绝恢复。
+
+```ts type-equiv
+/** Opaque identity of one provider-owned, owner-scoped file checkpoint. */
+type FsCheckpointId = Branded<'FsCheckpointId'>
+```
+
+```ts type-equiv
+/** Retained file changes available to the same live owner that captured them. */
+interface FsCheckpointSummary {
+  /** Provider-issued checkpoint identity; possession alone grants no access. */
+  id: FsCheckpointId
+  /** Capture time as Unix milliseconds. */
+  createdAt: number
+  /** Display paths whose original states remain available. */
+  paths: string[]
+  /** Logical bytes retained from originally present files. */
+  bytes: number
+  /** Unknown mutation outcomes cannot be restored automatically. */
+  state: 'ready' | 'unknown'
+}
+```
+
+```ts type-equiv
+/** Sequential restoration result; completed entries remain restored after a later failure. */
+type FsCheckpointRollbackReport =
+  | { status: 'completed'; restoredPaths: string[] }
+  | { status: 'partial'; restoredPaths: string[]; failure: { path: string; code: FsErrorCode; message: string } }
+```
+
+恢复按顺序执行。部分报告保留已恢复路径与首个失败；修改结果不确定时不能自动恢复。本地后端保留原始字节与文件权限，但不捕获 Shell 或外部应用写入。[本地提供方参考](../../packages/fs/fs-local/README.zh.md)定义保留上限与平台行为。
+
+检查点错误为 `FS_CHECKPOINT_REQUIRED`（缺少存活捕获作用域）、`FS_CHECKPOINT_UNAVAILABLE`（提供方禁用或关闭）、`FS_CHECKPOINT_NOT_FOUND`（记录过期、被淘汰或属于其他拥有者）、`FS_CHECKPOINT_LIMIT`（捕获超过配置上限），以及 `FS_CHECKPOINT_CONFLICT`（文件身份、当前版本、备份或已知结果不再允许恢复）。
+
 <a id="patch-syntax-records"></a>
 ## 补丁语法记录
 
@@ -416,6 +452,33 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 Abstract filesystem provider. Targets must preserve identity across aliases; reads expose regular UTF-8 text or typed errors, listings are stable and content-free, and single-file publication is atomic. Moves can retain their source after publishing the destination. Optional guards add stale protection without changing the unguarded provider contract.
 
 ```ts cordis-catalog
+/**
+ * Group mutations under a live owner. Providers without checkpoints run the action unchanged.
+ * A failed action keeps its original failure; supporting providers retain any captured changes for listing.
+ * @param owner - live Agent or other trusted caller identity; never a caller-supplied ID string.
+ * @param action - filesystem work whose lifetime owns the capture scope.
+ * @returns the action value and an optional retained checkpoint.
+ */
+async captureChanges<T>(owner: object, action: () => Promise<T>): Promise<{ value: T; checkpoint?: FsCheckpointSummary }>
+
+/**
+ * List retained checkpoints belonging to the exact live owner.
+ * @param owner - identity used when capturing changes.
+ * @returns checkpoints available to that owner, newest first; unsupported providers return none.
+ */
+listCheckpoints(owner: object): Promise<FsCheckpointSummary[]>
+
+/**
+ * Restore retained original file states after checking current versions and current write permissions.
+ * Restoration is sequential, not a multi-file atomic transaction.
+ * @param owner - exact identity that captured the checkpoint.
+ * @param id - provider-issued checkpoint identity.
+ * @param signal - cancellation before restoration or between file commits.
+ * @param sandboxPolicy - current call's policy; prior escalation does not authorize restoration.
+ * @returns completed paths or a partial result with the first failure.
+ */
+rollbackCheckpoint( owner: object, id: FsCheckpointId, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsCheckpointRollbackReport>
+
 /**
  * Observe one file or a directory's direct entries in this provider's execution world.
  * @param target - resolved file or directory, including an absent path to observe for creation.

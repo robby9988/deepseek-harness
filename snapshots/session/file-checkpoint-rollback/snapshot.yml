@@ -1,0 +1,12 @@
+version: 1
+scenario: file-checkpoint-rollback
+profile: headless
+composition: file-checkpoint-rollback
+recording: live
+header:
+  class: file-checkpoint-rollback
+  pin: true
+platform: posix
+permission: workspace-write
+workspace:
+  final: true

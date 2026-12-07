@@ -111,6 +111,42 @@ interface FsDirEntry {
 }
 ```
 
+## Optional file checkpoints
+
+`supportsCheckpoints` reports whether the provider retains bounded recovery history. `captureChanges(owner, action)` groups mutations by the exact live owner, `listCheckpoints(owner)` returns that owner’s retained records, and `rollbackCheckpoint(owner, id, signal, sandboxPolicy)` restores only when current versions and current permissions permit it. Supporting local providers reject mutations outside a live capture scope. Providers without this optional capability run captures unchanged, return empty history, and reject restoration.
+
+```ts type-equiv
+/** Opaque identity of one provider-owned, owner-scoped file checkpoint. */
+type FsCheckpointId = Branded<'FsCheckpointId'>
+```
+
+```ts type-equiv
+/** Retained file changes available to the same live owner that captured them. */
+interface FsCheckpointSummary {
+  /** Provider-issued checkpoint identity; possession alone grants no access. */
+  id: FsCheckpointId
+  /** Capture time as Unix milliseconds. */
+  createdAt: number
+  /** Display paths whose original states remain available. */
+  paths: string[]
+  /** Logical bytes retained from originally present files. */
+  bytes: number
+  /** Unknown mutation outcomes cannot be restored automatically. */
+  state: 'ready' | 'unknown'
+}
+```
+
+```ts type-equiv
+/** Sequential restoration result; completed entries remain restored after a later failure. */
+type FsCheckpointRollbackReport =
+  | { status: 'completed'; restoredPaths: string[] }
+  | { status: 'partial'; restoredPaths: string[]; failure: { path: string; code: FsErrorCode; message: string } }
+```
+
+Restoration is sequential. A partial report retains paths already restored and the first failure; unknown mutation outcomes cannot be restored automatically. The local backend retains original bytes and file permissions, but does not capture shell or external application writes. The [local provider reference](../../packages/fs/fs-local/README.md) owns retention limits and platform behavior.
+
+The checkpoint failures are `FS_CHECKPOINT_REQUIRED` (missing live capture), `FS_CHECKPOINT_UNAVAILABLE` (disabled or closed provider), `FS_CHECKPOINT_NOT_FOUND` (expired, evicted, or another owner’s record), `FS_CHECKPOINT_LIMIT` (capture exceeds configured limits), and `FS_CHECKPOINT_CONFLICT` (file identity, current version, backup, or known outcome no longer permits recovery).
+
 <a id="patch-syntax-records"></a>
 ## Patch syntax records
 
@@ -416,6 +452,33 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 Abstract filesystem provider. Targets must preserve identity across aliases; reads expose regular UTF-8 text or typed errors, listings are stable and content-free, and single-file publication is atomic. Moves can retain their source after publishing the destination. Optional guards add stale protection without changing the unguarded provider contract.
 
 ```ts cordis-catalog
+/**
+ * Group mutations under a live owner. Providers without checkpoints run the action unchanged.
+ * A failed action keeps its original failure; supporting providers retain any captured changes for listing.
+ * @param owner - live Agent or other trusted caller identity; never a caller-supplied ID string.
+ * @param action - filesystem work whose lifetime owns the capture scope.
+ * @returns the action value and an optional retained checkpoint.
+ */
+async captureChanges<T>(owner: object, action: () => Promise<T>): Promise<{ value: T; checkpoint?: FsCheckpointSummary }>
+
+/**
+ * List retained checkpoints belonging to the exact live owner.
+ * @param owner - identity used when capturing changes.
+ * @returns checkpoints available to that owner, newest first; unsupported providers return none.
+ */
+listCheckpoints(owner: object): Promise<FsCheckpointSummary[]>
+
+/**
+ * Restore retained original file states after checking current versions and current write permissions.
+ * Restoration is sequential, not a multi-file atomic transaction.
+ * @param owner - exact identity that captured the checkpoint.
+ * @param id - provider-issued checkpoint identity.
+ * @param signal - cancellation before restoration or between file commits.
+ * @param sandboxPolicy - current call's policy; prior escalation does not authorize restoration.
+ * @returns completed paths or a partial result with the first failure.
+ */
+rollbackCheckpoint( owner: object, id: FsCheckpointId, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsCheckpointRollbackReport>
+
 /**
  * Observe one file or a directory's direct entries in this provider's execution world.
  * @param target - resolved file or directory, including an absent path to observe for creation.
