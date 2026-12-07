@@ -290,8 +290,8 @@ export function spawnPipedProcess(
  * Drain one anonymous pipe until the writer closes it.
  * @param api - active binding table.
  * @param handle - caller-owned pipe read end.
- * @returns complete bytes read before EOF; the handle is always closed.
- * @throws when a Win32 pipe operation fails.
+ * @returns complete bytes read before EOF; the read handle receives one close attempt.
+ * @throws when a Win32 pipe operation or checked handle close fails; an earlier pipe error remains primary.
  */
 export async function drainPipe(
   api: Win32ProcessBindings,
@@ -299,6 +299,9 @@ export async function drainPipe(
 ): Promise<Buffer> {
   const chunks: Buffer[] = []
   let countSlot: NativePtr | undefined
+  let result: Buffer | undefined
+  let operationFailed = false
+  let operationError: unknown
   try {
     countSlot = allocUint32()
     for (;;) {
@@ -318,11 +321,18 @@ export async function drainPipe(
       }
       await new Promise<void>(resolve => setTimeout(resolve, 1))
     }
-    return Buffer.concat(chunks)
-  } finally {
-    freeNative(countSlot)
-    api.closeHandle(handle)
+    result = Buffer.concat(chunks)
+  } catch (error) {
+    operationFailed = true
+    operationError = error
   }
+  const cleanupFailures: unknown[] = []
+  attemptCleanup(() => { freeNative(countSlot) }, cleanupFailures)
+  attemptCleanup(() => { closeHandleChecked(api, handle) }, cleanupFailures)
+  if (operationFailed) throw operationError
+  if (cleanupFailures.length > 0) throw cleanupFailures[0]
+  if (result === undefined) throw new Error('drainPipe completed without a result')
+  return result
 }
 
 /**
@@ -330,20 +340,32 @@ export async function drainPipe(
  * @param api - active binding table.
  * @param process - caller-owned process handle.
  * @returns direct process exit code.
+ * @throws when waiting, reading the exit code, or closing the process handle fails;
+ *   an earlier wait or decode error remains primary.
  */
 export function waitForProcessExit(api: Win32ProcessBindings, process: NativePtr): number {
   let exitCodeSlot: NativePtr | undefined
+  let result: number | undefined
+  let operationFailed = false
+  let operationError: unknown
   try {
     if (api.waitForSingleObject(process, abi.INFINITE) === 0xFFFFFFFF) {
       throwLastError(api, 'WaitForSingleObject')
     }
     exitCodeSlot = allocUint32()
     if (api.getExitCodeProcess(process, exitCodeSlot) === 0) throwLastError(api, 'GetExitCodeProcess')
-    return decodeUint32(exitCodeSlot)
-  } finally {
-    freeNative(exitCodeSlot)
-    api.closeHandle(process)
+    result = decodeUint32(exitCodeSlot)
+  } catch (error) {
+    operationFailed = true
+    operationError = error
   }
+  const cleanupFailures: unknown[] = []
+  attemptCleanup(() => { freeNative(exitCodeSlot) }, cleanupFailures)
+  attemptCleanup(() => { closeHandleChecked(api, process) }, cleanupFailures)
+  if (operationFailed) throw operationError
+  if (cleanupFailures.length > 0) throw cleanupFailures[0]
+  if (result === undefined) throw new Error('waitForProcessExit completed without an exit code')
+  return result
 }
 
 function createKillOnCloseJob(api: Win32ProcessBindings): NativePtr {

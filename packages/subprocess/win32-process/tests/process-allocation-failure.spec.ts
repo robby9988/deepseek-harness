@@ -148,4 +148,25 @@ describe('shared process allocation cleanup', () => {
     expect(waitForProcessExit(api, 60n as NativePtr)).toBe(42)
     expect(free).toHaveBeenCalledOnce()
   })
+
+  it('attempts process handle closure when freeing the exit-code slot throws', () => {
+    const closeHandle = vi.fn(() => 1)
+    const api = {
+      waitForSingleObject: vi.fn(() => 0),
+      getExitCodeProcess: vi.fn((_process, exitCode: NativePtr) => {
+        koffi.encode(exitCode, 'uint32', 42)
+        return 1
+      }),
+      closeHandle,
+    } as unknown as Win32ProcessBindings
+    const nativeFree = koffi.free
+    const cleanupError = new Error('native free failed')
+    const free = vi.spyOn(koffi, 'free').mockImplementation((pointer) => {
+      nativeFree(pointer)
+      throw cleanupError
+    })
+    expect(() => waitForProcessExit(api, 60n as NativePtr)).toThrow(cleanupError)
+    expect(free).toHaveBeenCalledOnce()
+    expect(closeHandle).toHaveBeenCalledOnceWith(60n)
+  })
 })

@@ -370,6 +370,32 @@ describe('drainPipe', () => {
     return expect(drainPipe(api, 30n as NativePtr)).rejects.toMatchObject({ api: 'ReadFile' })
   })
 
+  it('reports a false CloseHandle result after clean pipe EOF', async () => {
+    const closeHandle = vi.fn(() => 0)
+    const api = {
+      peekNamedPipe: vi.fn(() => 0),
+      getLastError: vi.fn(() => 6),
+      closeHandle,
+      formatMessageW: vi.fn(() => 0),
+    } as unknown as Win32ProcessBindings
+    await expect(drainPipe(api, 30n as NativePtr)).rejects.toMatchObject({ api: 'CloseHandle', win32Code: 6 })
+    expect(closeHandle).toHaveBeenCalledOnceWith(30n)
+  })
+
+  it('preserves the pipe operation error when CloseHandle also returns false', async () => {
+    const closeHandle = vi.fn(() => 0)
+    const getLastError = vi.fn().mockReturnValueOnce(5).mockReturnValueOnce(5).mockReturnValueOnce(6)
+    const api = {
+      peekNamedPipe: vi.fn(() => 0),
+      getLastError,
+      closeHandle,
+      formatMessageW: vi.fn(() => 0),
+    } as unknown as Win32ProcessBindings
+    await expect(drainPipe(api, 30n as NativePtr)).rejects.toMatchObject({ api: 'PeekNamedPipe', win32Code: 5 })
+    expect(getLastError).toHaveBeenCalledTimes(3)
+    expect(closeHandle).toHaveBeenCalledOnceWith(30n)
+  })
+
   it('drains one chunk and stops at ERROR_BROKEN_PIPE', () => {
     let peeks = 0
     const api = {
@@ -433,5 +459,49 @@ describe('waitForProcessExit', () => {
     } as unknown as Win32ProcessBindings
     expect(waitForProcessExit(api, 200n as NativePtr)).toBe(42)
     expect(closeHandle).toHaveBeenCalledWith(200n)
+  })
+
+  it('reports a false CloseHandle result after a successful process wait', () => {
+    const closeHandle = vi.fn(() => 0)
+    const api = {
+      waitForSingleObject: vi.fn(() => 0),
+      getExitCodeProcess: vi.fn((_process: unknown, slot: NativePtr) => {
+        koffi.encode(slot, 'uint32', 42)
+        return 1
+      }),
+      closeHandle,
+      getLastError: vi.fn(() => 6),
+      formatMessageW: vi.fn(() => 0),
+    } as unknown as Win32ProcessBindings
+    let failure: unknown
+    try {
+      waitForProcessExit(api, 200n as NativePtr)
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeInstanceOf(Win32Error)
+    expect(failure).toMatchObject({ api: 'CloseHandle', win32Code: 6 })
+    expect(closeHandle).toHaveBeenCalledOnceWith(200n)
+  })
+
+  it('preserves the wait error when CloseHandle also returns false', () => {
+    const closeHandle = vi.fn(() => 0)
+    const getLastError = vi.fn().mockReturnValueOnce(5).mockReturnValueOnce(6)
+    const api = {
+      waitForSingleObject: vi.fn(() => 0xFFFFFFFF),
+      closeHandle,
+      getLastError,
+      formatMessageW: vi.fn(() => 0),
+    } as unknown as Win32ProcessBindings
+    let failure: unknown
+    try {
+      waitForProcessExit(api, 200n as NativePtr)
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeInstanceOf(Win32Error)
+    expect(failure).toMatchObject({ api: 'WaitForSingleObject', win32Code: 5 })
+    expect(getLastError).toHaveBeenCalledTimes(2)
+    expect(closeHandle).toHaveBeenCalledOnceWith(200n)
   })
 })
