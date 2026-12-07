@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用 `dsh-fs-local` 可在宿主上读取、列出、监听、写入、编辑、打补丁、删除和移动文件。相对路径使用可配置的基准目录；绝对路径和父目录遍历不受限制。别名共享身份。可选防护拒绝陈旧版本，文本发布保留权限。移动还可应用 hunk，并分别报告已发布目标与源删除。需要约束变更时使用 `fs-sandbox`。
+使用 `dsh-fs-local` 可在宿主上读取、列出、监听、写入、编辑、打补丁、删除和移动文件。相对路径使用可配置的基准目录；绝对路径和父目录遍历不受限制。别名共享身份。可选防护拒绝陈旧版本，文本发布保留权限。按需启用的检查点保留有界原始内容，供显式恢复使用。移动分别报告目标发布与源删除。需要约束变更时使用 `fs-sandbox`。
 
 ## 目录
 
@@ -45,6 +45,12 @@ kind: "package-reference"
 |---|---|---|
 | `cwd` | `process.cwd()` | 相对路径的基准目录 |
 | `diffBasisMaxBytes` | `10 MiB` | 每次覆写 diff 一侧的 UTF-8 字节上限；更大的覆写返回 `before: null` |
+| `checkpoints.enabled` | `false` | 要求带所有者的捕获作用域，并保留恢复历史 |
+| `checkpoints.maxFileBytes` | `16 MiB` | 无法块克隆时，单文件原始字节数上限 |
+| `checkpoints.maxTotalBytes` | `64 MiB` | 一个检查点内原始逻辑字节数总上限，包括克隆文件 |
+| `checkpoints.maxFiles` | `64` | 一个检查点内不同路径数上限 |
+| `checkpoints.maxCheckpoints` | `8` | 此提供方所有所有者共享的检查点保留数量上限 |
+| `checkpoints.ttlMs` | `1800000` | 保留时长；访问历史或开始新捕获时移除过期记录 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-fs-local)完整列出了所有受支持字段及其 JSDoc。
 
@@ -57,6 +63,19 @@ kind: "package-reference"
 读取、列出与变更操作的失败是携带稳定错误码的类型化 `FsError`——`FS_NOT_FOUND`、`FS_NOT_TEXT`（二进制内容）、`FS_STALE_VERSION`（自观察以来已变化）、`FS_EDIT_NOT_FOUND` 或 `FS_AMBIGUOUS_EDIT`（无唯一字面量匹配）等——因此调用方依据错误码分支，绝不解析消息文本。编辑遇到缺失目标时，无论是否提供版本防护，都报告 `FS_STALE_VERSION`。
 
 Chokidar 通过 OS 事件观察单个文件或目录的直接子项，不使用轮询或递归监听。文件使用筛选到目标的父目录监听，因此就绪时也能接收起初缺失文件的创建事件。父目录保持存在时，文件监听覆盖原地写入、原子替换、删除和同路径重建。
+
+<a id="optional-file-recovery"></a>
+### 可选文件恢复
+
+在提供方上启用 `checkpoints.enabled`，并在 `dsh-tool-fs` 上启用 `checkpoints`，即可提供 `file_history`。使用随附 profile 时，修改现有 `fs-sandbox` 与 `tool-fs` 条目；`fs-sandbox` 继承这些上限，并在恢复前重新检查当前写入权限。禁用检查点时，现有组合的行为保持不变。启用后，经此提供方执行的每次变更都要求处于有效的 `captureChanges(owner, action)` 作用域；未捕获的写入以 `FS_CHECKPOINT_REQUIRED` 拒绝。
+
+目前自动捕获的消费方是 `dsh-tool-fs` 的 `write`、`edit` 与 `apply_patch`。其他直接调用 `ctx.fs` 的消费方，包括 `tool-str-replace-editor`、SSH 辅助进程与实验性连接器，必须先用 `captureChanges` 包裹变更，再在其提供方上启用检查点。否则其原有写入会以 `FS_CHECKPOINT_REQUIRED` 拒绝；更换提供方不会自动适配这些消费方。
+
+插件调用方将稳定的所有者对象（通常是当前 Agent）传给 `captureChanges`。回调返回值保留在 `value` 中；发生变更的操作组还会返回检查点摘要。提供方在变更锁内为 `writeText`、`writeBytes`、`editText`、`patchText`、`deleteFile` 以及 `moveFile` 两端捕获原始字节或原先缺失的状态。同一路径的多次变更只保留首次原始状态。同一所有者的嵌套捕获加入外层操作组。整个捕获与此提供方的其他捕获串行执行，包括不同所有者的捕获。
+
+`listCheckpoints(owner)` 只返回该所有者的保留记录。回调修改文件后失败时，原错误仍会传播，已完成的变更保留在历史中。`rollbackCheckpoint(owner, id, signal, sandboxPolicy)` 先检查所有记录的变更后版本与备份；任何冲突都会在开始恢复前拒绝。随后逐文件恢复原始字节与权限，或移除新建文件。完整恢复后消费该记录。恢复开始后失败或取消时，返回 `status: partial`、`restoredPaths` 与失败路径；剩余条目继续保留，可稍后重试。多文件恢复按顺序执行，不是原子事务。
+
+在支持的 Windows ReFS 卷上，提供方尝试把原文件块克隆到其旁边的私有目录，使源与备份位于同一卷。不支持的文件系统使用有界字节复制。复制超过 `maxFileBytes`、操作组超过总字节数或路径数上限、或者备份失败时，会在受影响的变更写入前拒绝。克隆 I/O 失败直接传播，不会静默转为复制。这些上限约束原始逻辑字节数，不等于物理磁盘占用，也不承诺固定延迟或零空间开销。
 
 -----
 
@@ -83,6 +102,9 @@ Chokidar 通过 OS 事件观察单个文件或目录的直接子项，不使用�
 | [`src/index.ts`](src/index.ts) | 服务接线：`LocalFileSystem`、`Config`、每目标变更锁 |
 | [`src/fsio.ts`](src/fsio.ts) | 不依赖 Cordis 的原始 I/O：探测、读取、原子写入、字面量编辑、行尾处理 |
 | [`src/win32.ts`](src/win32.ts) | 原子替换的 Windows 专属 DACL 保留 |
+| [`src/checkpoints.ts`](src/checkpoints.ts) | 按所有者捕获、保留上限、冲突检查与顺序恢复 |
+| [`src/refs-clone.ts`](src/refs-clone.ts) | 延迟加载的 Win32 块克隆后端与不支持文件系统的回退决策 |
+| [`src/refs-security.ts`](src/refs-security.ts) | Windows 私有检查点目录保护与恢复 DACL |
 
 ### 写入路径
 
@@ -139,6 +161,8 @@ Chokidar 通过 OS 事件观察单个文件或目录的直接子项，不使用�
 - **每目标变更锁仅限进程内**：即使跨进程，带防护的创建仍采用原子且不替换的发布方式；但只有当可选版本防护观察到元数据变化时，系统才能发现其他进程中的替换写入方，且绝不会将其串行化。
 - **带防护的创建要求支持硬链接**：拒绝硬链接发布的文件系统或挂载点无法支持 `createIfAbsent`；后端会使目标保持缺失状态并报告 `FS_IO_ERROR`。
 - **提交后清理采用尽力而为语义**：如果移除仅所有者可访问的暂存目录失败，成功发布仍视为成功，并留下私有残留供运维人员后续清理。
+- **检查点只在提供方存活期间有效**：历史存放于内存，访问时清理过期记录，销毁时移除。它不提供崩溃恢复或持久备份。Shell 命令与外部应用不在捕获范围内。
+- **恢复范围有明确限制**：保留普通文件的原始字节、缺失状态、mode 与 Windows DACL；不恢复目录树、时间戳、所有权、扩展属性、备用数据流或已打开应用的内部状态。外部并发写入仍可能在最终文件系统操作处产生竞态；元数据检查不提供 OS 级事务。
 
 <a id="dev-note"></a>
 ### 开发备注

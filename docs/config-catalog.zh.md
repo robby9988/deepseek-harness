@@ -1802,7 +1802,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-fs-local`
 
-- `source`: [`packages/fs/fs-local/src/index.ts:53`](../packages/fs/fs-local/src/index.ts)
+- `source`: [`packages/fs/fs-local/src/index.ts:60`](../packages/fs/fs-local/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the local filesystem backend. */
@@ -1814,6 +1814,24 @@ export interface Config {
    * runtime's safe allocation/decode maximum. Defaults to 10 MiB.
    */
   diffBasisMaxBytes?: number
+  /** Optional owner-scoped file checkpoints; disabled by default. */
+  checkpoints?: CheckpointConfig
+}
+
+/** Opt-in limits for one local provider's in-process checkpoint history. */
+export interface CheckpointConfig {
+  /** Require an owner-scoped capture for mutations; defaults to false. */
+  enabled?: boolean
+  /** Maximum original file bytes when block cloning is unavailable; defaults to 16 MiB. */
+  maxFileBytes?: number
+  /** Maximum logical original bytes in one checkpoint; defaults to 64 MiB. */
+  maxTotalBytes?: number
+  /** Maximum distinct paths in one checkpoint; defaults to 64. */
+  maxFiles?: number
+  /** Maximum retained checkpoints across owners; defaults to 8. */
+  maxCheckpoints?: number
+  /** Checkpoint lifetime in milliseconds; defaults to 30 minutes. */
+  ttlMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-fs-local -->
@@ -4851,7 +4869,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-fs`
 
 - `inject`: `tools` · `fs` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/fs/tool-fs/src/index.ts:27`](../packages/fs/tool-fs/src/index.ts)
+- `source`: [`packages/fs/tool-fs/src/index.ts:28`](../packages/fs/tool-fs/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config (all optional — `Config` supplies the defaults). */
@@ -4866,6 +4884,8 @@ export interface Config {
   edit?: boolean
   /** Register `apply_patch` and its guidance. Defaults to the resolved `edit` value. */
   applyPatch?: boolean
+  /** Register agent-owned file history and explicit rollback. Requires checkpoint support; defaults to false. */
+  checkpoints?: boolean
   /** Default and maximum number of lines returned by one `read` call. */
   readLimit?: number
   /** Maximum characters returned for a single line before truncation. */

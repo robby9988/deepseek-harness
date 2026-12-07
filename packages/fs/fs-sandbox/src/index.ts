@@ -163,6 +163,16 @@ export class SandboxedFileSystem extends LocalFileSystem {
     return super.moveFile(checkedSource, checkedDestination, options, signal)
   }
 
+  protected override async authorizeCheckpointRestore(targets: readonly FsTarget[],
+    sandboxPolicy: SandboxExecutionPolicy | undefined): Promise<void> {
+    for (const target of targets) {
+      const checked = await this.checkedTarget(target, sandboxPolicy)
+      if (checked.targetKey !== target.targetKey) {
+        throw new FsError(`cannot restore "${target.displayPath}": target identity changed`, 'FS_CHECKPOINT_CONFLICT')
+      }
+    }
+  }
+
   /**
    * Enforce the per-call policy against `target` and return the EXACT target the
    * mutation must use, so the checked identity is the mutated one (no

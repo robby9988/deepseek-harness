@@ -1,0 +1,28 @@
+- id: fs-sandbox
+  config:
+    checkpoints:
+      enabled: true
+      maxFileBytes: 64
+      maxTotalBytes: 128
+      maxFiles: 3
+      maxCheckpoints: 1
+
+- id: tool-fs
+  config:
+    checkpoints: true
+
+- id: agent-instructions
+  disabled: true
+
+- id: web-deepseek-api
+  config:
+    searchApiKeyEnv: DSH_CHECKPOINT_UNUSED_SEARCH_KEY
+    fetchApiKeyEnv: DSH_CHECKPOINT_UNUSED_FETCH_KEY
+
+- id: web-search-deepseek
+  config:
+    apiKeyEnv: DSH_CHECKPOINT_UNUSED_SEARCH_KEY
+
+- insert:
+    - id: checkpoint-fixture-hooks
+      name: ../../../packages/fs/tool-fs/tests/fixtures/checkpoints/checkpoint-hooks.ts

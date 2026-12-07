@@ -50,6 +50,7 @@ The policy plugin is optional: without it the tools run against the bare provide
 | `write` | `file_path`, `content` | Creates or fully replaces a file; with the policy plugin, overwriting requires a prior `read` at the unchanged version, creating does not |
 | `edit` | `file_path`, `old_string`, `new_string`, `replace_all?` | Literal replacement requiring a unique match unless `replace_all` is true; with the policy plugin, requires a prior `read` and an unchanged file |
 | `apply_patch` | `input`, sandbox escalation fields when available | Add/update/delete/move with whole-patch admission and known partial effects |
+| `file_history` | `action: list` or `restore`, `checkpoint_id?`, sandbox escalation fields for restoration | Optional Agent-owned checkpoint listing and version-checked restoration |
 
 Field names are snake_case to match Claude Code and existing harness tool schemas. The `write` and `edit` path descriptions ask the model to emit `file_path` before the content or replacement strings; this guides streaming presentation but does not enforce JSON member order. Successes return compact envelopes — a read window, an image reference, or a `Created file`/`Updated file` confirmation — and `write`/`edit` derive replayable diff-card metadata for UI presentation.
 
@@ -64,6 +65,7 @@ All keys are optional. The `read`, `readImage`, `write`, and `edit` switches def
 | `write` | `true` | Register `write` and its guidance |
 | `edit` | `true` | Register `edit` and its guidance |
 | `applyPatch` | value of `edit` | Register `apply_patch` and its guidance |
+| `checkpoints` | `false` | Register `file_history`; requires an enabled checkpoint provider |
 | `readLimit` | `2000` | Default and maximum lines returned by one `read` call |
 | `readMaxLineLength` | `2000` | Characters kept per line before truncation |
 | `readMaxBytes` | `51200` | Byte cap on one `read` call's selected lines; overflow ends the window with a capped footer |
@@ -72,6 +74,14 @@ All keys are optional. The `read`, `readImage`, `write`, and `edit` switches def
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-fs) is the exhaustive source for every accepted field and its JSDoc.
 
 With `fs-observation-policy` mounted and `read` disabled, `write` can still create files, and successful writes or edits record the versions needed for later mutations in that session. Existing unobserved files remain protected; disabling `read` does not relax the policy. Another filesystem reader must emit `fs/observed` for an existing file to become observed.
+
+### Optional recovery history
+
+Enable checkpoints on the filesystem provider and `checkpoints: true` on this plugin to expose `file_history`. On `fs-local` or `fs-sandbox`, the provider option is `checkpoints: { enabled: true }`; the [local backend reference](../fs-local/README.md) owns copy limits, retention, ReFS behavior, and cleanup. Enabling only the tool fails plugin loading. Existing tool sets and prompts remain unchanged when these options are omitted.
+
+Each Agent's `write`, `edit`, or complete `apply_patch` call runs in one capture scope when the provider supports checkpoints. `file_history` with `action: list` returns retained IDs and affected paths for that exact live Agent; `action: restore` takes one of those IDs. Failed mutations can leave retained history. Restoring checks current permissions and file versions, returns completed paths or the first partial failure, and requires rereading affected files before further edits. A previous escalation grant does not authorize restoration.
+
+History is bounded and belongs to the running provider; it does not survive restart or recover shell commands and external application writes. Multi-file restoration is sequential. An externally changed file or unknown mutation outcome refuses automatic recovery. Ordinary write/edit/patch results remain unchanged; list history to discover checkpoint IDs.
 
 ### Policy and sandbox behavior
 
@@ -113,6 +123,7 @@ The tools are the executor; policy is an event gate. The tools inject no policy 
 | [`src/apply-patch.ts`](src/apply-patch.ts), [`apply-patch-output.ts`](src/apply-patch-output.ts) | `apply_patch` registration, strict commit values and compact diagnostics |
 | [`src/apply-patch-presentation.ts`](src/apply-patch-presentation.ts) | Pure call previews and known result diffs |
 | [`src/edit.ts`](src/edit.ts) | `edit` executor: intent waterfall, literal edit, observation |
+| [`src/checkpoints.ts`](src/checkpoints.ts), [`file-history.ts`](src/file-history.ts) | Capture scope for mutations and the optional Agent-owned recovery tool |
 | [`src/patch/index.ts`](src/patch/index.ts), [`types.ts`](src/patch/types.ts) | Internal `executePatch` entry and serializable per-operation reports |
 | [`src/patch/plan.ts`](src/patch/plan.ts) | Parse and resolve Session-relative paths; preserve ordered operations sharing a canonical target |
 | [`src/patch/preflight.ts`](src/patch/preflight.ts) | Simulate preceding successes and collect observation, type, text, and hunk failures before any write |
@@ -181,6 +192,18 @@ Read an existing file before overwriting it with write and prefer edit for targe
 Read a file before editing it unless you just created or edited it in this session.
 ```
 
+##### File history guidance (when enabled)
+
+```markdown
+File writes, edits, and patches retain bounded checkpoints while file history is enabled. Use file_history with action=list to find a checkpoint, then action=restore with its checkpoint_id to undo it. Restoration checks current permissions and rejects conflicting edits; it is not an atomic multi-file transaction. Shell commands and external applications are not captured. Re-read restored files before editing again.
+```
+
+##### File history retirement
+
+```markdown
+The file_history tool is no longer available. Its recovery guidance no longer applies.
+```
+
 #### Token effect
 
 Guidance cost follows the tools the Agent can call and the plugin's cross-tool recommendations; a restriction removes the restricted tool's section.
@@ -193,7 +216,7 @@ Prefix-stable while the registered tools, plugin scope, restrictions, and guidan
 
 #### What the model sees
 
-The model sees the generated [`read`, `read_image`, `write`, and `edit` schemas](../../../docs/tool-catalog.md#deepseek-aidsh-tool-fs), with snake_case arguments. The image tool appears only while a durable attachment store is mounted; its schema is route-independent, and the strict gate refuses at execution. Scoped tool restrictions can remove any definition for one agent.
+The model sees the generated [filesystem tool schemas](../../../docs/tool-catalog.md#deepseek-aidsh-tool-fs), with snake_case arguments. `file_history` appears only when explicitly enabled. The image tool appears only while a durable attachment store is mounted; its schema is route-independent, and the strict gate refuses at execution. Scoped tool restrictions can remove any definition for one agent.
 
 #### Token effect
 
@@ -307,7 +330,7 @@ Stable while the visible tools are unchanged; call/result text appends to histor
 
 These limits define when the tool suite is a poor fit or needs special operational care. They are current package constraints, not a general filesystem comparison or a task backlog.
 
-- **Patch commits do not roll back** — earlier successes and a published move destination remain on disk after a later failure, and an `unknown` result requires re-reading the affected files before retrying.
+- **Patch commits do not roll back automatically** — earlier successes and a published move destination remain on disk after a later failure. Optional `file_history` provides explicit restoration; an `unknown` result still requires inspecting the affected files and cannot be restored automatically.
 - **No model-facing directory listing ships** — `ctx.fs.listDir` serves provider code such as skill discovery, while the sibling `dsh-tool-fs-search` package supplies ripgrep-backed `glob` and `grep` rather than extending the filesystem seam.
 - **`read` handles UTF-8 text files only** — images use the separate `read_image` tool; PDF, audio, and video remain deferred. A directory target is `FS_NOT_REGULAR_FILE`.
 - **Extension-declared media type** — an extension selects the declared type and the attachment store's magic-byte validation stays authoritative; a correctly formatted image under a wrong extension is refused with the rename remedy rather than sniffed. Only a path with no extension is identified from its file signature.
