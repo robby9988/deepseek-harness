@@ -107,6 +107,8 @@ NUL 写入是环境性的、不是被授权的：设备 DACL 授予 Everyone 读
 
 Authenticated Users 在两种列表中都不存在——WMI 命名空间安全检查失败（`0x80041003`），因此 CIM cmdlet 与 `Get-ComputerInfo` 在所有受限模式下都不可用，且 C:\-root 树创建逃逸被关闭。INTERACTIVE/LOCAL 同样不存在：宿主的 Public 树向 INTERACTIVE 授予写权限，因此 Public 写入被拒绝。
 
+令牌打开、受限令牌创建及默认 DACL 合并在完成前释放临时指针槽和大小记录。输出令牌句柄仅在辅助函数清理成功后转交；失败时会尝试关闭已解码但尚未转交的句柄。默认 DACL 合并在每条退出路径上尝试释放已取得的合并 ACL，不单独释放借用的原 ACL。操作失败时保留原始错误；否则报告首个清理错误，包括 `LocalFree` 返回非 NULL 的情况。首次所有权指针解码失败的输出仍然未知，无法安全释放。
+
 ### 隔离 runner
 
 面向 seam 的形态是 runner 入口（`./runner`）：`dsh-sandbox-local` 在调用者命令的位置 spawn 的 argv 前缀包装——与 bwrap/landlock-run/sandbox-exec 同一架构。runner 创建受限令牌，在它之下 spawn 包装后的 argv，调用者的 stdio 直接透传，把子进程包进 `KILL_ON_JOB_CLOSE` job，镜像子进程的退出码，并在退出时撤销其自行管理的临时授权。每个 runner 侧失败都会向 stderr 打印 `windows-acl-run: <detail>` 并以 127 退出——seam 的 runner 失败规则匹配该签名。
