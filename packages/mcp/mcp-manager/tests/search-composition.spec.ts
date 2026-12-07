@@ -7,7 +7,8 @@ import { LOADER_SMOKE_TEST_TIMEOUT_MS, runLoaderSmoke } from '@deepseek-ai/dsh-l
 import { SEARCH_FIXTURE_TOOL_COUNT, startSearchMcpFixture } from './fixtures/search-server.ts'
 
 interface SearchLoaderReport {
-  readonly status: { name: string; status: { state: string; toolCount: number } }[]
+  readonly status: { name: string; status: { state: string; toolCount?: number } }[]
+  readonly connectedStatus: SearchLoaderReport['status']
   readonly requests: { step: number; names: string[]; header: string }[]
   readonly initialPrompt: string
   readonly transcript: { name: string; text: string; isError: boolean }[]
@@ -23,11 +24,12 @@ const configPath = fileURLToPath(new URL('./fixtures/search-loader/cordis.yml', 
 const tsconfigPath = fileURLToPath(new URL('../../../../tsconfig.json', import.meta.url))
 
 describe('MCP tool search through a real Loader composition', () => {
-  it('discovers among 50 tools, loads only for the caller, logs results, and unregisters on unload', async () => {
+  it.each(['eager', 'on-demand'] as const)('discovers, loads for the caller, logs results, and unregisters on unload (%s)', async (connectionMode) => {
     const config = await readFile(configPath, 'utf8')
     const server = await startSearchMcpFixture()
     onTestFinished(() => server.close())
-    const entryPoints = ['mcp__demo__load_tools', 'mcp__demo__search_tools']
+    const deferred = connectionMode === 'on-demand'
+    const entryPoints = [...deferred ? ['mcp__demo__connect'] : [], 'mcp__demo__load_tools', 'mcp__demo__search_tools']
     const result = await runLoaderSmoke({
       label: 'MCP tool search Loader smoke',
       tempDirPrefix: 'mcp-search-loader-',
@@ -36,36 +38,42 @@ describe('MCP tool search through a real Loader composition', () => {
       sourceImport: 'tsx/esm',
       configPath,
       tsconfigPath,
-      env: { DSH_MCP_SEARCH_URL: server.url },
+      env: { DSH_MCP_SEARCH_URL: server.url, DSH_MCP_CONNECTION_MODE: connectionMode },
       inspect: async (cwd) => {
         const report = JSON.parse(await readFile(join(cwd, 'search-loader-report.json'), 'utf8')) as SearchLoaderReport
-        expect(report.status).toMatchObject([{ name: 'demo', status: { state: 'connected', toolCount: SEARCH_FIXTURE_TOOL_COUNT } }])
+        expect(report.status).toMatchObject([{ name: 'demo', status: deferred
+          ? { state: 'idle' } : { state: 'connected', toolCount: SEARCH_FIXTURE_TOOL_COUNT } }])
+        expect(report.connectedStatus).toMatchObject([{ name: 'demo', status: { state: 'connected', toolCount: SEARCH_FIXTURE_TOOL_COUNT } }])
         expect(report.requests.map(request => request.names)).toEqual([
+          ...deferred ? [['mcp__demo__connect']] : [],
           entryPoints,
           entryPoints,
-          ['mcp__demo__employee_lookup', ...entryPoints],
-          ['mcp__demo__employee_lookup', ...entryPoints],
+          ['mcp__demo__employee_lookup', ...entryPoints].sort(),
+          ['mcp__demo__employee_lookup', ...entryPoints].sort(),
         ])
         const initial = report.requests[0]?.header
         expect(initial).toBeDefined()
         expect(initial).not.toContain('employee_lookup')
         expect(initial).not.toContain('catalog_')
         expect(initial).not.toContain('PRIVATE_SCHEMA_')
-        expect(report.initialPrompt).toContain('mcp__demo__search_tools')
+        if (deferred) expect(report.initialPrompt).not.toContain('mcp__demo__search_tools')
+        else expect(report.initialPrompt).toContain('mcp__demo__search_tools')
         expect(report.initialPrompt).not.toContain('employee_lookup')
         expect(report.initialPrompt).not.toContain('catalog_')
         expect(report.initialPrompt).not.toContain('PRIVATE_SCHEMA_')
-        expect(report.requests[2]?.header).toContain('PRIVATE_SCHEMA_EMPLOYEE_EMAIL')
-        expect(report.requests[2]?.header).not.toContain('PRIVATE_SCHEMA_CATALOG_')
+        expect(report.requests.at(-1)?.header).toContain('PRIVATE_SCHEMA_EMPLOYEE_EMAIL')
+        expect(report.requests.at(-1)?.header).not.toContain('PRIVATE_SCHEMA_CATALOG_')
         expect(report.transcript.map(result => result.name)).toEqual([
+          ...deferred ? ['mcp__demo__connect'] : [],
           'mcp__demo__search_tools', 'mcp__demo__load_tools', 'mcp__demo__employee_lookup',
         ])
         expect(report.transcript.every(result => !result.isError)).toBe(true)
-        expect(JSON.parse(report.transcript[0]!.text)).toEqual({
+        if (deferred) expect(report.transcript[0]?.text).toBe('Connected to MCP server demo; 50 tool definitions are available.')
+        expect(JSON.parse(report.transcript[deferred ? 1 : 0]!.text)).toEqual({
           tools: [{ name: 'employee_lookup', description: 'Look up an employee by email.' }], total: 1,
         })
         expect(report.output).toBe('Employee: Ada Lovelace (ada@example.test).')
-        expect(report.transcript[2]?.text).toBe(report.output)
+        expect(report.transcript.at(-1)?.text).toBe(report.output)
         expect(report.peerNames).toEqual(entryPoints)
         expect(report.peerDenied.isError).toBe(true)
         expect(report.peerDenied.code).toBe('UNKNOWN_TOOL')

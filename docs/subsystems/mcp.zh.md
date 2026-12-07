@@ -46,6 +46,8 @@ Web 与 Desktop profile 还统一挂载一次 [MCP 服务器管理器](../../pac
 
 配置的 `serverName` 在注册作用域内标识服务器。同一作用域中的两个条目不能占用相同名称；不同 Agent 作用域可以复用该名称。公开工具名包含配置的服务器名称，因此不同服务器的同名工具仍可区分。注册副作用拥有名称和已发现工具；插件释放时关闭连接并移除其贡献。
 
+客户端状态将 `idle` 按需实例与正在尝试连接的 `connecting` 实例区分开：前者已完成激活，但尚未创建传输。管理器在启动等待中将 `idle` 视为已完成。[首次使用时连接参考](../../packages/mcp/mcp-client/README.zh.md#first-use-connection)定义连接工具、调用方取消与恢复行为。
+
 -----
 
 <a id="protocol-and-results"></a>
@@ -219,8 +221,9 @@ register(name: string, entry: McpServerRegistration): () => void
 
 /**
  * Wait until no listed server is in the first attempt of a connection: `list()` reports none as `connecting` with
- * `attempt: 0`. Every later state counts, including failures, reconnect attempts, and waiting for credentials or
- * authorization. Servers that join while the wait runs are included. Host callers only; this is not a Remote method.
+ * `attempt: 0`. Idle on-demand servers and later states count as settled, including failures, reconnect attempts,
+ * and waiting for credentials or authorization. Servers that join while the wait runs are included.
+ * Host callers only; this is not a Remote method.
  * @param signal - ends the wait before every server leaves its first attempt.
  * @returns the names still in their first attempt when the signal or manager disposal ended the wait; empty once settled.
  */

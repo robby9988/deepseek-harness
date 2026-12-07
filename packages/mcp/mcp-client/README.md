@@ -63,11 +63,12 @@ Add one entry per server; nothing else is required. After the harness starts, th
 | `closeTimeoutMs` | `5,000` | Budget for transport closure and pending local work to settle |
 | `expandTemplates` | `false` | Resolve `${credential:REF}` in transport strings at runtime and redact resolved values from diagnostics |
 | `maxInstructionBytes` | `32,768` | Maximum UTF-8 bytes of server instructions including attribution; an oversized value rejects the connection |
-| `failOnStartupError` | `false` | Reject plugin activation when the initial connection or tool synchronization fails |
+| `failOnStartupError` | `false` | In `eager` mode, reject plugin activation when the initial connection or tool synchronization fails |
 | `reconnect.enabled` | `true` | Reconnect automatically after a lost connection |
 | `reconnect.initialDelayMs` | `500` | First reconnect delay; doubles per consecutive failed attempt |
 | `reconnect.maxDelayMs` | `30,000` | Backoff ceiling; also the uptime after which the attempt budget resets |
 | `reconnect.maxAttempts` | `10` | Consecutive failed attempts per outage before giving up |
+| `connectionMode` | `eager` | `eager` connects during startup; `on-demand` registers a small connect tool and starts the transport only when that tool is called |
 | `toolLoading` | `eager` | `eager` exposes all definitions; `on-demand` lists a prompt catalog; `search` discovers names through bounded search results before loading |
 | `catalogDescriptionMaxLength` | `160` | Maximum characters of each tool summary in the on-demand prompt catalog or search results |
 | `toolSearchPageSize` | `20` | Maximum results per search page, from `1` to `100`; applies only to `search` |
@@ -75,7 +76,7 @@ Add one entry per server; nothing else is required. After the harness starts, th
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-client) is the exhaustive source for every accepted field.
 
-After startup, the server's tools appear as `mcp__<serverName>__<tool>` — try a prompt that uses one. If the initial connection fails, the harness still starts but no tools from that server appear, and an error is logged. Setting `failOnStartupError: true` rejects plugin activation; [app-boot's startup policy](../../boot/app-boot/README.md) still permits an optional MCP entry to fail without aborting the harness.
+With the default `connectionMode: eager`, the server's tools appear after startup as `mcp__<serverName>__<tool>` — try a prompt that uses one. If the initial connection fails, the harness still starts but no tools from that server appear, and an error is logged. Setting `failOnStartupError: true` rejects eager plugin activation; [app-boot's startup policy](../../boot/app-boot/README.md) still permits an optional MCP entry to fail without aborting the harness.
 
 ### Host for a server manager
 
@@ -101,9 +102,16 @@ Images are supported when the current model accepts image input and the harness 
 
 ### Startup, updates, and reconnection
 
-The server's tools appear before the harness starts its first turn. Set `startupTimeoutMs` to bound each connection attempt, including template resolution and initial tool discovery; an omitted value adds no whole-attempt deadline. Tool-list notifications refresh the registered tools; discovery failures preserve the previous set, while registration conflicts close the connection and apply the reconnect policy.
+In `eager` mode, the server's tools appear before the harness starts its first turn. Set `startupTimeoutMs` to bound each connection attempt in either connection mode, including template resolution and initial tool discovery; an omitted value adds no whole-attempt deadline. Tool-list notifications refresh the registered tools; discovery failures preserve the previous set, while registration conflicts close the connection and apply the reconnect policy.
 
 When a server connection drops — for example a local server process crashes — the plugin reconnects automatically with delays that double from 500 ms up to 30 s and then refreshes the tool set; reconnect progress is visible in the logs. During an outage the last known tools stay listed but calls to them fail until the server recovers. The plugin reconnects the same way when a remote server no longer accepts the connection's session, for example after the server restarts: a call the server rejected did not run and is sent once more after the reconnect, calls still waiting for an answer when the reconnect starts fail and are not sent again, and later calls use the new session. After ten consecutive failed attempts the server's tools are removed and reconnection stops until you reload the configuration or restart the harness; a server that stays connected for a while resets that counter. Set `reconnect.enabled: false` to disable automatic reconnection — tools then stay listed but fail until you reload. Editing the configuration entry reloads the server connection in place, and unchanged names stay unchanged.
+
+<a id="first-use-connection"></a>
+### First-use connection
+
+Set `connectionMode: on-demand` when a configured server should not start during harness activation. The client reports `idle` and registers `mcp__<serverName>__connect`; its first call starts transport negotiation and tool discovery. After it succeeds, the server's configured tools are available on the next tool step. Concurrent calls share the connection attempt. Cancelling a call ends that caller's wait; the supervisor keeps the shared connection work until completion or plugin disposal. The default `eager` preserves startup connection behavior. The connect control name is reserved and a remote tool with that name is omitted.
+
+First-use failures are tool failures and follow the configured reconnect or credential-wait policy; `failOnStartupError` applies only to eager activation. Calling the control again does not reset the reconnect budget or bypass a backoff delay. Once the budget is exhausted or reconnect is disabled, reload the plugin or restart the managed server to try again. Credential updates do not start an idle server. Plugin disposal removes its connect control and discovered tools.
 
 <a id="on-demand-tool-loading"></a>
 ### On-demand tool loading
@@ -252,15 +260,15 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 #### What the model sees
 
-With `on-demand`, the server contributes `mcp__<serverName>__load_tools` and a system prompt section titled `On-demand tools from MCP server <serverName>` listing every raw name and summary. With `search`, it contributes the loader, `mcp__<serverName>__search_tools`, and fixed discovery instructions; the model reads the catalog through explicitly requested search results. Search returns metadata without loading tools or calling the server's tools. The discovery section is tool `guidance` and follows the associated tool's visibility. When a generation is withdrawn, a Session that saw the section receives `The earlier instructions from mcp:<serverName>:tools no longer apply.`, and the next generation adds the section again; a Session resumed without that source retains its earlier instructions without the notice. A load returns the public names it added or found already loaded; the next request carries their definitions, and the session log records the tool addition.
+With `connectionMode: on-demand`, the server first contributes only its connect control, then publishes discovery and server instructions after connection. With `toolLoading: on-demand`, the connected server contributes `mcp__<serverName>__load_tools` and a system prompt section titled `On-demand tools from MCP server <serverName>` listing every raw name and summary. With `search`, it contributes the loader, `mcp__<serverName>__search_tools`, and fixed discovery instructions; the model reads the catalog through explicitly requested search results. Search returns metadata without loading tools or calling the server's tools. The discovery section is tool `guidance` and follows the associated tool's visibility. When a generation is withdrawn, a Session that saw the section receives `The earlier instructions from mcp:<serverName>:tools no longer apply.`, and the next generation adds the section again; a Session resumed without that source retains its earlier instructions without the notice. A load returns the public names it added or found already loaded; the next request carries their definitions, and the session log records the tool addition.
 
 #### Token effect
 
-Before loading, `on-demand` costs the loader definition and one catalog line per tool; `search` costs two definitions and fixed guidance, independently of the number of offered tools. Search results add bounded pages to history. Both modes cap summaries with `catalogDescriptionMaxLength`, and each loaded tool adds its full definition to that agent's requests. Server instructions and resource discovery retain their separate costs.
+First-use connection adds one connect control definition for the instance lifetime; the remote catalog and tool schemas cost nothing before connection. Once connected and before loading, `on-demand` costs the loader definition and one catalog line per tool; `search` costs two definitions and fixed guidance, independently of the number of offered tools. Search results add bounded pages to history. Both modes cap summaries with `catalogDescriptionMaxLength`, and each loaded tool adds its full definition to that agent's requests. Server instructions and resource discovery retain their separate costs.
 
 #### KV Cache effect
 
-A load changes the agent's tool list. Routes that declare tool updates append the addition and keep the prefix; other routes start a new request series. In `on-demand`, a changed server tool list appends the updated catalog section; in `search`, the discovery instructions remain fixed while search results append to history. Changes to loaded definitions still affect the next request.
+First-use connection and loading change the agent's tool list. Routes that declare tool updates append the addition and keep the prefix; other routes start a new request series. In `on-demand`, a changed server tool list appends the updated catalog section; in `search`, the discovery instructions remain fixed while search results append to history. Changes to loaded definitions still affect the next request.
 
 ### Server instructions
 

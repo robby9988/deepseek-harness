@@ -63,11 +63,12 @@ kind: "package-reference"
 | `closeTimeoutMs` | `5,000` | 传输关闭与待处理本地工作完全结算的预算 |
 | `expandTemplates` | `false` | 在运行时解析传输字符串中的 `${credential:REF}`，并在诊断中替换已解析的值 |
 | `maxInstructionBytes` | `32,768` | 包括服务器归属信息在内的服务器指令 UTF-8 字节上限；超出时连接失败 |
-| `failOnStartupError` | `false` | 初始连接或工具同步失败时拒绝插件激活 |
+| `failOnStartupError` | `false` | 在 `eager` 模式下，初始连接或工具同步失败时拒绝插件激活 |
 | `reconnect.enabled` | `true` | 连接丢失后自动重新连接 |
 | `reconnect.initialDelayMs` | `500` | 首次重连延迟；每次连续失败尝试翻倍 |
 | `reconnect.maxDelayMs` | `30,000` | 退避上限；同时是重置尝试预算所需的正常运行时长 |
 | `reconnect.maxAttempts` | `10` | 每次中断内连续失败尝试次数上限，超出后放弃 |
+| `connectionMode` | `eager` | `eager` 在启动时连接；`on-demand` 注册一个小型连接工具，只有调用它时才启动传输 |
 | `toolLoading` | `eager` | `eager` 提供全部定义；`on-demand` 列出提示词目录；`search` 先通过有界搜索结果发现名称，再加载工具 |
 | `catalogDescriptionMaxLength` | `160` | 按需提示词目录或搜索结果中每个工具摘要的最大字符数 |
 | `toolSearchPageSize` | `20` | 每页搜索结果的最大数量，范围为 `1` 至 `100`；仅适用于 `search` |
@@ -75,7 +76,7 @@ kind: "package-reference"
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-mcp-client)是每个受支持字段的穷尽式真源。
 
-启动后，服务器的工具会以 `mcp__<serverName>__<tool>` 形式出现——试着用一条提示词调用其中一个。如果初始连接失败，harness 仍会启动，但该服务器的工具不会出现，并会记录一条错误。设置 `failOnStartupError: true` 会拒绝插件激活；[app-boot 的启动策略](../../boot/app-boot/README.zh.md)仍允许可选 MCP 配置项失败，而不中止 harness。
+默认使用 `connectionMode: eager` 时，启动后服务器的工具会以 `mcp__<serverName>__<tool>` 形式出现——试着用一条提示词调用其中一个。如果初始连接失败，harness 仍会启动，但该服务器的工具不会出现，并会记录一条错误。设置 `failOnStartupError: true` 会拒绝 eager 模式的插件激活；[app-boot 的启动策略](../../boot/app-boot/README.zh.md)仍允许可选 MCP 配置项失败，而不中止 harness。
 
 ### 为服务器管理器提供宿主
 
@@ -101,9 +102,16 @@ kind: "package-reference"
 
 ### 启动、工具更新与重连
 
-服务器的工具会在 harness 开始首个轮次之前出现。设置 `startupTimeoutMs` 可约束每次连接尝试，包括模板解析与初次工具发现；省略时不添加覆盖整次尝试的截止时间。工具列表通知会刷新已注册工具；发现失败保留上一组工具，注册冲突则关闭连接并按重连策略处理。
+在 `eager` 模式下，服务器的工具会在 harness 开始首个轮次之前出现。设置 `startupTimeoutMs` 可约束任一连接模式的每次连接尝试，包括模板解析与初次工具发现；省略时不添加覆盖整次尝试的截止时间。工具列表通知会刷新已注册工具；发现失败保留上一组工具，注册冲突则关闭连接并按重连策略处理。
 
 服务器连接断开时——例如本地服务器进程崩溃——插件会以从 500 ms 起逐次翻倍、上限 30 s 的延迟自动重连，并刷新工具集；重连进度在日志中可见。中断期间最后已知的工具仍会列出，但对它们的调用会失败，直到服务器恢复。远程服务器不再接受该连接的会话时（例如服务器重启之后），插件按同样方式重连：被服务器拒绝的调用没有执行，重连后会重发一次；重连开始时仍在等待应答的调用失败且不会重发，之后的调用使用新会话。连续失败十次后，该服务器的工具会被移除，重连停止，直到你重载配置或重启 harness；服务器持续连接一段时间后，该计数会重置。设置 `reconnect.enabled: false` 可禁用自动重连——此时工具在断开后仍会列出，但调用失败，直到你重载。编辑配置项会在原地重载服务器连接，未变的名称保持不变。
+
+<a id="first-use-connection"></a>
+### 首次使用时连接
+
+当服务器不应在 harness 激活期间启动时，设置 `connectionMode: on-demand`。客户端报告 `idle` 状态并注册 `mcp__<serverName>__connect`；首次调用该工具时才启动传输协商与工具发现。连接成功后，服务器工具会从下一次工具步骤开始可用。并发调用共享同一次连接尝试。取消调用会结束该调用方的等待；监督器继续持有共享连接工作，直到完成或插件销毁。默认 `eager` 保持启动时连接的行为。连接控制工具名称为保留名称，服务器同名工具会被省略。
+
+首次连接失败会作为工具失败返回，并遵循配置的重连或等待凭据策略；`failOnStartupError` 只适用于 eager 激活。再次调用连接工具不会重置重连预算或跳过退避延迟。预算耗尽或禁用重连后，需要重载插件或重启受管服务器才能重试。凭据更新不会启动闲置服务器。插件销毁会移除连接工具及已发现工具。
 
 <a id="on-demand-tool-loading"></a>
 ### 按需加载工具
@@ -252,15 +260,15 @@ SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器�
 
 #### 模型看到什么
 
-设为 `on-demand` 时，服务器提供 `mcp__<serverName>__load_tools`，以及标题为 `On-demand tools from MCP server <serverName>` 的系统提示词段落，列出全部原始名称与摘要。设为 `search` 时，服务器提供加载器、`mcp__<serverName>__search_tools` 及固定的发现说明；模型通过显式请求的搜索结果读取目录。搜索返回元数据，不加载工具，也不调用服务器的工具。 发现段落属于工具的 `guidance`，随关联工具的可见性变化。某一代工具被撤回时，见过该段落的会话会收到 `The earlier instructions from mcp:<serverName>:tools no longer apply.`，下一代工具会再次添加该段落；在没有该来源的情况下恢复的会话会保留此前的说明，且不会收到这条通知。一次加载返回它新增或已经加载的公开名称；下一次请求带上这些工具的定义，会话日志记录这次工具添加。
+设为 `connectionMode: on-demand` 时，服务器起初只提供连接工具，连接后才发布发现工具与服务器指令。设为 `toolLoading: on-demand` 时，已连接的服务器提供 `mcp__<serverName>__load_tools`，以及标题为 `On-demand tools from MCP server <serverName>` 的系统提示词段落，列出全部原始名称与摘要。设为 `search` 时，服务器提供加载器、`mcp__<serverName>__search_tools` 及固定的发现说明；模型通过显式请求的搜索结果读取目录。搜索返回元数据，不加载工具，也不调用服务器的工具。 发现段落属于工具的 `guidance`，随关联工具的可见性变化。某一代工具被撤回时，见过该段落的会话会收到 `The earlier instructions from mcp:<serverName>:tools no longer apply.`，下一代工具会再次添加该段落；在没有该来源的情况下恢复的会话会保留此前的说明，且不会收到这条通知。一次加载返回它新增或已经加载的公开名称；下一次请求带上这些工具的定义，会话日志记录这次工具添加。
 
 #### Token 影响
 
-加载前，`on-demand` 的开销是加载器定义加每个工具一行目录；`search` 的开销是两个定义加固定说明，与服务器提供的工具数量无关。搜索结果以有界页面加入历史。两种模式都用 `catalogDescriptionMaxLength` 限制摘要，每个已加载工具都会把完整定义加入该 agent 的请求。服务器指令与资源发现仍有各自的开销。
+首次使用时连接会在实例整个生命周期内额外提供一个连接工具定义；连接前不产生远程目录与工具 schema 的开销。连接后、加载前，`on-demand` 的开销是加载器定义加每个工具一行目录；`search` 的开销是两个定义加固定说明，与服务器提供的工具数量无关。搜索结果以有界页面加入历史。两种模式都用 `catalogDescriptionMaxLength` 限制摘要，每个已加载工具都会把完整定义加入该 agent 的请求。服务器指令与资源发现仍有各自的开销。
 
 #### KV Cache 影响
 
-一次加载会改变该 agent 的工具列表。声明了工具更新的路由会追加这次添加并保留前缀；其他路由开始新的请求序列。`on-demand` 在服务器工具列表变化时追加更新后的目录段落；`search` 的发现说明保持固定，搜索结果追加到历史中。已加载定义的变化仍影响下一次请求。
+首次连接与加载都会改变该 agent 的工具列表。声明了工具更新的路由会追加这次添加并保留前缀；其他路由开始新的请求序列。`on-demand` 在服务器工具列表变化时追加更新后的目录段落；`search` 的发现说明保持固定，搜索结果追加到历史中。已加载定义的变化仍影响下一次请求。
 
 ### 服务器指令
 

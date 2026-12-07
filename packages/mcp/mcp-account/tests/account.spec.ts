@@ -27,6 +27,9 @@ function bench(servers: McpManagedServerView[] = []) {
 it('shows checking until the manager lists the server, then each status with its shared copy and the connector text', () => {
   expect(shown(undefined)).toMatchObject({ phase: 'checking', buttons: [] })
   expect(shown(undefined).badge).toBeUndefined()
+  expect(shown(server({ state: 'idle' }))).toMatchObject({
+    phase: 'disconnected', detail: { en: 'The agent connects when it first uses this server.', zh: '智能体首次使用此服务器时会建立连接。' }, buttons: [],
+  })
   expect(shown(server({ state: 'connecting', attempt: 0 }))).toMatchObject({ phase: 'connecting', detail: 'Connecting to Acme.', buttons: [] })
   expect(shown(server({ state: 'reconnecting', attempt: 1, maxAttempts: 3, nextRetryAtMs: 0, lastError: 'x' }))).toMatchObject({ phase: 'connecting' })
   const connected = shown(server({ state: 'connected', toolCount: 1, connectedAt: 0 }))
