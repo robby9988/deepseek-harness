@@ -64,8 +64,8 @@ function callNative<T>(operation: () => T): T {
   try {
     return operation()
   } catch (error) {
-    const match = error instanceof Error ? /^DSH_WIN32:([A-Za-z0-9_]+):(\d+)$/u.exec(error.message) : null
-    if (match !== null) throw new Win32Error(match[1] as string, Number(match[2]))
+    const match = error instanceof Error ? /^DSH_WIN32:([A-Za-z0-9_]+):(\d+)(?::([\s\S]*))?$/u.exec(error.message) : null
+    if (match !== null) throw new Win32Error(match[1] as string, Number(match[2]), match[3])
     throw error
   }
 }

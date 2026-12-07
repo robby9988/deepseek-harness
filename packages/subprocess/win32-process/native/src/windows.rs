@@ -1,6 +1,6 @@
 //! Win32 handles never cross Node-API; each instance owns one process and Job.
 
-use crate::{SpawnOptions, wide};
+use crate::{settle_suspended_process, SpawnOptions, SuspendedRollbackFailure, wide};
 use napi_derive::napi;
 use std::{
     ffi::c_void,
@@ -24,14 +24,38 @@ use windows_sys::Win32::{
         Threading::{
             CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
             PROCESS_INFORMATION, ResumeThread, STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES,
-            STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+            STARTUPINFOW, TerminateProcess, WaitForSingleObject, INFINITE,
         },
     },
 };
 
-fn win32_error(api: &str) -> napi::Error {
-    let code = unsafe { GetLastError() };
-    napi::Error::from_reason(format!("DSH_WIN32:{api}:{code}"))
+#[derive(Clone, Copy)]
+struct Win32Failure {
+    api: &'static str,
+    code: u32,
+}
+
+impl Win32Failure {
+    fn capture(api: &'static str) -> Self {
+        Self {
+            api,
+            code: unsafe { GetLastError() },
+        }
+    }
+
+    fn into_napi_error(self, rollback: &[SuspendedRollbackFailure]) -> napi::Error {
+        let detail = if rollback.is_empty() {
+            String::new()
+        } else {
+            let failures = rollback.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+            format!(":rollback cleanup failed: {failures}")
+        };
+        napi::Error::from_reason(format!("DSH_WIN32:{}:{}{detail}", self.api, self.code))
+    }
+}
+
+fn win32_error(api: &'static str) -> napi::Error {
+    Win32Failure::capture(api).into_napi_error(&[])
 }
 
 struct OwnedHandle(usize);
@@ -99,10 +123,10 @@ impl InheritedHandles {
         Ok(())
     }
 
-    fn restore(&mut self) -> napi::Result<()> {
+    fn restore(&mut self) -> Result<(), Win32Failure> {
         crate::restore_inherited_flags(&mut self.0, |handle, flags| {
             if unsafe { SetHandleInformation(handle as HANDLE, HANDLE_FLAG_INHERIT, flags) } == 0 {
-                Err(win32_error("SetHandleInformation"))
+                Err(Win32Failure::capture("SetHandleInformation"))
             } else {
                 Ok(())
             }
@@ -177,14 +201,37 @@ struct SuspendedProcess {
     process: OwnedHandle,
     thread: OwnedHandle,
     resumed: bool,
+    rollback_attempted: bool,
 }
+
+impl SuspendedProcess {
+    fn rollback(&mut self) -> Vec<SuspendedRollbackFailure> {
+        if self.resumed || self.rollback_attempted {
+            return Vec::new();
+        }
+        self.rollback_attempted = true;
+        let process = self.process.raw();
+        settle_suspended_process(
+            || {
+                if unsafe { TerminateProcess(process, 1) } == 0 {
+                    Err(unsafe { GetLastError() })
+                } else {
+                    Ok(())
+                }
+            },
+            || match unsafe { WaitForSingleObject(process, INFINITE) } {
+                WAIT_OBJECT_0 => Ok(()),
+                WAIT_FAILED => Err(unsafe { GetLastError() }),
+                status => Err(status),
+            },
+        )
+    }
+}
+
 impl Drop for SuspendedProcess {
     fn drop(&mut self) {
-        if !self.resumed {
-            unsafe {
-                TerminateProcess(self.process.raw(), 1);
-            }
-        }
+        // Explicit error paths report rollback failures; Drop is the panic/early-exit fallback.
+        let _ = self.rollback();
     }
 }
 
@@ -259,15 +306,23 @@ impl NativeJob {
             process: OwnedHandle(information.hProcess as usize),
             thread: OwnedHandle(information.hThread as usize),
             resumed: false,
+            rollback_attempted: false,
         };
         if unsafe { AssignProcessToJobObject(job.raw(), child.process.raw()) } == 0 {
-            return Err(win32_error("AssignProcessToJobObject"));
+            let primary = Win32Failure::capture("AssignProcessToJobObject");
+            let rollback = child.rollback();
+            return Err(primary.into_napi_error(&rollback));
         }
         // Restore parent flags only after the suspended child is protected by the kill-on-close Job.
         // Any failure aborts before resume; child and Job Drop then roll back the still-suspended process.
-        inherited.restore()?;
+        if let Err(primary) = inherited.restore() {
+            let rollback = child.rollback();
+            return Err(primary.into_napi_error(&rollback));
+        }
         if unsafe { ResumeThread(child.thread.raw()) } == u32::MAX {
-            return Err(win32_error("ResumeThread"));
+            let primary = Win32Failure::capture("ResumeThread");
+            let rollback = child.rollback();
+            return Err(primary.into_napi_error(&rollback));
         }
         child.resumed = true;
         let process = OwnedHandle(child.process.0);
