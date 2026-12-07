@@ -320,8 +320,9 @@ export function spawnPipedProcess(
     operationError = new Error('spawnPipedProcess completed without a result')
   }
   if (operationFailed) {
-    if (processHandle !== null) {
-      attemptCleanup(() => { terminateProcessChecked(api, processHandle as NativePtr) }, cleanupFailures)
+    const childProcess = processHandle
+    if (childProcess !== null) {
+      attemptCleanup(() => { terminateProcessChecked(api, childProcess) }, cleanupFailures)
     }
     closeAllOwned(api, owned, cleanupFailures)
     throw operationError
