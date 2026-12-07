@@ -1,4 +1,4 @@
-/** Opt-in Windows desktop tools with separate managed Office STA and native UIA helpers. */
+/** Opt-in Windows desktop tools with separate managed Office STA and UIA helpers. */
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
@@ -26,10 +26,15 @@ export const Config = desktopConfig
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const resolved = resolveDesktopConfig(config)
   const lifecycle = new AbortController()
-  ctx.effect(() => () => { lifecycle.abort(new WindowsDesktopError('Windows desktop plugin unloaded.', 'WINDOWS_DESKTOP_DISPOSED')) })
+  const stop = (): void => { lifecycle.abort(new WindowsDesktopError('Windows desktop plugin unloaded.', 'WINDOWS_DESKTOP_DISPOSED')) }
+  ctx.effect(() => stop)
+  ctx.on('internal/plugin', (fiber) => {
+    if (fiber === ctx.fiber && fiber.uid === null) stop()
+  })
   const environment = await ctx.subprocess.terminalEnvironment(lifecycle.signal)
   if (environment.platform !== 'windows') return
-  if (resolved.uia.enabled && !ctx.subprocess.supportsHostNodeWorkers) {
+  const hostNodeWorkers = ctx.subprocess.supportsHostNodeWorkers
+  if (resolved.uia.enabled && resolved.uia.backend === 'native' && !hostNodeWorkers) {
     throw new WindowsDesktopError(
       'UI Automation requires a host-local subprocess provider with access to the installed native addon.',
       'WINDOWS_DESKTOP_UNAVAILABLE',
@@ -50,18 +55,30 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
   lifecycle.signal.throwIfAborted()
 
-  if (resolved.uia.enabled) {
-    const uiaProbe = new DesktopWorker(ctx.subprocess, resolved, 'uia')
+  async function probeUia(kind: 'uia' | 'uia-powershell'): Promise<void> {
+    const uiaProbe = new DesktopWorker(ctx.subprocess, resolved, kind)
     ctx.effect(() => () => uiaProbe.dispose())
     try {
       const value = await uiaProbe.request('uia_capabilities', {}, lifecycle.signal)
       if (value.uia !== true) {
-        throw new WindowsDesktopError('Invalid native UIA capability response.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR')
+        throw new WindowsDesktopError(`Invalid ${kind === 'uia' ? 'native' : 'PowerShell'} UIA capability response.`, 'WINDOWS_DESKTOP_PROTOCOL_ERROR')
       }
     } finally {
       await uiaProbe.dispose()
     }
     lifecycle.signal.throwIfAborted()
+  }
+  let uiaKind: 'uia' | 'uia-powershell' = resolved.uia.backend === 'powershell' || !hostNodeWorkers ? 'uia-powershell' : 'uia'
+  if (resolved.uia.enabled) {
+    try {
+      await probeUia(uiaKind)
+    } catch (error) {
+      if (resolved.uia.backend !== 'auto' || uiaKind !== 'uia'
+        || !(error instanceof WindowsDesktopError) || error.code !== 'WINDOWS_DESKTOP_UNAVAILABLE') throw error
+      lifecycle.signal.throwIfAborted()
+      uiaKind = 'uia-powershell'
+      await probeUia(uiaKind)
+    }
   }
 
   const workers = new Map<Agent, Map<'office' | 'uia', DesktopWorker>>()
@@ -85,7 +102,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       owner.ctx.effect(() => async () => {
         try {
           const outcomes = await Promise.allSettled([...owned.values()].map(worker => worker.dispose()))
-          const failures = outcomes.filter(outcome => outcome.status === 'rejected').map(outcome => outcome.reason)
+          const failures: unknown[] = []
+          for (const outcome of outcomes) if (outcome.status === 'rejected') failures.push(outcome.reason)
           if (failures.length > 0) throw new AggregateError(failures, 'Agent desktop workers did not all exit')
         } finally {
           if (workers.get(owner) === owned) workers.delete(owner)
@@ -95,7 +113,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const kind = operation.startsWith('uia_') ? 'uia' : 'office'
     let worker = group.get(kind)
     if (worker === undefined) {
-      worker = new DesktopWorker(ctx.subprocess, resolved, kind)
+      worker = new DesktopWorker(ctx.subprocess, resolved, kind === 'uia' ? uiaKind : kind)
       group.set(kind, worker)
     }
     return worker.request(operation, args, signal)

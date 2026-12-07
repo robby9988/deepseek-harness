@@ -22,7 +22,8 @@ interface PeerConfig {
 /** Process-local opaque snapshots and an independent simulated application-state file. */
 export default class UiaSubprocessFixture extends SubprocessRuntime {
   readonly operations: string[] = []
-  readonly launches: { argv: string[]; office: boolean; electronRunAsNode: string | undefined }[] = []
+  readonly launches: { argv: string[]; office: boolean; uiaBackend: 'native' | 'powershell' | undefined;
+    electronRunAsNode: string | undefined }[] = []
   readonly actions: { operation: string; snapshotId: string; elementId: string; value?: string }[] = []
   started = 0
   exited = 0
@@ -56,15 +57,18 @@ export default class UiaSubprocessFixture extends SubprocessRuntime {
 
   spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
     spec.signal?.throwIfAborted()
-    const office = spec.argv.includes('-EncodedCommand')
+    const encoded = spec.argv.includes('-EncodedCommand')
+    const powershellUia = encoded && spec.argv.includes('-MTA')
+    const office = encoded && !powershellUia
     const electronRunAsNode = spec.env?.ELECTRON_RUN_AS_NODE
-    if (!office && electronRunAsNode !== '1') throw new Error('UIA worker must explicitly select Electron Node mode')
-    this.launches.push({ argv: [...spec.argv], office, electronRunAsNode })
+    if (!encoded && electronRunAsNode !== '1') throw new Error('UIA worker must explicitly select Electron Node mode')
+    this.launches.push({ argv: [...spec.argv], office,
+      uiaBackend: office ? undefined : powershellUia ? 'powershell' : 'native', electronRunAsNode })
     this.started++
     const stdout = new PassThrough()
     const done = Promise.withResolvers<SubprocessOutcome>()
     const decoder = new StringDecoder('utf8')
-    let initialized = !office
+    let initialized = !encoded
     let buffer = ''
     let ended = false
     let snapshotId: string | undefined
@@ -113,7 +117,7 @@ export default class UiaSubprocessFixture extends SubprocessRuntime {
     const respond = (line: string): void => {
       if (!initialized) {
         initialized = true
-        if (Buffer.from(line, 'base64').length === 0) throw new Error('Office worker bootstrap is empty')
+        if (Buffer.from(line, 'base64').length === 0) throw new Error('PowerShell worker bootstrap is empty')
         return
       }
       const request: unknown = JSON.parse(line)
@@ -129,26 +133,26 @@ export default class UiaSubprocessFixture extends SubprocessRuntime {
           value = { excel: false, word: false, outlook: false }
           break
         case 'uia_capabilities':
-          if (office) throw new Error('UIA capability probe reached a PowerShell worker')
-          if (this.config.capability === 'unavailable') {
+          if (office) throw new Error('UIA capability probe reached an Office worker')
+          if (!powershellUia && this.config.capability === 'unavailable') {
             stdout.write(JSON.stringify({ id: request.id, ok: false, error: {
               code: 'WINDOWS_DESKTOP_UNAVAILABLE', message: 'The prebuilt Windows UIA addon could not be loaded or initialized.',
             } }) + '\n')
             return
           }
-          value = { uia: this.config.capability !== 'invalid' }
+          value = { uia: powershellUia || this.config.capability !== 'invalid' }
           break
         case 'system_query':
           if (!office) throw new Error('System query reached a UIA worker')
           value = { query: request.args.query ?? 'processes', items: [], truncated: false }
           break
         case 'uia_snapshot':
-          if (office) throw new Error('UIA snapshot reached a PowerShell worker')
+          if (office) throw new Error('UIA snapshot reached an Office worker')
           value = snapshot(request.args)
           break
         case 'uia_set_value':
         case 'uia_invoke':
-          if (office) throw new Error('UIA action reached a PowerShell worker')
+          if (office) throw new Error('UIA action reached an Office worker')
           value = action(request.operation, request.args)
           break
         default:
@@ -206,6 +210,6 @@ export default class UiaSubprocessFixture extends SubprocessRuntime {
   }
 
   async spawnTerminal(): Promise<SubprocessTerminalHandle> {
-    throw new Error('UIA must use the managed Node pipe worker, not an interactive terminal')
+    throw new Error('UIA must use a managed pipe worker, not an interactive terminal')
   }
 }

@@ -12,7 +12,7 @@ interface UiaLoaderReport {
   decisions: string[]
   actions: { operation: string; snapshotId: string; elementId: string; value?: string }[]
   operations: string[]
-  launches: { argv: string[]; office: boolean; electronRunAsNode?: string }[]
+  launches: { argv: string[]; office: boolean; uiaBackend?: 'native' | 'powershell'; electronRunAsNode?: string }[]
   started: number
   exited: number
   activeAtProviderDisposal: number
@@ -31,13 +31,19 @@ interface UiaFailureReport {
 }
 
 describe('UIA through the real Loader and AgentLoop', () => {
-  it('refreshes consumed snapshots, records separate approvals, and joins managed workers', async () => {
+  it.each([
+    { backend: 'native', failure: '', selected: 'native', nativeProbes: 1 },
+    { backend: 'powershell', failure: 'provider', selected: 'powershell', nativeProbes: 0 },
+    { backend: 'auto', failure: 'capability', selected: 'powershell', nativeProbes: 1 },
+    { backend: 'auto', failure: 'provider', selected: 'powershell', nativeProbes: 0 },
+  ])('$backend with $failure refreshes snapshots, records approvals, and joins workers', async ({ backend, failure, selected, nativeProbes }) => {
     const driver = fileURLToPath(new URL('./fixtures/uia/driver.ts', import.meta.url))
     const result = await runLoaderSmoke({
       label: 'Windows UIA Loader composition', tempDirPrefix: 'windows-uia-loader-',
       binScript: driver, libBinScript: driver,
       configPath: fileURLToPath(new URL('./fixtures/uia/cordis.yml', import.meta.url)),
       tsconfigPath: fileURLToPath(new URL('../../../../tsconfig.json', import.meta.url)),
+      env: { DSH_UIA_BACKEND: backend, DSH_UIA_LOADER_FAILURE: failure },
       inspect: async (cwd) => {
         const report = JSON.parse(await readFile(join(cwd, 'uia-loader-report.json'), 'utf8')) as UiaLoaderReport
         expect(report.names.filter(name => name.startsWith('windows_uia_')))
@@ -56,19 +62,27 @@ describe('UIA through the real Loader and AgentLoop', () => {
         expect(await readFile(join(cwd, 'uia-observed.json'), 'utf8'))
           .toBe('{"value":"已审核 🌏","invocations":1}\n')
         expect(report.operations).toEqual([
-          'capabilities', 'uia_capabilities', 'uia_snapshot', 'uia_set_value', 'uia_snapshot', 'uia_invoke',
+          'capabilities', ...(selected === 'powershell' && nativeProbes > 0 ? ['uia_capabilities'] : []),
+          'uia_capabilities', 'uia_snapshot', 'uia_set_value', 'uia_snapshot', 'uia_invoke',
         ])
         expect(report.output).toBe('Updated the report status and invoked Apply status after separate approvals.')
-        expect(report.started).toBe(3)
+        expect(report.started).toBe(selected === 'powershell' ? 3 + nativeProbes : 3)
         expect(report.exited).toBe(report.started)
         expect(report.activeAtProviderDisposal).toBe(0)
         expect(report.waitsAtProviderDisposal).toBe(report.started)
-        const nativeLaunches = report.launches.filter(launch => !launch.office)
-        expect(nativeLaunches).toHaveLength(2)
+        const nativeLaunches = report.launches.filter(launch => launch.uiaBackend === 'native')
+        expect(nativeLaunches).toHaveLength(selected === 'native' ? 2 : nativeProbes)
         for (const launch of nativeLaunches) {
           expect(launch.argv).toEqual(expect.arrayContaining(['--input-type=module', '--eval']))
           expect(launch.argv).not.toContain('-STA')
           expect(launch.electronRunAsNode).toBe('1')
+        }
+        const powershellLaunches = report.launches.filter(launch => launch.uiaBackend === 'powershell')
+        expect(powershellLaunches).toHaveLength(selected === 'powershell' ? 2 : 0)
+        for (const launch of powershellLaunches) {
+          expect(launch.argv).toEqual(expect.arrayContaining(['powershell.exe', '-MTA', '-EncodedCommand']))
+          expect(launch.argv).not.toContain('-STA')
+          expect(launch.electronRunAsNode).toBeUndefined()
         }
       },
     })
@@ -92,7 +106,7 @@ describe('UIA through the real Loader and AgentLoop', () => {
       binScript: driver, libBinScript: driver,
       configPath: fileURLToPath(new URL('./fixtures/uia/cordis.yml', import.meta.url)),
       tsconfigPath: fileURLToPath(new URL('../../../../tsconfig.json', import.meta.url)),
-      env: { DSH_UIA_LOADER_FAILURE: failure },
+      env: { DSH_UIA_LOADER_FAILURE: failure, DSH_UIA_BACKEND: 'native' },
       inspect: async (cwd) => {
         const report = JSON.parse(await readFile(join(cwd, 'uia-failure-report.json'), 'utf8')) as UiaFailureReport
         expect(report.names).toEqual([])

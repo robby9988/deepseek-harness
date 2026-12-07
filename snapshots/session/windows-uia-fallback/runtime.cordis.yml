@@ -1,0 +1,21 @@
+# Decisions replace only the human channel; the real service records both approvals.
+- insert:
+    - id: windows-uia-approval-fixture
+      name: '../../../packages/connector/windows-desktop/tests/fixtures/uia/approval.ts'
+    - id: windows-uia-fixture-group
+      name: cordis:group
+      group: true
+      isolate:
+        subprocess: true
+      config:
+        - id: windows-uia-process-fixture
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/uia/subprocess.ts'
+          config:
+            capability: unavailable
+        - id: windows-desktop
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/uia/desktop.ts'
+          config:
+            enableMutations: true
+            uia:
+              enabled: true
+              backend: auto

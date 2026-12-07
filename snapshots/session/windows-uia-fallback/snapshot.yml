@@ -1,0 +1,12 @@
+version: 1
+scenario: windows-uia-fallback
+profile: headless
+composition: windows-uia
+recording: authored
+permission: workspace-write
+environment:
+  DEEPSEEK_API_KEY: ''
+header:
+  class: windows-uia
+workspace:
+  final: true

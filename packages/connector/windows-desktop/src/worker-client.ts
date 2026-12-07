@@ -1,4 +1,4 @@
-/** Serialized, bounded JSON requests to independent Office or native UIA helper processes. */
+/** Serialized, bounded JSON requests to independent Office or UIA helper processes. */
 import { randomUUID } from 'node:crypto'
 import type { Writable } from 'node:stream'
 import { TextDecoder } from 'node:util'
@@ -8,10 +8,12 @@ import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { WindowsDesktopError } from './error.ts'
 import { WINDOWS_DESKTOP_SCRIPT } from './script.ts'
 import { WINDOWS_UIA_SCRIPT } from './uia-script.ts'
+import { WINDOWS_UIA_POWERSHELL_SCRIPT } from './uia-powershell-script.ts'
 import type { DesktopConfig, DesktopOperation } from './types.ts'
 
 // The script travels over stdin so it cannot exceed Windows' command-line limit.
 const BOOTSTRAP = "$ErrorActionPreference='Stop'; [Console]::InputEncoding=New-Object Text.UTF8Encoding($false); [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))"
+const UIA_BOOTSTRAP = BOOTSTRAP.replace('InputEncoding=New-Object Text.UTF8Encoding($false)', 'InputEncoding=New-Object Text.UTF8Encoding($false,$true)')
 
 interface PendingReply {
   id: string
@@ -86,7 +88,7 @@ export class DesktopWorker {
   constructor(
     private readonly subprocess: Pick<SubprocessRuntime, 'resolveExecutable' | 'spawn'>,
     private readonly config: DesktopConfig,
-    private readonly kind: 'office' | 'uia' = 'office',
+    private readonly kind: 'office' | 'uia' | 'uia-powershell' = 'office',
   ) {}
 
   /**
@@ -159,14 +161,16 @@ export class DesktopWorker {
       this.kind === 'uia' ? globalThis.process.execPath : this.config.executable, env, signal,
     )
     signal.throwIfAborted()
-    const argv = this.kind === 'office'
-      ? [executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', Buffer.from(BOOTSTRAP, 'utf16le').toString('base64')]
-      : [executable, '--input-type=module', '--eval', WINDOWS_UIA_SCRIPT,
-        import.meta.resolve('@deepseek-ai/node-addon-system/uia'), JSON.stringify({
-          uia: this.config.uia, maxTextChars: this.config.maxTextChars,
-          maxRequestBytes: this.config.maxRequestBytes, maxResultBytes: this.config.maxResultBytes,
-          enableMutations: this.config.enableMutations,
-        })]
+    const settings = {
+      uia: this.config.uia, maxTextChars: this.config.maxTextChars,
+      maxRequestBytes: this.config.maxRequestBytes, maxResultBytes: this.config.maxResultBytes,
+      enableMutations: this.config.enableMutations,
+    }
+    const argv = this.kind === 'uia'
+      ? [executable, '--input-type=module', '--eval', WINDOWS_UIA_SCRIPT,
+        import.meta.resolve('@deepseek-ai/node-addon-system/uia'), JSON.stringify(settings)]
+      : [executable, '-NoLogo', '-NoProfile', '-NonInteractive', this.kind === 'office' ? '-STA' : '-MTA',
+        '-EncodedCommand', Buffer.from(this.kind === 'office' ? BOOTSTRAP : UIA_BOOTSTRAP, 'utf16le').toString('base64')]
     const process = this.subprocess.spawn({
       argv,
       cwd: globalThis.process.cwd(),
@@ -197,6 +201,11 @@ export class DesktopWorker {
       this.fail(live, new WindowsDesktopError('Desktop input failed.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR', { cause }))
     })
     if (this.kind === 'office') process.stdin.write(Buffer.from(WINDOWS_DESKTOP_SCRIPT, 'utf8').toString('base64') + '\n')
+    if (this.kind === 'uia-powershell') {
+      const encodedSettings = Buffer.from(JSON.stringify(settings), 'utf8').toString('base64')
+      const source = `$settings = ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedSettings}')));\n${WINDOWS_UIA_POWERSHELL_SCRIPT}`
+      process.stdin.write(Buffer.from(source, 'utf8').toString('base64') + '\n')
+    }
     return live
   }
 
