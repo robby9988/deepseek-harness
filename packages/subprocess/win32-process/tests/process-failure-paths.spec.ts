@@ -164,14 +164,40 @@ describe('spawn pipe failures close their handles', () => {
     expect((caught as Win32Error).api).toBe('SetHandleInformation')
   })
 
-  it('terminates a created child and closes every remaining owner when a parent pipe close fails', () => {
+  it('restores earlier inheritance flags when a later pipe handle cannot be enabled', () => {
+    const setCalls: Array<{ handle: NativePtr; flags: number }> = []
+    let enables = 0
+    const setHandleInformation = vi.fn((handle: NativePtr, _mask: number, flags: number) => {
+      setCalls.push({ handle, flags })
+      if (flags === 0) return 1
+      enables += 1
+      return enables === 2 ? 0 : 1
+    })
+    const { api, closed } = pipeOkApi({ setHandleInformation })
+    let caught: unknown
+    try {
+      spawnPipedProcess(api, { command: 'probe.exe', args: [], cwd: 'C:\\', token })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toMatchObject({ api: 'SetHandleInformation', win32Code: 5 })
+    expect(setCalls).toEqual([
+      { handle: 1n as NativePtr, flags: 1 },
+      { handle: 4n as NativePtr, flags: 1 },
+      { handle: 1n as NativePtr, flags: 0 },
+    ])
+    expect(closed).toEqual([1n, 2n, 3n, 4n, 5n, 6n])
+  })
+
+  it('terminates a created child, restores failed parent inheritance, and closes every remaining owner', () => {
     const closed: bigint[] = []
     const closeHandle = vi.fn((handle: NativePtr) => {
       closed.push(handle as bigint)
       return closed.length === 1 ? 0 : 1
     })
     const terminateProcess = vi.fn(() => 1)
-    const { api } = pipeOkApi({ closeHandle, terminateProcess })
+    const setHandleInformation = vi.fn(() => 1)
+    const { api } = pipeOkApi({ closeHandle, terminateProcess, setHandleInformation })
     let caught: unknown
     try {
       spawnPipedProcess(api, { command: 'probe.exe', args: [], cwd: 'C:\\', token })
@@ -180,6 +206,7 @@ describe('spawn pipe failures close their handles', () => {
     }
     expect(caught).toMatchObject({ api: 'CloseHandle', win32Code: 5 })
     expect(terminateProcess).toHaveBeenCalledOnceWith(200n, 1)
+    expect(setHandleInformation).toHaveBeenCalledWith(1n, 1, 0)
     expect(closed).toEqual([1n, 2n, 3n, 4n, 5n, 6n, 200n, 201n])
     expect(new Set(closed).size).toBe(closed.length)
   })

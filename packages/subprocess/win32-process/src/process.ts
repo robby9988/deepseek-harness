@@ -192,10 +192,16 @@ function createPipe(api: Win32ProcessBindings, owned: Set<NativePtr>): PipePair 
   return pair
 }
 
-function closeOwned(api: Win32ProcessBindings, owned: Set<NativePtr>, handle: NativePtr): void {
+function closeOwned(
+  api: Win32ProcessBindings,
+  owned: Set<NativePtr>,
+  inherited: Set<NativePtr>,
+  handle: NativePtr,
+): void {
   /* v8 ignore next -- each successfully decoded pipe end is uniquely owned. */
   if (!owned.delete(handle)) return
   closeHandleChecked(api, handle)
+  inherited.delete(handle)
 }
 
 function closeAllOwned(api: Win32ProcessBindings, owned: Set<NativePtr>, failures: unknown[]): void {
@@ -243,6 +249,7 @@ export function spawnPipedProcess(
   options: RestrictedProcessSpawnOptions,
 ): SpawnedPipedProcess {
   const owned = new Set<NativePtr>()
+  const inherited = new Set<NativePtr>()
   let startupInfo: NativePtr | undefined
   let processInfo: NativePtr | undefined
   let processHandle: NativePtr | null = null
@@ -261,6 +268,7 @@ export function spawnPipedProcess(
       if (api.setHandleInformation(handle, abi.HANDLE_FLAG_INHERIT, abi.HANDLE_FLAG_INHERIT) === 0) {
         throwLastError(api, 'SetHandleInformation', label)
       }
+      inherited.add(handle)
     }
     startupInfo = allocStartupInfo()
     encodeStartupInfo(startupInfo, {
@@ -293,11 +301,11 @@ export function spawnPipedProcess(
     if (info.hProcess === null || info.hThread === null) {
       throw new Error(`CreateProcessAsUserW succeeded but returned null process/thread handles (pid ${info.dwProcessId})`)
     }
-    closeOwned(api, owned, stdIn.read)
-    closeOwned(api, owned, stdIn.write)
-    closeOwned(api, owned, stdOut.write)
-    closeOwned(api, owned, stdErr.write)
-    closeOwned(api, owned, info.hThread)
+    closeOwned(api, owned, inherited, stdIn.read)
+    closeOwned(api, owned, inherited, stdIn.write)
+    closeOwned(api, owned, inherited, stdOut.write)
+    closeOwned(api, owned, inherited, stdErr.write)
+    closeOwned(api, owned, inherited, info.hThread)
     result = {
       pid: info.dwProcessId,
       process: info.hProcess,
@@ -320,6 +328,10 @@ export function spawnPipedProcess(
     operationError = new Error('spawnPipedProcess completed without a result')
   }
   if (operationFailed) {
+    for (const handle of [...inherited]) {
+      inherited.delete(handle)
+      attemptCleanup(() => { restoreInheritanceChecked(api, handle) }, cleanupFailures)
+    }
     const childProcess = processHandle
     if (childProcess !== null) {
       attemptCleanup(() => { terminateProcessChecked(api, childProcess) }, cleanupFailures)
