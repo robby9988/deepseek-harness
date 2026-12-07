@@ -264,6 +264,30 @@ describe('mcp-manager', () => {
     expect(ctx.tools.get('mcp__lazy__remote')).toBeUndefined()
   })
 
+  it('forwards reconnect metadata reuse and size limits to the managed instance', async () => {
+    const { manager, settings } = await mountWorld({
+      settingsDoc: { mcp: { servers: { cached: stdioEntry({
+        toolMetadataCacheTtlMs: 30_000, toolMetadataCacheMaxBytes: 1_024,
+        reconnect: { initialDelayMs: 1, maxDelayMs: 1 },
+      }) } } },
+    })
+    await waitForState(manager, 'cached', 'connected')
+    expect(mockListTools).toHaveBeenCalledOnce()
+    instances[0]!.onclose?.()
+    await vi.waitFor(() => { expect(instances).toHaveLength(2) })
+    await waitForState(manager, 'cached', 'connected')
+    expect(mockListTools).toHaveBeenCalledOnce()
+
+    await settings!.update('mcp', { servers: { cached: { toolMetadataCacheMaxBytes: 1 } } })
+    await waitForState(manager, 'cached', 'connected')
+    const generationCount = instances.length
+    expect(mockListTools).toHaveBeenCalledTimes(2)
+    instances.at(-1)!.onclose?.()
+    await vi.waitFor(() => { expect(instances).toHaveLength(generationCount + 1) })
+    await waitForState(manager, 'cached', 'connected')
+    expect(mockListTools).toHaveBeenCalledTimes(3)
+  })
+
   it('forwards search budgets and withdraws both controls when settings switch to eager', async () => {
     mockListTools.mockResolvedValue(listing('alpha', 'beta'))
     const { ctx, manager, settings } = await mountWorld({

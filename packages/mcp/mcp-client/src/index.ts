@@ -100,6 +100,10 @@ export interface StdioConfig {
   toolSearchPageSize: number
   /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
   toolSearchMaxBytes: number
+  /** Maximum age in milliseconds of metadata reused on reconnect; 0 disables reuse (default 0). */
+  toolMetadataCacheTtlMs: number
+  /** Maximum UTF-8 bytes of serialized tool metadata retained for reconnects (default 1048576). */
+  toolMetadataCacheMaxBytes: number
 }
 
 /** Config for connecting to an MCP server over Streamable HTTP (SSE). */
@@ -142,6 +146,10 @@ export interface StreamableHttpConfig {
   toolSearchPageSize: number
   /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
   toolSearchMaxBytes: number
+  /** Maximum age in milliseconds of metadata reused on reconnect; 0 disables reuse (default 0). */
+  toolMetadataCacheTtlMs: number
+  /** Maximum UTF-8 bytes of serialized tool metadata retained for reconnects (default 1048576). */
+  toolMetadataCacheMaxBytes: number
 }
 
 /** Configuration for one stdio or Streamable HTTP MCP server. */
