@@ -13,6 +13,7 @@ import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import * as McpClient from '../src/index.ts'
 import { connectionStatusIn, McpStatusCell } from '../src/status.ts'
 import { McpToolLoader } from '../src/tool-loading.ts'
+import * as toolSearch from '../src/tool-search.ts'
 import { McpToolRegistrationError, syncTools, type ToolBridgeOptions, type ToolDisposers } from '../src/tools.ts'
 import { startHttpMcpFixture } from './http-fixture.ts'
 
@@ -123,6 +124,32 @@ it('registers only the loader for an on-demand generation and lists its tools in
     'These tools are not in your tool list. Before calling one, load it with mcp__srv__load_tools.',
     '- fetch: Fetch one page by its...\n- ping\n- search: Search the workspace.',
   ].join('\n\n'))
+})
+
+it('memoizes the rendered prompt catalog per generation and invalidates it on publish and withdrawal', async () => {
+  const ctx = await host()
+  const server = await onDemand(ctx)
+  const summary = vi.spyOn(toolSearch, 'toolSummary')
+  onTestFinished(() => { summary.mockRestore() })
+  await server.sync([
+    { name: 'alpha', description: 'Alpha operation.', inputSchema: object },
+    { name: 'beta', description: 'Beta operation.', inputSchema: object },
+  ])
+
+  const first = server.loader.catalog()
+  expect(summary).toHaveBeenCalledTimes(2)
+  expect(server.loader.catalog()).toBe(first)
+  expect(summary).toHaveBeenCalledTimes(2)
+
+  await server.sync([{ name: 'alpha', description: 'Updated alpha.', inputSchema: object }])
+  expect(server.loader.catalog()).toContain('Updated alpha.')
+  expect(summary).toHaveBeenCalledTimes(3)
+
+  server.clear()
+  expect(server.loader.catalog()).toBe('')
+  await server.sync([{ name: 'gamma', description: 'Gamma operation.', inputSchema: object }])
+  expect(server.loader.catalog()).toContain('gamma: Gamma operation.')
+  expect(summary).toHaveBeenCalledTimes(4)
 })
 
 it('omits the catalog while no generation is published', async () => {
