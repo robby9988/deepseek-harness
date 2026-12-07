@@ -35,6 +35,7 @@ import { MissingTemplateValue } from './templates.ts'
 import { McpSessionRefused, McpToolRegistrationError, syncTools } from './tools.ts'
 import { McpToolLoader } from './tool-loading.ts'
 import { McpCatalogSource } from './catalog-source.ts'
+import { ToolMetadataCache } from './tool-metadata-cache.ts'
 import type { McpToolSend, ToolDisposers } from './tools.ts'
 import type { Config } from './index.ts'
 
@@ -175,6 +176,12 @@ export function startConnection(
   let serverInstructions = ''
   let disposers: ToolDisposers = new Map()
   let sends: ReadonlyMap<string, McpToolSend> = new Map()
+  const metadataCache = config.toolMetadataCacheTtlMs === 0 ? undefined
+    : new ToolMetadataCache(config.toolMetadataCacheTtlMs, config.toolMetadataCacheMaxBytes)
+  let metadataServer: {
+    info: ReturnType<Client['getServerVersion']>
+    capabilities: ReturnType<Client['getServerCapabilities']>
+  } | undefined
   let syncChain: Promise<void> = Promise.resolve()
   let settling: Promise<void> = Promise.resolve()
   let reconnectTimer: NodeJS.Timeout | undefined
@@ -195,6 +202,7 @@ export function startConnection(
   function authorizationFailed(record: Generation, error: McpAuthorizationRequired): void {
     if (!isCurrent(record)) return
     current = undefined
+    metadataCache?.clear()
     stopTimers()
     clearTools()
     // In-flight calls fail with the authorization reason instead of a closed connection.
@@ -231,6 +239,7 @@ export function startConnection(
     if (!result.closeConfirmed || result.cleanupError !== undefined) closureFailure ??= result
     status.recordClosure(closureFailure ?? result)
     if (closureFailure !== undefined && !disposed) {
+      metadataCache?.clear()
       const error = new Error(closureFailure.cleanupError)
       status.update({ state: 'failed', reason: 'unclosed-generation', lastError: error.message })
       readiness.resolve({ error })
@@ -238,7 +247,7 @@ export function startConnection(
     return closureFailure === undefined
   }
 
-  function enqueueSync(record: Generation): Promise<void> {
+  function enqueueSync(record: Generation, refreshMetadata = false): Promise<void> {
     const run = syncChain.then(async () => {
       if (!isCurrent(record)) return
       await record.wire.run(async (signal) => {
@@ -246,6 +255,8 @@ export function startConnection(
         disposers = await syncTools(record.wire.client, ctx, {
           serverName: config.serverName,
           ...config.connectionMode === 'on-demand' ? { connectName } : {},
+          ...metadataCache === undefined ? {} : { metadataCache },
+          refreshMetadata,
           toolCallTimeoutMs: config.toolCallTimeoutMs,
           signal,
           recovery: { refusal: error => refusal(record, error), publish: (next) => { sends = next } },
@@ -263,6 +274,7 @@ export function startConnection(
   function scheduleReconnect(error: string, connectedAt?: number): void {
     if (disposed || closureFailure !== undefined) return
     if (!policy.enabled) {
+      metadataCache?.clear()
       const message = connectedAt !== undefined
         ? 'connection lost and reconnect is disabled — registered tools will fail until an HMR reload or Host restart'
         : 'connection failed and reconnect is disabled — no tools were registered; reload the plugin or restart the Host to connect'
@@ -273,6 +285,7 @@ export function startConnection(
     if (connectedAt !== undefined && Date.now() - connectedAt >= policy.maxDelayMs) failedAttempts = 0
     failedAttempts++
     if (failedAttempts > policy.maxAttempts) {
+      metadataCache?.clear()
       syncChain = syncChain.then(clearTools)
       status.update({ state: 'failed', reason: 'gave-up', lastError: error })
       ctx.logger.error(`${label}: giving up after ${policy.maxAttempts} consecutive failed reconnect attempts — tools unregistered; reload the plugin or restart the Host to reconnect`)
@@ -309,6 +322,7 @@ export function startConnection(
   async function release(record: Generation): Promise<void> {
     current = undefined
     await close(record, new McpLocalError(SESSION_EXPIRED, 'MCP_CONNECTION_CLOSED'))
+    if (!policy.enabled || failedAttempts > policy.maxAttempts) metadataCache?.clear()
   }
 
   /**
@@ -357,6 +371,7 @@ export function startConnection(
         }
         const nextValue = next === undefined ? {} : { config: next.config, ...next.grant === undefined ? {} : { grantId: next.grant.id } }
         if (disposed || bindingValue !== undefined && deepEqualJson(nextValue, bindingValue)) continue
+        metadataCache?.clear()
         stopTimers()
         const record = current
         const attempt = settling
@@ -438,9 +453,10 @@ export function startConnection(
     }
     async function refreshTools(): Promise<void> {
       if (!isCurrent(record)) return
+      metadataCache?.clear()
       ctx.logger.info(`${label}: tool list changed, re-syncing`)
       try {
-        await enqueueSync(record)
+        await enqueueSync(record, true)
         // An expired generation stays `reconnecting`: calls the server rejected wait for the next `connected`.
         if (isCurrent(record) && record.expired === undefined && record.connectedAt !== undefined) {
           status.update({ state: 'connected', toolCount: loader?.size ?? disposers.size, connectedAt: record.connectedAt })
@@ -459,7 +475,9 @@ export function startConnection(
         : config.startupTimeoutMs - (Date.now() - startedAt)
       const next = await record.wire.run(signal => resolveBinding(signal), remaining())
       const resolved = next.config
-      bindingValue = { config: resolved, ...next.grant === undefined ? {} : { grantId: next.grant.id } }
+      const nextValue = { config: resolved, ...next.grant === undefined ? {} : { grantId: next.grant.id } }
+      if (!deepEqualJson(nextValue, bindingValue)) metadataCache?.clear()
+      bindingValue = nextValue
       const auth = oauth !== undefined && next.grant !== undefined
         ? oauth.transport(next.grant, record.wire.lifetime.signal, (url, init) => record.wire.run(() => globalThis.fetch(url, init)))
         : undefined
@@ -468,6 +486,11 @@ export function startConnection(
         token: async () => binding.remember(await auth.authProvider.token()),
       })
       if (!isCurrent(record)) return
+      if (metadataCache !== undefined) {
+        const nextServer = { info: client.getServerVersion(), capabilities: client.getServerCapabilities() }
+        if (!deepEqualJson(nextServer, metadataServer)) metadataCache.clear()
+        metadataServer = nextServer
+      }
       const text = client.getInstructions()?.trimEnd() ?? ''
       const instructions = text ? `### MCP server: ${config.serverName}\n\n${text}` : ''
       const maxInstructionBytes = config.maxInstructionBytes ?? DEFAULT_MAX_INSTRUCTION_BYTES
@@ -489,12 +512,14 @@ export function startConnection(
       readiness.resolve({ error: binding.redacting ? new Error(diagnostic(error, 'startup')) : error })
       if (disposed || !confirmed) return
       if (error instanceof MissingTemplateValue) {
+        metadataCache?.clear()
         bindingValue = {}
         status.update({ state: 'waiting-credentials', lastError: diagnostic(error, 'credential resolution') })
         return
       }
       const failure = oauth === undefined ? undefined : oauthFailure(error)
       if (failure !== undefined) {
+        metadataCache?.clear()
         bindingValue = {}
         clearTools()
         status.update({ state: 'waiting-authorization', reason: failure.reason, lastError: failure.message })
@@ -593,6 +618,8 @@ export function startConnection(
     },
     async dispose(): Promise<void> {
       disposed = true
+      metadataCache?.clear()
+      metadataServer = undefined
       readiness.resolve({ error: new Error('MCP client disposed') })
       lifetime.abort(new Error('MCP client disposed'))
       stopTimers()

@@ -26,6 +26,7 @@ const config: Config = {
   toolCallTimeoutMs: 60_000, startupTimeoutMs: 30, closeTimeoutMs: 5_000,
   expandTemplates: false, failOnStartupError: true, connectionMode: 'eager', toolLoading: 'eager', catalogDescriptionMaxLength: 160,
   toolSearchPageSize: 20, toolSearchMaxBytes: 16_384,
+  toolMetadataCacheTtlMs: 0, toolMetadataCacheMaxBytes: 1_048_576,
 }
 
 async function onDemandConnection() {

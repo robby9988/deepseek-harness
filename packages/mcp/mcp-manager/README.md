@@ -75,6 +75,7 @@ A profile’s `cordis.patch.yml` replaces the entry’s complete `servers` map. 
 | `connectionMode` | `eager` | `eager` connects during startup; `on-demand` defers the transport until `mcp__<serverName>__connect` is called |
 | `toolLoading` | `eager` | `on-demand` supplies a prompt catalog; `search` uses [bounded tool search](../mcp-client/README.md#search-tool-discovery) before loading |
 | `toolSearchPageSize` / `toolSearchMaxBytes` | `20` / `16,384` | Per-server result count and complete JSON byte limits; the [client](../mcp-client/README.md#search-tool-discovery) defines their behavior |
+| `toolMetadataCacheTtlMs` / `toolMetadataCacheMaxBytes` | `0` / `1,048,576` | Opt-in reconnect metadata age and serialized byte limit; the [client](../mcp-client/README.md#startup-updates-and-reconnection) defines invalidation and freshness |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-manager) is the exhaustive source for every accepted field.
 

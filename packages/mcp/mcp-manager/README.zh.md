@@ -75,6 +75,7 @@ profile 的 `cordis.patch.yml` 会替换条目的完整 `servers` 映射。需�
 | `connectionMode` | `eager` | `eager` 在启动时连接；`on-demand` 将连接推迟到调用 `mcp__<serverName>__connect` |
 | `toolLoading` | `eager` | `on-demand` 提供提示词目录；`search` 在加载前使用[有界工具搜索](../mcp-client/README.zh.md#search-tool-discovery) |
 | `toolSearchPageSize` / `toolSearchMaxBytes` | `20` / `16,384` | 每台服务器搜索结果的数量与完整 JSON 字节上限；[客户端](../mcp-client/README.zh.md#search-tool-discovery)定义其行为 |
+| `toolMetadataCacheTtlMs` / `toolMetadataCacheMaxBytes` | `0` / `1,048,576` | 显式启用的重连元数据年龄与序列化字节上限；失效与新鲜度规则见[客户端](../mcp-client/README.zh.md#startup-updates-and-reconnection) |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-mcp-manager)是每个可接受字段的详尽出处。
 

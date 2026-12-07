@@ -14,7 +14,7 @@ import * as McpClient from '../src/index.ts'
 import { connectionStatusIn, McpStatusCell } from '../src/status.ts'
 import { McpToolLoader } from '../src/tool-loading.ts'
 import * as toolSearch from '../src/tool-search.ts'
-import { McpToolRegistrationError, syncTools, type ToolBridgeOptions, type ToolDisposers } from '../src/tools.ts'
+import { McpToolRegistrationError, syncTools, type McpToolMetadataCache, type ToolBridgeOptions, type ToolDisposers } from '../src/tools.ts'
 import { startHttpMcpFixture } from './http-fixture.ts'
 
 const roots: Context[] = []
@@ -55,7 +55,7 @@ function createMockClient(tools: MockTool[]) {
   }
 }
 
-const object = { type: 'object' }
+const object = { type: 'object' as const }
 
 /** One on-demand server in its own plugin context: a loader plus the generation each sync publishes to it. */
 async function onDemand(ctx: Context, maxLength = 160, searchOptions?: { pageSize: number; maxBytes: number }) {
@@ -104,6 +104,43 @@ function searchCursor(value: unknown): string {
   }
   return value.nextCursor
 }
+
+it('reuses a short-lived metadata snapshot on reconnect and refreshes it on list-changed', async () => {
+  const ctx = await host()
+  const server = await onDemand(ctx)
+  const cachedTools = [{ name: 'cached', description: 'Cached definition.', inputSchema: object }]
+  const metadataCache: McpToolMetadataCache = {
+    revision: 0,
+    get: vi.fn(() => cachedTools),
+    set: vi.fn(),
+    clear: vi.fn(),
+  }
+  const options: ToolBridgeOptions = {
+    serverName: 'srv',
+    toolCallTimeoutMs: 60_000,
+    signal: new AbortController().signal,
+    metadataCache,
+    registrar: server.status,
+  }
+  const reconnectClient = createMockClient([{ name: 'unexpected-network-tool', inputSchema: object }])
+  let disposers: ToolDisposers = await syncTools(reconnectClient as never, server.owner, options, new Map())
+
+  expect(reconnectClient.listTools).not.toHaveBeenCalled()
+  expect(ctx.tools.get('mcp__srv__cached')).toBeDefined()
+  expect(ctx.tools.get('mcp__srv__unexpected-network-tool')).toBeUndefined()
+  expect(metadataCache.set).not.toHaveBeenCalled()
+
+  const refreshedTools = [{ name: 'fresh', description: 'Fresh definition.', inputSchema: object }]
+  const changedClient = createMockClient(refreshedTools)
+  disposers = await syncTools(changedClient as never, server.owner, { ...options, refreshMetadata: true }, disposers)
+
+  expect(changedClient.listTools).toHaveBeenCalledOnce()
+  expect(metadataCache.get).toHaveBeenCalledOnce()
+  expect(metadataCache.clear).toHaveBeenCalledOnce()
+  expect(metadataCache.set).toHaveBeenCalledWith(refreshedTools, 0)
+  expect(ctx.tools.get('mcp__srv__cached')).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__fresh')).toBeDefined()
+})
 
 it('registers only the loader for an on-demand generation and lists its tools in the prompt catalog', async () => {
   const ctx = await host()
