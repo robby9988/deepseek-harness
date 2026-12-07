@@ -581,6 +581,16 @@ describe('inherited Job spawn ownership', () => {
     })
   })
 
+  it.each(['thread', 'process', 'job'] as const)('retains the assignment failure when closing %s returns failure', (kind) => {
+    withFixture((fixture) => {
+      fixture.failures.set('assign', { mode: 'throw', value: fixture.operationError })
+      fixture.closeFailures.set(kind, { mode: 'return' })
+      expectFailure(fixture, fixture.operationError)
+      expectReleased(fixture, { liveHandles: [owned[kind]] })
+      expect(fixture.mocks.terminateProcess).toHaveBeenCalledOnce()
+    })
+  })
+
   it.each(['return', 'throw'] as const)('attempts all handle closes despite a %s failure from termination', (mode) => {
     withFixture((fixture) => {
       fixture.failures.set('assign', { mode: 'throw', value: fixture.operationError })
@@ -604,18 +614,31 @@ describe('inherited Job spawn ownership', () => {
     })
   })
 
-  it.each(['inheritance', 'thread-close'] as const)('retains the unchecked false-return policy for %s cleanup', (kind) => {
+  it.each(['inheritance', 'thread-close'] as const)('reports a false return from %s cleanup without retrying the failed resource', (kind) => {
     withFixture((fixture) => {
       if (kind === 'inheritance') fixture.restoreFailures.set(borrowed.stdin, { mode: 'return' })
       else fixture.closeFailures.set('thread', { mode: 'return' })
-      expect(attempt(fixture)).toMatchObject({ status: 'returned', value: { process: owned.process, job: owned.job } })
+      const outcome = attempt(fixture)
+      expect(outcome.status).toBe('threw')
+      if (outcome.status !== 'threw') throw new Error('The spawn unexpectedly succeeded')
+      expect(outcome.reason).toBeInstanceOf(Win32Error)
+      expect(outcome.reason).toMatchObject({
+        api: kind === 'inheritance' ? 'SetHandleInformation' : 'CloseHandle',
+        win32Code: 99,
+      })
       expect(fixture.memory.size).toBe(0)
       expect(fixture.restoreAttempts).toEqual(fixture.enabledHandles)
-      expect(fixture.closeAttempts).toEqual([owned.thread])
-      expect([...fixture.handles.keys()]).toEqual(kind === 'inheritance'
-        ? [owned.job, owned.process]
-        : [owned.job, owned.process, owned.thread])
       expect(fixture.invalidReleases).toEqual([])
+      if (kind === 'inheritance') {
+        expectReleased(fixture)
+        expect(fixture.mocks.terminateProcess).toHaveBeenCalledExactlyOnceWith(owned.process, 1)
+        expect(fixture.state.childAlive).toBe(false)
+      } else {
+        expectReleased(fixture, { liveHandles: [owned.thread] })
+        expect(fixture.mocks.terminateProcess).not.toHaveBeenCalled()
+        expect(fixture.closeAttempts).toEqual([owned.thread, owned.process, owned.job])
+        expect(fixture.state.childAlive).toBe(false)
+      }
     })
   })
 })

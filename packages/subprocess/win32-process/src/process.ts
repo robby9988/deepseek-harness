@@ -134,6 +134,21 @@ function closeBestEffort(api: Win32ProcessBindings, handle: NativePtr | null | u
   if (!isNullPtr(handle)) api.closeHandle(handle)
 }
 
+/** Check a cleanup BOOL without allowing it to replace an earlier operation error. */
+function closeHandleChecked(api: Win32ProcessBindings, handle: NativePtr | null | undefined): void {
+  if (!isNullPtr(handle) && api.closeHandle(handle) === 0) throwLastError(api, 'CloseHandle')
+}
+
+function terminateProcessChecked(api: Win32ProcessBindings, process: NativePtr): void {
+  if (api.terminateProcess(process, 1) === 0) throwLastError(api, 'TerminateProcess')
+}
+
+function restoreInheritanceChecked(api: Win32ProcessBindings, handle: NativePtr): void {
+  if (api.setHandleInformation(handle, abi.HANDLE_FLAG_INHERIT, 0) === 0) {
+    throwLastError(api, 'SetHandleInformation', 'restore inherit')
+  }
+}
+
 function createPipe(api: Win32ProcessBindings, owned: Set<NativePtr>): PipePair {
   const readSlot = allocPtrSlot()
   let writeSlot: NativePtr | undefined
@@ -349,7 +364,7 @@ function createKillOnCloseJob(api: Win32ProcessBindings): NativePtr {
     return job
   } catch (error) {
     const failures = [error]
-    attemptCleanup(() => { api.closeHandle(job) }, failures)
+    attemptCleanup(() => { closeHandleChecked(api, job) }, failures)
     throw failures[0]
   }
 }
@@ -468,7 +483,7 @@ function spawnJobProcess(
       for (const pointer of allocations) attemptCleanup(() => { freeNative(pointer) }, failures)
       for (const handle of enabled.splice(0)) {
         // Returned reset failures remain best-effort; throws abort preparation.
-        attemptCleanup(() => { api.setHandleInformation(handle, abi.HANDLE_FLAG_INHERIT, 0) }, failures)
+        attemptCleanup(() => { restoreInheritanceChecked(api, handle) }, failures)
       }
       if (prepared && failures.length > 0) throw failures[0]
     }
@@ -481,7 +496,7 @@ function spawnJobProcess(
     }
     const thread = threadHandle
     threadHandle = null
-    closeBestEffort(api, thread)
+    closeHandleChecked(api, thread)
     return { pid: info.dwProcessId, process: info.hProcess, job }
   } catch (error) {
     const failures = [error]
@@ -490,10 +505,10 @@ function spawnJobProcess(
     processHandle = null
     threadHandle = null
     if (!assigned && childProcess !== null) {
-      attemptCleanup(() => { api.terminateProcess(childProcess, 1) }, failures)
+      attemptCleanup(() => { terminateProcessChecked(api, childProcess) }, failures)
     }
     for (const handle of [childThread, childProcess, job]) {
-      attemptCleanup(() => { closeBestEffort(api, handle) }, failures)
+      attemptCleanup(() => { closeHandleChecked(api, handle) }, failures)
     }
     throw failures[0]
   }
@@ -507,11 +522,12 @@ function spawnJobProcess(
  * @remarks Node clears stdio handle inheritability at startup through
  * uv_disable_stdio_inheritance. This operation temporarily restores the bits
  * required by STARTF_USESTDHANDLES. Scratch release and inheritance reset
- * precede assignment/resume. Cleanup return codes remain unchecked; a thrown
- * cleanup failure aborts transfer and is reported unless an earlier operation
- * already failed. Rollback independently attempts to close known handles;
- * outputs not successfully decoded leave child handles unknown, and cleanup
- * does not confirm exit.
+ * precede assignment/resume. BOOL results from CloseHandle, TerminateProcess,
+ * and inheritance restoration are checked. Cleanup failures abort transfer
+ * and are attempted independently; an earlier operation failure remains
+ * primary. Failed cleanup is not retried and does not confirm handle release,
+ * inheritance restoration, or child exit. Outputs not successfully decoded
+ * leave child handles unknown.
  */
 export function spawnInheritedJobProcess(
   api: Win32ProcessBindings,
