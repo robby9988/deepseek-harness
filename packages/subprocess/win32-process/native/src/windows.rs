@@ -1,6 +1,9 @@
 //! Win32 handles never cross Node-API; each instance owns one process and Job.
 
-use crate::{settle_suspended_process, SpawnOptions, SuspendedRollbackFailure, wide};
+use crate::{
+    classify_resume_thread, close_owned_handle, settle_suspended_process, ResumeThreadOutcome,
+    SpawnOptions, SuspendedRollbackFailure, wide,
+};
 use napi_derive::napi;
 use std::{
     ffi::c_void,
@@ -58,19 +61,35 @@ fn win32_error(api: &'static str) -> napi::Error {
     Win32Failure::capture(api).into_napi_error(&[])
 }
 
+fn unexpected_resume_error(
+    previous_count: u32,
+    rollback: &[SuspendedRollbackFailure],
+) -> napi::Error {
+    let detail = if rollback.is_empty() {
+        String::new()
+    } else {
+        let failures = rollback.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+        format!("; rollback cleanup failed: {failures}")
+    };
+    napi::Error::from_reason(format!(
+        "ResumeThread returned unexpected previous suspend count {previous_count}{detail}"
+    ))
+}
+
 struct OwnedHandle(usize);
 impl OwnedHandle {
     fn raw(&self) -> HANDLE {
         self.0 as HANDLE
     }
     fn close(&mut self) -> napi::Result<()> {
-        if self.0 != 0 {
-            if unsafe { CloseHandle(self.raw()) } == 0 {
-                return Err(win32_error("CloseHandle"));
+        close_owned_handle(&mut self.0, |raw| {
+            if unsafe { CloseHandle(raw as HANDLE) } == 0 {
+                Err(Win32Failure::capture("CloseHandle"))
+            } else {
+                Ok(())
             }
-            self.0 = 0;
-        }
-        Ok(())
+        })
+        .map_err(|failure| failure.into_napi_error(&[]))
     }
 }
 impl Drop for OwnedHandle {
@@ -319,10 +338,18 @@ impl NativeJob {
             let rollback = child.rollback();
             return Err(primary.into_napi_error(&rollback));
         }
-        if unsafe { ResumeThread(child.thread.raw()) } == u32::MAX {
-            let primary = Win32Failure::capture("ResumeThread");
-            let rollback = child.rollback();
-            return Err(primary.into_napi_error(&rollback));
+        let previous_count = unsafe { ResumeThread(child.thread.raw()) };
+        match classify_resume_thread(previous_count) {
+            ResumeThreadOutcome::Resumed => {}
+            ResumeThreadOutcome::ApiFailure => {
+                let primary = Win32Failure::capture("ResumeThread");
+                let rollback = child.rollback();
+                return Err(primary.into_napi_error(&rollback));
+            }
+            ResumeThreadOutcome::UnexpectedSuspendCount(count) => {
+                let rollback = child.rollback();
+                return Err(unexpected_resume_error(count, &rollback));
+            }
         }
         child.resumed = true;
         let process = OwnedHandle(child.process.0);
