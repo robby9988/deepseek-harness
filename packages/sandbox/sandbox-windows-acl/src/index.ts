@@ -262,8 +262,9 @@ export class AclSandbox {
       // deleted; the ambient temp root is never granted).
       // The Low label SID and the world SID the grants deny and label with.
       const lowLabelSid = makeWellKnownSid(api, abi.WinLowLabelSid)
+      this.sidAllocations.push(lowLabelSid)
       const worldSid = makeWellKnownSid(api, abi.WinWorldSid)
-      this.sidAllocations.push(lowLabelSid, worldSid)
+      this.sidAllocations.push(worldSid)
 
       if (this.manageDacls) {
         if (this.writeSidPtr !== undefined) {

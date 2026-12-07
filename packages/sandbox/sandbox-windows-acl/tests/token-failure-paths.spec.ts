@@ -11,6 +11,7 @@
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 import { describe, expect, it, vi } from 'vitest'
 import koffi from 'koffi'
+import { createLocalMemory } from './local-memory.ts'
 
 import { allocBytes, isNullPtr } from '../src/ffi.ts'
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
@@ -119,7 +120,8 @@ function logonApi(state: {
   copyOk?: boolean
 }): { api: Win32Bindings; copySid: ReturnType<typeof vi.fn> } {
   const copySid = vi.fn(() => (state.copyOk === false ? 0 : 1))
-  const api = {
+  const api: Partial<Win32Bindings> = {
+    ...createLocalMemory(),
     getTokenInformation: vi.fn((_token: unknown, cls: number, info: Buffer | null, _length: number, needed: NativePtr) => {
       if (cls !== abi.TokenGroups) throw new Error(`unexpected token information class ${cls}`)
       if (info === null) {
@@ -138,8 +140,8 @@ function logonApi(state: {
     copySid,
     getLastError: vi.fn(() => 5),
     formatMessageW: vi.fn(() => 0),
-  } as unknown as Win32Bindings
-  return { api, copySid }
+  }
+  return { api: stubBindings(api), copySid }
 }
 
 describe('findLogonSid failure paths', () => {
@@ -225,14 +227,15 @@ describe('findLogonSid failure paths', () => {
 
 describe('makeWellKnownSid failure paths', () => {
   it('reports when CreateWellKnownSid fails', () => {
-    const api = {
+    const api: Partial<Win32Bindings> = {
+      ...createLocalMemory(),
       createWellKnownSid: vi.fn(() => 0),
       getLastError: vi.fn(() => 5),
       formatMessageW: vi.fn(() => 0),
-    } as unknown as Win32Bindings
+    }
     let caught: unknown
     try {
-      makeWellKnownSid(api, abi.WinWorldSid)
+      makeWellKnownSid(stubBindings(api), abi.WinWorldSid)
     } catch (error) {
       caught = error
     }
@@ -241,15 +244,16 @@ describe('makeWellKnownSid failure paths', () => {
   })
 
   it('reports when the created well-known SID is invalid', () => {
-    const api = {
+    const api: Partial<Win32Bindings> = {
+      ...createLocalMemory(),
       createWellKnownSid: vi.fn(() => 1),
       isValidSid: vi.fn(() => 0),
       getLastError: vi.fn(() => 5),
       formatMessageW: vi.fn(() => 0),
-    } as unknown as Win32Bindings
+    }
     let caught: unknown
     try {
-      makeWellKnownSid(api, abi.WinWorldSid)
+      makeWellKnownSid(stubBindings(api), abi.WinWorldSid)
     } catch (error) {
       caught = error
     }
