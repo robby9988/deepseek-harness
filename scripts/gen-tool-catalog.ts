@@ -788,10 +788,10 @@ const TOOL_PACKAGES: ToolPackage[] = [
     dir: 'windows-desktop',
     source: 'packages/connector/windows-desktop/src/tools.ts',
     requires: ['ctx.tools', 'ctx.subprocess', 'a calling Agent', 'ctx.approval (writes)'],
-    writes: ['tool/call', 'tool/result', 'approval/asked + approval/decided (writes)', 'attached Excel cells, Outlook drafts, or Windows clipboard (approved writes)'],
+    writes: ['tool/call', 'tool/result', 'approval/asked + approval/decided (writes)', 'attached Excel cells, Outlook drafts, Windows clipboard, or UIA application state (approved writes)'],
     mount(ctx) {
       // Harvest every capability without probing Windows, attaching Office, or spawning a worker.
-      registerDesktopTools(ctx, resolveDesktopConfig({ enableMutations: true }), {
+      registerDesktopTools(ctx, resolveDesktopConfig({ enableMutations: true, uia: { enabled: true } }), {
         excel: true,
         word: true,
         outlook: true,
@@ -800,7 +800,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       }, new AbortController().signal)
       return Promise.resolve()
     },
-    note: 'Optional Windows connector. This catalog includes all Office capabilities and enabled mutations; the default is read-only, and installed COM registrations determine the available Office tools. Each write requires host approval. The connector does not send email, paste into a window, or explicitly save an attached document; Office AutoSave, add-ins, or draft synchronization may still persist changes.',
+    note: 'Optional Windows connector. This catalog includes all Office and UIA capabilities with mutations enabled. UIA and mutations are disabled by default; installed COM registrations determine available Office tools. Each write requires host approval. UIA Invoke can submit, delete, or otherwise change application state. Office adapters do not send email or explicitly save attached documents; AutoSave, add-ins, or draft synchronization may persist changes.',
   },
 ]
 

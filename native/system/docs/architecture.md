@@ -1,12 +1,12 @@
 # Architecture
 
-The system package family supplies native mechanisms to Node callers: a Linux confinement executable and a POSIX file-lock binding. Consumers own sandbox policy and Session lifecycle.
+The system package family supplies native mechanisms to Node callers: a Linux confinement executable, a POSIX file-lock binding, and Windows UI Automation. Consumers own sandbox policy and Session lifecycle.
 
 ## Package family
 
 The ESM package `@deepseek-ai/node-addon-system` and its optional platform packages share one version. Platform metadata chooses the operating system and CPU; each package's `prebuilds.json` declares the files it must contain.
 
-The `./landlock-run` entry owns Landlock path resolution, grant argv, and the functional probe. It does not load native addons. The `./flock` entry lazily loads `system.node` only when `tryLockExclusive(fd)` is called. Importing either JavaScript entry therefore works without a matching native payload. The package exposes these capability subpaths and its manifest, without a root export.
+The `./landlock-run` entry owns Landlock path resolution, grant argv, and the functional probe. It does not load native addons. The `./flock` entry lazily loads `system.node` only when `tryLockExclusive(fd)` is called. Importing either JavaScript entry therefore works without a matching native payload. The independent `./uia` entry lazily resolves `uia.node` for Windows x64/arm64. The package exposes capability subpaths and its manifest, without a root export.
 
 ## Separate mechanisms
 
@@ -18,8 +18,12 @@ The descriptor belongs to the caller and must stay open through completion. The 
 
 The JSONL backend retains its inode check, materialization timing, and close lifecycle. Windows uses its existing koffi semaphore and never calls this POSIX binding. The browser worker supplies a single-process replacement for the flock entry, while running the Landlock JavaScript API unchanged.
 
+## Windows UI Automation
+
+`uia.node` uses Rust and Node-API v8. A `UiaSession` owns the COM apartment and element references on one MTA thread. The JavaScript entry carries no mutable cross-session element cache. The [UIA reference](uia.md) owns traversal, action, lifetime, and cancellation semantics. Linux and macOS never load the Windows addon.
+
 ## Builds and release
 
-Repository builds and `build:bench` explicitly build the host addon before running consumers. Each platform builds natively on its CI runner. Landlock is static-musl; Linux addons are separately built for glibc and musl, and macOS uses a Mach-O bundle. Stable Node-API removes the Node-major build dimension, not OS, CPU, or libc differences. CI exercises identical addon bytes under Node 20, 22, 24, and 26; Linux also runs the musl addon in Alpine containers.
+Repository builds and `build:bench` explicitly build the host addon before running consumers. Each platform builds natively on its CI runner. Landlock is static-musl; Linux addons are separately built for glibc and musl, and macOS uses a Mach-O bundle. Windows uses pinned Rust MSVC builds with a statically linked CRT and PE32+ DLLs. Stable Node-API removes the Node-major build dimension, not OS, CPU, or libc differences. CI exercises identical addon bytes under Node 20, 22, 24, and 26; Linux also runs the musl addon in Alpine containers.
 
-Platform prepack validates file formats, architecture, payload completeness, and Node-API exports. The packed-install rehearsal installs local tarballs, checks their bytes, and exercises the installed mechanisms. Missing capabilities fail explicitly; no consumer install runs a compiler. [Packaging](packaging.md) and [release](release.md) own the operational details.
+Platform prepack validates file formats, architecture, payload completeness, and Node-API exports. Windows validation resolves the PE export directory instead of accepting unrelated symbol strings. The packed-install rehearsal installs local tarballs, checks their bytes, and exercises the installed mechanisms. Missing capabilities fail explicitly; no consumer install runs a compiler. [Packaging](packaging.md) and [release](release.md) own the operational details.

@@ -103,7 +103,7 @@ test('accepts the Linux static launcher format', (t) => {
 });
 
 for (const [name, change, expected] of [
-  ['unknown platform', (f) => { f.manifest.os = ['win32']; }, /os\/cpu/],
+  ['unknown platform', (f) => { f.manifest.os = ['freebsd']; }, /os\/cpu/],
   ['mismatched platform', (f) => { f.spec.platform = 'linux-arm64'; }, /disagrees/],
   ['path outside bin', (f) => { f.binary.path = '../system.node'; }, /inside bin/],
   ['duplicate binary', (f) => { f.spec.binaries.push({ ...f.binary }); }, /duplicate/],

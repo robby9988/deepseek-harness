@@ -5686,6 +5686,26 @@ export interface DesktopConfig {
   maxRequestBytes: number
   /** Expose mutation tools while retaining mandatory per-call host approval. */
   enableMutations: boolean
+  /** Native UIA settings; its helper is separate from the Office STA worker. */
+  uia: DesktopUiaConfig
+}
+
+/** Bounded native UI Automation in a separate host-local process. */
+export interface DesktopUiaConfig {
+  /** Register UI Automation tools; false keeps the Office-only composition. */
+  enabled: boolean
+  /** Maximum returned controls in one snapshot. */
+  maxNodes: number
+  /** Maximum visited controls, including filtered controls. */
+  maxScanNodes: number
+  /** Maximum child depth below the selected window. */
+  maxDepth: number
+  /** UIA provider connection wait in milliseconds; the outer request deadline still applies. */
+  connectionTimeoutMs: number
+  /** UIA provider transaction wait in milliseconds; not an end-to-end deadline. */
+  transactionTimeoutMs: number
+  /** Maximum age of the single retained snapshot in milliseconds. */
+  snapshotTtlMs: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-windows-desktop -->

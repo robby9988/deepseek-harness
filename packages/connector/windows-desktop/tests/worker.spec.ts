@@ -13,6 +13,7 @@ interface Request {
 }
 
 interface PeerOptions {
+  nativeUia?: boolean
   missingPipe?: 'stdin' | 'stdout'
   bootstrapError?: Error
   requestWriteError?: Error
@@ -39,7 +40,7 @@ function peer(reply: (request: Request, stdout: PassThrough) => void = (request,
       launches.push(spec)
       const stdout = new PassThrough()
       const done = Promise.withResolvers<SubprocessOutcome>()
-      let initialized = false
+      let initialized = options.nativeUia === true
       let stopped = false
       const stdin = new Writable({
         write(chunk: Buffer, _encoding, callback) {
@@ -87,8 +88,8 @@ function peer(reply: (request: Request, stdout: PassThrough) => void = (request,
 }
 
 const workers: DesktopWorker[] = []
-function worker(mock: ReturnType<typeof peer>, overrides = {}) {
-  const result = new DesktopWorker(mock.subprocess, resolveDesktopConfig(overrides))
+function worker(mock: ReturnType<typeof peer>, overrides = {}, kind: 'office' | 'uia' = 'office') {
+  const result = new DesktopWorker(mock.subprocess, resolveDesktopConfig(overrides), kind)
   workers.push(result)
   return result
 }
@@ -99,6 +100,67 @@ afterEach(async () => {
 })
 
 describe('desktop worker', () => {
+  it('starts a separate host Node helper and keeps UIA inputs out of its program and argv', async () => {
+    const mock = peer(undefined, { nativeUia: true })
+    const desktop = worker(mock, { uia: { enabled: true }, enableMutations: true }, 'uia')
+    const value = "'; process.exit(9); //中文😀"
+    await desktop.request('uia_snapshot', { windowHandle: '0x123' }, new AbortController().signal)
+    await desktop.request('uia_set_value', { snapshotId: 'snapshot-1', elementId: 'element-1', value }, new AbortController().signal)
+    expect(mock.subprocess.spawn).toHaveBeenCalledTimes(1)
+    expect(mock.subprocess.resolveExecutable).toHaveBeenCalledWith(process.execPath, { ELECTRON_RUN_AS_NODE: '1' }, expect.any(AbortSignal))
+    const launch = mock.launches[0]
+    expect(launch?.argv.slice(0, 3)).toEqual([process.execPath, '--input-type=module', '--eval'])
+    expect(launch?.argv[3]).toContain('new module.UiaSession')
+    expect(launch?.argv[4]).toMatch(/uia\.(?:js|ts)$/u)
+    expect(JSON.parse(launch?.argv[5] ?? '')).toMatchObject({ uia: { enabled: true }, enableMutations: true })
+    expect(launch?.env).toEqual({ ELECTRON_RUN_AS_NODE: '1' })
+    expect(launch?.argv.join(' ')).not.toContain(value)
+    expect(mock.programs).toEqual([])
+    expect(mock.requests.map(request => request.operation)).toEqual(['uia_snapshot', 'uia_set_value'])
+    expect(mock.requests[1]?.args).toEqual({ snapshotId: 'snapshot-1', elementId: 'element-1', value })
+    await desktop.dispose()
+    expect(mock.handles[0]?.terminate).toHaveBeenCalledTimes(1)
+    expect(mock.handles[0]?.waitForExit).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['WINDOWS_DESKTOP_STALE_ELEMENT', 'WINDOWS_DESKTOP_UNSUPPORTED_ACTION'] as const)('preserves a UIA rejection before mutation: %s', async (code) => {
+    const mock = peer((request, stdout) => {
+      stdout.write(JSON.stringify({ id: request.id, ok: false, error: { code, message: 'Capture the controls again.' } }) + '\n')
+    }, { nativeUia: true })
+    await expect(worker(mock, {}, 'uia').request('uia_invoke', {}, new AbortController().signal))
+      .rejects.toMatchObject({ code })
+    expect(mock.handles[0]?.terminate).not.toHaveBeenCalled()
+    expect(mock.requests).toHaveLength(1)
+  })
+
+  it.each(['uia_invoke', 'uia_set_value'] as const)('does not retry an interrupted %s action', async (operation) => {
+    const mock = peer(() => {}, { nativeUia: true })
+    const controller = new AbortController()
+    const desktop = worker(mock, {}, 'uia')
+    const rejected = expect(desktop.request(operation, {}, controller.signal))
+      .rejects.toMatchObject({ code: 'WINDOWS_DESKTOP_OUTCOME_UNKNOWN' })
+    await mock.started.promise
+    controller.abort(new Error('Stop this action'))
+    await rejected
+    expect(mock.requests).toHaveLength(1)
+    expect(mock.handles[0]?.waitForExit).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['WINDOWS_DESKTOP_UNAVAILABLE', 'WINDOWS_DESKTOP_TIMEOUT', 'WINDOWS_DESKTOP_PROTOCOL_ERROR'] as const)('joins an unusable UIA helper after %s', async (code) => {
+    const mock = peer((request, stdout) => {
+      stdout.write(JSON.stringify({ id: request.id, ok: false, error: { code, message: 'The native helper cannot continue.' } }) + '\n')
+    }, { nativeUia: true })
+    await expect(worker(mock, {}, 'uia').request('uia_snapshot', {}, new AbortController().signal)).rejects.toMatchObject({ code })
+    expect(mock.handles[0]?.waitForExit).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports access denial while reading without claiming an action completed', async () => {
+    const mock = peer((request, stdout) => {
+      stdout.write(JSON.stringify({ id: request.id, ok: false, error: { code: 'WINDOWS_DESKTOP_ACCESS_DENIED', message: 'The target has a higher integrity level.' } }) + '\n')
+    }, { nativeUia: true })
+    await expect(worker(mock, {}, 'uia').request('uia_snapshot', {}, new AbortController().signal))
+      .rejects.toMatchObject({ code: 'WINDOWS_DESKTOP_ACCESS_DENIED' })
+  })
   it('reuses one STA worker and transmits input as JSON instead of command text', async () => {
     const mock = peer()
     const desktop = worker(mock)
@@ -381,6 +443,8 @@ describe('desktop configuration and HTML', () => {
     expect(() => resolveDesktopConfig({ maxCells: 1.5 })).toThrow('integer')
     expect(() => resolveDesktopConfig({ timeoutMs: 0 })).toThrow()
     expect(() => resolveDesktopConfig({ maxItems: 10001 })).toThrow()
+    expect(() => resolveDesktopConfig({ uia: { maxNodes: 100, maxScanNodes: 99 } })).toThrow('maxScanNodes')
+    expect(() => resolveDesktopConfig({ uia: { maxDepth: 1.5 } })).toThrow('safe integer')
   })
 
   it.each(['', '<table><tr><td>中文😀</td></tr></table>', '<p>é</p>'])('places CF_HTML offsets on UTF-8 byte positions for %j', (fragment) => {

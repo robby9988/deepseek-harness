@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+const windowsOnly = process.platform === 'win32' ? false : 'Requires Windows UI Automation.';
+const fixturePath = process.env.DSH_UIA_TEST_FIXTURE;
+const fixtureOnly = windowsOnly || (!fixturePath && 'Set DSH_UIA_TEST_FIXTURE to the owned Win32 fixture.');
+const sessionOptions = { connectionTimeoutMs: 1_000, transactionTimeoutMs: 3_000, snapshotTtlMs: 30_000 };
+
+function session(options = sessionOptions) {
+  const require = createRequire(import.meta.url);
+  const file = fileURLToPath(new URL(`../packages/win32-${process.arch}/bin/uia.node`, import.meta.url));
+  const { UiaSession } = require(file);
+  return new UiaSession(randomUUID(), options);
+}
+
+function snapshotOptions(windowHandle, overrides = {}) {
+  return { windowHandle, maxNodes: 500, maxScanNodes: 2_000, maxDepth: 16, maxTextChars: 4_096, maxResultBytes: 1_000_000, ...overrides };
+}
+
+function capture(api, windowHandle, overrides) {
+  const reply = api.snapshot(snapshotOptions(windowHandle, overrides));
+  assert.equal(reply.error, undefined, JSON.stringify(reply.error));
+  assert.ok(reply.value);
+  return reply.value;
+}
+
+function control(snapshot, automationId) {
+  const node = snapshot.nodes.find((candidate) => candidate.automationId === automationId);
+  assert.ok(node, `Fixture control ${automationId} is absent from the returned tree.`);
+  return node;
+}
+
+function actionSucceeded(reply) {
+  assert.equal(reply.completed, true, JSON.stringify(reply.error));
+  assert.equal(reply.error, undefined);
+}
+
+function actionFailed(reply, code) {
+  assert.equal(reply.completed, false);
+  assert.equal(reply.error?.code, code, JSON.stringify(reply.error));
+}
+
+async function ownedFixture(t) {
+  // A configured but missing/broken executable is a CI failure, never a silent skip.
+  const child = spawn(fixturePath, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  const lines = createInterface({ input: child.stdout });
+  const queued = [];
+  const pending = new Set();
+  let failure;
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8192); });
+
+  function fail(error) {
+    failure = error;
+    for (const entry of pending) {
+      clearTimeout(entry.timer);
+      entry.reject(error);
+    }
+    pending.clear();
+  }
+
+  const exited = new Promise((resolve) => {
+    child.once('error', (error) => { fail(error); resolve(); });
+    child.once('exit', (code, signal) => {
+      fail(new Error(`Owned UIA fixture exited (${code}, ${signal}): ${stderr}`));
+      resolve();
+    });
+  });
+  child.stdin.on('error', fail);
+  lines.on('line', (line) => {
+    let message;
+    try { message = JSON.parse(line); } catch (cause) {
+      fail(new Error('Owned UIA fixture emitted invalid JSON.', { cause }));
+      return;
+    }
+    const match = [...pending].find((entry) => entry.event === message.event);
+    if (match) {
+      clearTimeout(match.timer);
+      pending.delete(match);
+      match.resolve(message);
+    } else {
+      queued.push(message);
+    }
+  });
+
+  function next(event) {
+    if (failure) return Promise.reject(failure);
+    const index = queued.findIndex((message) => message.event === event);
+    if (index >= 0) return Promise.resolve(queued.splice(index, 1)[0]);
+    return new Promise((resolve, reject) => {
+      const entry = { event, resolve, reject, timer: undefined };
+      entry.timer = setTimeout(() => {
+        pending.delete(entry);
+        reject(new Error(`Owned UIA fixture did not emit ${event}.`));
+      }, 10_000);
+      pending.add(entry);
+    });
+  }
+
+  function command(text, event) {
+    const result = next(event);
+    child.stdin.write(`${text}\n`);
+    return result;
+  }
+
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null && !failure) child.stdin.end('close\n');
+    const killTimer = setTimeout(() => child.kill(), 2_000);
+    try { await exited; } finally {
+      clearTimeout(killTimer);
+      lines.close();
+    }
+  });
+
+  const ready = await next('ready');
+  assert.equal(ready.processId, child.pid);
+  assert.match(ready.windowHandle, /^0x[0-9a-f]+$/);
+  assert.equal(ready.visible, true);
+  return {
+    ...ready,
+    state: () => command('state', 'state'),
+    destroyEdit: () => command('destroy-edit', 'edit-destroyed'),
+    async waitForState(predicate) {
+      const deadline = performance.now() + 5_000;
+      for (;;) {
+        const state = await command('state', 'state');
+        if (predicate(state)) return state;
+        if (performance.now() >= deadline) assert.fail(`Fixture state did not converge: ${JSON.stringify(state)}`);
+        await delay(25);
+      }
+    },
+  };
+}
+
+test('native UIA session construction and idempotent close never inspect the desktop', { skip: windowsOnly, timeout: 15_000 }, () => {
+  const api = session();
+  api.close();
+  api.close();
+  const reply = api.snapshot(snapshotOptions('0x1'));
+  assert.equal(reply.value, undefined);
+  assert.equal(reply.error?.code, 'UIA_DISPOSED');
+  actionFailed(api.invoke('expired', 'expired'), 'UIA_DISPOSED');
+});
+
+test('native UIA bounded tree and actions use only the owned Win32 fixture', { skip: fixtureOnly, timeout: 90_000 }, async (t) => {
+  const fixture = await ownedFixture(t);
+  const api = session();
+  t.after(() => api.close());
+
+  await t.test('reads cached control metadata without exposing password values', () => {
+    const snapshot = capture(api, fixture.windowHandle);
+    assert.equal(snapshot.windowHandle, fixture.windowHandle);
+    assert.equal(snapshot.processId, fixture.processId);
+    assert.equal(snapshot.truncated, false);
+    const button = control(snapshot, '101');
+    assert.equal(button.name, 'Invoke test');
+    assert.ok(button.patterns.includes('invoke'));
+    assert.ok(control(snapshot, '102').patterns.includes('value'));
+    assert.equal(control(snapshot, '103').enabled, false);
+    assert.equal(control(snapshot, '106').password, true);
+    assert.equal(JSON.stringify(snapshot).includes('secret-not-in-snapshot'), false);
+    for (const node of snapshot.nodes) {
+      assert.ok(node.bounds.width >= 0 && node.bounds.height >= 0);
+      assert.equal(Object.hasOwn(node, 'value'), false);
+      if (node.parentId) assert.ok(snapshot.nodes.some((parent) => parent.id === node.parentId));
+    }
+  });
+
+  await t.test('invokes once, verifies the independent window state, and consumes the snapshot', async () => {
+    const snapshot = capture(api, fixture.windowHandle);
+    const button = control(snapshot, '101');
+    actionSucceeded(api.invoke(snapshot.snapshotId, button.id));
+    await fixture.waitForState((state) => state.invokes === 1);
+    actionFailed(api.invoke(snapshot.snapshotId, button.id), 'UIA_STALE_SNAPSHOT');
+    assert.equal((await fixture.state()).invokes, 1);
+  });
+
+  await t.test('sets Unicode text through Value and preserves UTF-16 validation', async () => {
+    const snapshot = capture(api, fixture.windowHandle, { maxTextChars: 3 });
+    const edit = control(snapshot, '102');
+    actionFailed(api.setValue(snapshot.snapshotId, edit.id, '😀😀'), 'UIA_INVALID_ARGUMENT');
+    actionSucceeded(api.setValue(snapshot.snapshotId, edit.id, 'a😀'));
+    await fixture.waitForState((state) => state.value === 'a😀');
+    actionFailed(api.setValue(snapshot.snapshotId, edit.id, 'x'), 'UIA_STALE_SNAPSHOT');
+  });
+
+  await t.test('revalidates disabled, read-only, and unsupported controls before dispatch', async () => {
+    let snapshot = capture(api, fixture.windowHandle);
+    actionFailed(api.invoke(snapshot.snapshotId, control(snapshot, '103').id), 'UIA_NOT_ENABLED');
+    snapshot = capture(api, fixture.windowHandle);
+    actionFailed(api.setValue(snapshot.snapshotId, control(snapshot, '104').id, 'overwrite'), 'UIA_READ_ONLY');
+    snapshot = capture(api, fixture.windowHandle);
+    actionFailed(api.setValue(snapshot.snapshotId, control(snapshot, '101').id, 'overwrite'), 'UIA_PATTERN_UNSUPPORTED');
+    assert.equal((await fixture.state()).invokes, 1);
+  });
+
+  await t.test('keeps result, scan, depth, and node limits explicit', () => {
+    const bounded = capture(api, fixture.windowHandle, { maxNodes: 1 });
+    assert.equal(bounded.nodes.length, 1);
+    assert.ok(bounded.reasons.includes('max_nodes'));
+    const scan = capture(api, fixture.windowHandle, { maxScanNodes: 1 });
+    assert.equal(scan.nodes.length, 1);
+    assert.ok(scan.reasons.includes('max_scan_nodes'));
+    const shallow = capture(api, fixture.windowHandle, { maxDepth: 0 });
+    assert.equal(shallow.nodes.length, 1);
+    assert.ok(shallow.reasons.includes('max_depth'));
+    const reply = api.snapshot(snapshotOptions(fixture.windowHandle, { maxResultBytes: 256 }));
+    assert.equal(reply.error, undefined);
+    assert.ok(Buffer.byteLength(JSON.stringify(reply), 'utf8') <= 256);
+    assert.ok(reply.value.reasons.includes('max_result_bytes'));
+  });
+
+  await t.test('rejects IDs from another native session and replaced snapshots', () => {
+    const other = session();
+    try {
+      const snapshot = capture(api, fixture.windowHandle);
+      const another = capture(other, fixture.windowHandle);
+      assert.notEqual(snapshot.snapshotId, another.snapshotId);
+      actionFailed(other.invoke(snapshot.snapshotId, control(snapshot, '101').id), 'UIA_STALE_SNAPSHOT');
+      const replacement = capture(api, fixture.windowHandle);
+      assert.notEqual(snapshot.snapshotId, replacement.snapshotId);
+      actionFailed(api.invoke(snapshot.snapshotId, control(snapshot, '101').id), 'UIA_STALE_SNAPSHOT');
+    } finally {
+      other.close();
+    }
+  });
+
+  await t.test('refuses a retained element after the owning window destroys it', async () => {
+    const snapshot = capture(api, fixture.windowHandle);
+    const edit = control(snapshot, '102');
+    await fixture.destroyEdit();
+    actionFailed(api.setValue(snapshot.snapshotId, edit.id, 'should not arrive'), 'UIA_ELEMENT_UNAVAILABLE');
+    actionFailed(api.setValue(snapshot.snapshotId, edit.id, 'should not arrive'), 'UIA_STALE_SNAPSHOT');
+    assert.equal((await fixture.state()).editExists, false);
+  });
+});

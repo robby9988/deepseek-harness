@@ -10,6 +10,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyWindowsNodeApi } from './pe-node-api.mjs';
+import { verifyUiaNotice } from './uia-notices.mjs';
 
 export const root = fileURLToPath(new URL('..', import.meta.url));
 const packagesRoot = path.join(root, 'packages');
@@ -52,7 +54,7 @@ export function verifyPlatformBinaries(packageDir) {
   const prebuilds = readJson(path.join(packageDir, 'prebuilds.json'));
   const cpu = manifest.cpu?.[0];
   const os = manifest.os?.[0];
-  if (!(cpu in E_MACHINE) || !['linux', 'darwin'].includes(os)) {
+  if (!(cpu in E_MACHINE) || !['linux', 'darwin', 'win32'].includes(os)) {
     throw new Error(`${manifest.name}: unsupported or missing os/cpu metadata`);
   }
   if (prebuilds.platform !== `${os}-${cpu}`) {
@@ -67,13 +69,14 @@ export function verifyPlatformBinaries(packageDir) {
     if (declared.has(binary.path)) throw new Error(`${manifest.name}: duplicate binary path ${binary.path}`);
     declared.add(binary.path);
     const executable = binary.kind === 'static-musl' && binary.tool === 'landlock-run' && os === 'linux';
-    const addon = binary.kind === 'node-api' && binary.tool === 'flock' && binary.napi === 8;
+    const addon = binary.kind === 'node-api' && binary.napi === 8
+      && (os === 'win32' ? binary.tool === 'uia' : binary.tool === 'flock');
     if (!executable && !addon) throw new Error(`${manifest.name}: unsupported binary kind/tool/NAPI for ${binary.path}`);
     if (addon && os === 'linux' && !['glibc', 'musl'].includes(binary.libc)) {
       throw new Error(`${manifest.name}: Linux addon must declare glibc or musl`);
     }
-    if (addon && os === 'darwin' && binary.libc !== undefined) {
-      throw new Error(`${manifest.name}: macOS addon must not declare a Linux libc`);
+    if (addon && os !== 'linux' && binary.libc !== undefined) {
+      throw new Error(`${manifest.name}: ${os === 'darwin' ? 'macOS' : 'Windows'} addon must not declare a Linux libc`);
     }
 
     const file = path.join(packageDir, binary.path);
@@ -94,6 +97,8 @@ export function verifyPlatformBinaries(packageDir) {
       if (data.readUInt16LE(16) !== (executable ? 2 : 3)) {
         throw new Error(`${manifest.name}: ${binary.path} has the wrong ELF file type`);
       }
+    } else if (os === 'win32') {
+      verifyWindowsNodeApi(data, cpu, `${manifest.name}: ${binary.path}`);
     } else {
       const expectedCpu = cpu === 'x64' ? 0x01000007 : 0x0100000c;
       if (data.length < 32 || data.readUInt32LE(0) !== 0xfeedfacf) {
@@ -103,7 +108,7 @@ export function verifyPlatformBinaries(packageDir) {
         throw new Error(`${manifest.name}: ${binary.path} has the wrong Mach-O architecture or file type`);
       }
     }
-    if (addon && (!data.includes(Buffer.from('napi_register_module_v1'))
+    if (addon && os !== 'win32' && (!data.includes(Buffer.from('napi_register_module_v1'))
       || !data.includes(Buffer.from('node_api_module_get_api_version_v1')))) {
       throw new Error(`${manifest.name}: ${binary.path} does not export the Node-API entry points`);
     }
@@ -118,5 +123,6 @@ export function verifyPlatformBinaries(packageDir) {
   }
   const extra = files(path.join(packageDir, 'bin'), 'bin').filter((name) => !declared.has(name));
   if (extra.length) throw new Error(`${manifest.name}: undeclared bin/ files: ${extra.join(', ')}`);
+  if (os === 'win32') verifyUiaNotice(packageDir, root);
   return { name: manifest.name, count: declared.size };
 }

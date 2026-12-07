@@ -31,6 +31,8 @@ Mount the provider beside its consumers and start processes exactly as the subpr
 
 Load the provider in the same composition as its consumers. It has no config fields: every choice arrives on the spawn request, so deployment-varying decisions stay with the caller's configuration. `terminalEnvironment()` reads a nonempty `SHELL` on POSIX, falling back to the account login shell, or a nonempty `ComSpec` on Windows. Empty values are omitted so the consumer can choose its platform fallback.
 
+`supportsHostNodeWorkers` is true: managed workers use this Node host's executable and absolute module paths in the same execution environment. The [host worker guarantee](../../../docs/subsystems/subprocess.md#host-node-workers) does not change explicit spawn requests or process teardown requirements.
+
 ```yaml
 - name: '@deepseek-ai/dsh-subprocess-local'
 - name: '@deepseek-ai/dsh-bash-local'
