@@ -63,6 +63,24 @@ describe('spawn failure paths close their handles', () => {
     expect(closed).toEqual([1n, 2n, 3n, 4n, 5n, 6n])
   })
 
+  it('attempts every pipe close when one cleanup throws and preserves the CreateProcess error', () => {
+    const { api, closed, closeHandle } = pipeFailureApi()
+    closeHandle.mockImplementation((handle: NativePtr) => {
+      closed.push(handle as bigint)
+      if (closed.length === 1) throw new Error('first close failed')
+      return 1
+    })
+    let caught: unknown
+    try {
+      spawnPipedProcess(api, { command: 'probe.exe', args: [], cwd: 'C:\\', token })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toMatchObject({ api: 'CreateProcessAsUserW', win32Code: 5 })
+    expect(closeHandle).toHaveBeenCalledTimes(6)
+    expect(closed).toEqual([1n, 2n, 3n, 4n, 5n, 6n])
+  })
+
 })
 
 /** The stub the pipe-happy path needs: CreatePipe fills both out slots with fresh handles. */
@@ -118,20 +136,20 @@ describe('spawn pipe failures close their handles', () => {
     expect((caught as Win32Error).api).toBe('CreatePipe')
   })
 
-  it('reports a NULL pipe handle after CreatePipe succeeds', () => {
+  it('closes the known pipe end when CreatePipe succeeds with one NULL output', () => {
+    const closeHandle = vi.fn(() => 1)
     const api = {
-      createPipe: vi.fn(() => 1),
+      createPipe: vi.fn((readSlot: NativePtr) => {
+        koffi.encode(readSlot, PVOID, 30n)
+        return 1
+      }),
+      closeHandle,
       getLastError: vi.fn(() => 5),
       formatMessageW: vi.fn(() => 0),
     } as unknown as Win32ProcessBindings
-    let caught: unknown
-    try {
-      spawnPipedProcess(api, { command: 'probe.exe', args: [], cwd: 'C:\\', token })
-    } catch (error) {
-      caught = error
-    }
-    expect(caught).toBeInstanceOf(Win32Error)
-    expect((caught as Win32Error).api).toBe('CreatePipe')
+    expect(() => spawnPipedProcess(api, { command: 'probe.exe', args: [], cwd: 'C:\\', token }))
+      .toThrow(/null read or write handle/u)
+    expect(closeHandle).toHaveBeenCalledOnceWith(30n)
   })
 
   it('reports a SetHandleInformation failure', () => {
@@ -144,6 +162,26 @@ describe('spawn pipe failures close their handles', () => {
     }
     expect(caught).toBeInstanceOf(Win32Error)
     expect((caught as Win32Error).api).toBe('SetHandleInformation')
+  })
+
+  it('terminates a created child and closes every remaining owner when a parent pipe close fails', () => {
+    const closed: bigint[] = []
+    const closeHandle = vi.fn((handle: NativePtr) => {
+      closed.push(handle as bigint)
+      return closed.length === 1 ? 0 : 1
+    })
+    const terminateProcess = vi.fn(() => 1)
+    const { api } = pipeOkApi({ closeHandle, terminateProcess })
+    let caught: unknown
+    try {
+      spawnPipedProcess(api, { command: 'probe.exe', args: [], cwd: 'C:\\', token })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toMatchObject({ api: 'CloseHandle', win32Code: 5 })
+    expect(terminateProcess).toHaveBeenCalledOnceWith(200n, 1)
+    expect(closed).toEqual([1n, 2n, 3n, 4n, 5n, 6n, 200n, 201n])
+    expect(new Set(closed).size).toBe(closed.length)
   })
 
   it('rejects NULL process/thread handles after a successful spawn', () => {

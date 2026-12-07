@@ -130,10 +130,6 @@ function attemptCleanup(operation: () => void, failures: unknown[]): void {
   }
 }
 
-function closeBestEffort(api: Win32ProcessBindings, handle: NativePtr | null | undefined): void {
-  if (!isNullPtr(handle)) api.closeHandle(handle)
-}
-
 /** Check a cleanup BOOL without allowing it to replace an earlier operation error. */
 function closeHandleChecked(api: Win32ProcessBindings, handle: NativePtr | null | undefined): void {
   if (!isNullPtr(handle) && api.closeHandle(handle) === 0) throwLastError(api, 'CloseHandle')
@@ -152,34 +148,61 @@ function restoreInheritanceChecked(api: Win32ProcessBindings, handle: NativePtr)
 function createPipe(api: Win32ProcessBindings, owned: Set<NativePtr>): PipePair {
   const readSlot = allocPtrSlot()
   let writeSlot: NativePtr | undefined
+  let pair: PipePair | undefined
+  let operationFailed = false
+  let operationError: unknown
   try {
     writeSlot = allocPtrSlot()
     if (api.createPipe(readSlot, writeSlot, null, 0) === 0) throwLastError(api, 'CreatePipe')
-    const read = decodePtr(readSlot)
-    const write = decodePtr(writeSlot)
-    if (read === null || write === null) {
-      closeBestEffort(api, read)
-      closeBestEffort(api, write)
-      throwLastError(api, 'CreatePipe', 'null pipe handle')
+    let read: NativePtr | null = null
+    let write: NativePtr | null = null
+    let decodeFailed = false
+    let decodeError: unknown
+    try {
+      read = decodePtr(readSlot)
+      if (read !== null) owned.add(read)
+    } catch (error) {
+      decodeFailed = true
+      decodeError = error
     }
-    owned.add(read)
-    owned.add(write)
-    return { read, write }
-  } finally {
-    freeNative(writeSlot)
-    requireKoffi().free(readSlot)
+    try {
+      write = decodePtr(writeSlot)
+      if (write !== null) owned.add(write)
+    } catch (error) {
+      if (!decodeFailed) {
+        decodeFailed = true
+        decodeError = error
+      }
+    }
+    if (decodeFailed) throw decodeError
+    if (read === null || write === null) {
+      throw new Error('CreatePipe succeeded but returned a null read or write handle')
+    }
+    pair = { read, write }
+  } catch (error) {
+    operationFailed = true
+    operationError = error
   }
+  const cleanupFailures: unknown[] = []
+  attemptCleanup(() => { freeNative(writeSlot) }, cleanupFailures)
+  attemptCleanup(() => { freeNative(readSlot) }, cleanupFailures)
+  if (operationFailed) throw operationError
+  if (cleanupFailures.length > 0) throw cleanupFailures[0]
+  if (pair === undefined) throw new Error('CreatePipe completed without a pipe pair')
+  return pair
 }
 
 function closeOwned(api: Win32ProcessBindings, owned: Set<NativePtr>, handle: NativePtr): void {
   /* v8 ignore next -- each successfully decoded pipe end is uniquely owned. */
   if (!owned.delete(handle)) return
-  api.closeHandle(handle)
+  closeHandleChecked(api, handle)
 }
 
-function closeAllOwned(api: Win32ProcessBindings, owned: Set<NativePtr>): void {
-  for (const handle of owned) api.closeHandle(handle)
-  owned.clear()
+function closeAllOwned(api: Win32ProcessBindings, owned: Set<NativePtr>, failures: unknown[]): void {
+  for (const handle of [...owned]) {
+    owned.delete(handle)
+    attemptCleanup(() => { closeHandleChecked(api, handle) }, failures)
+  }
 }
 
 function createRestrictedProcess(
@@ -222,6 +245,10 @@ export function spawnPipedProcess(
   const owned = new Set<NativePtr>()
   let startupInfo: NativePtr | undefined
   let processInfo: NativePtr | undefined
+  let processHandle: NativePtr | null = null
+  let result: SpawnedPipedProcess | undefined
+  let operationFailed = false
+  let operationError: unknown
   try {
     const stdIn = createPipe(api, owned)
     const stdOut = createPipe(api, owned)
@@ -258,32 +285,52 @@ export function spawnPipedProcess(
       throwWin32(api, 'CreateProcessAsUserW', win32Code, `command: ${options.command}, cwd: ${options.cwd}`)
     }
     const info = decodeProcessInfo(processInfo)
+    if (info.hProcess !== null) {
+      processHandle = info.hProcess
+      owned.add(info.hProcess)
+    }
+    if (info.hThread !== null) owned.add(info.hThread)
     if (info.hProcess === null || info.hThread === null) {
-      if (info.hProcess !== null) api.terminateProcess(info.hProcess, 1)
-      closeBestEffort(api, info.hThread)
-      closeBestEffort(api, info.hProcess)
       throw new Error(`CreateProcessAsUserW succeeded but returned null process/thread handles (pid ${info.dwProcessId})`)
     }
     closeOwned(api, owned, stdIn.read)
     closeOwned(api, owned, stdIn.write)
     closeOwned(api, owned, stdOut.write)
     closeOwned(api, owned, stdErr.write)
-    closeBestEffort(api, info.hThread)
-    owned.delete(stdOut.read)
-    owned.delete(stdErr.read)
-    return {
+    closeOwned(api, owned, info.hThread)
+    result = {
       pid: info.dwProcessId,
       process: info.hProcess,
       stdoutRead: stdOut.read,
       stderrRead: stdErr.read,
     }
   } catch (error) {
-    closeAllOwned(api, owned)
-    throw error
-  } finally {
-    freeNative(processInfo)
-    freeNative(startupInfo)
+    operationFailed = true
+    operationError = error
   }
+  const cleanupFailures: unknown[] = []
+  attemptCleanup(() => { freeNative(processInfo) }, cleanupFailures)
+  attemptCleanup(() => { freeNative(startupInfo) }, cleanupFailures)
+  if (!operationFailed && cleanupFailures.length > 0) {
+    operationFailed = true
+    operationError = cleanupFailures[0]
+  }
+  if (!operationFailed && result === undefined) {
+    operationFailed = true
+    operationError = new Error('spawnPipedProcess completed without a result')
+  }
+  if (operationFailed) {
+    if (processHandle !== null) {
+      attemptCleanup(() => { terminateProcessChecked(api, processHandle as NativePtr) }, cleanupFailures)
+    }
+    closeAllOwned(api, owned, cleanupFailures)
+    throw operationError
+  }
+  if (result === undefined) throw new Error('spawnPipedProcess result invariant violated')
+  owned.delete(result.process)
+  owned.delete(result.stdoutRead)
+  owned.delete(result.stderrRead)
+  return result
 }
 
 /**

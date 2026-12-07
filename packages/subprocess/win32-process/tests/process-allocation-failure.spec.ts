@@ -79,6 +79,35 @@ describe('spawnInheritedJobProcess allocation cleanup', () => {
 })
 
 describe('shared process allocation cleanup', () => {
+  it('attempts both pipe-slot frees and closes decoded handles when one free throws', () => {
+    let nextHandle = 10n
+    const closeHandle = vi.fn(() => 1)
+    const api = {
+      createPipe: vi.fn((readSlot: NativePtr, writeSlot: NativePtr) => {
+        koffi.encode(readSlot, PVOID, nextHandle++)
+        koffi.encode(writeSlot, PVOID, nextHandle++)
+        return 1
+      }),
+      closeHandle,
+    } as unknown as Win32ProcessBindings
+    const nativeFree = koffi.free
+    const cleanupError = new Error('pipe slot free failed')
+    const free = vi.spyOn(koffi, 'free').mockImplementation((pointer) => {
+      nativeFree(pointer)
+      if (free.mock.calls.length === 1) throw cleanupError
+    })
+    expect(() => spawnPipedProcess(api, {
+      command: 'cmd.exe',
+      args: [],
+      cwd: 'C:\\',
+      token: 70n as NativePtr,
+    })).toThrow(cleanupError)
+    expect(free).toHaveBeenCalledTimes(2)
+    expect(closeHandle).toHaveBeenCalledTimes(2)
+    expect(closeHandle).toHaveBeenNthCalledWith(1, 10n)
+    expect(closeHandle).toHaveBeenNthCalledWith(2, 11n)
+  })
+
   it('frees pipe slots and process structs after a successful piped spawn', () => {
     let nextHandle = 10n
     const api = {
