@@ -63,6 +63,8 @@ sandbox.dispose() // revokes the revocable (temp) grant and label, keeps the sta
 rmSync(tempDir, { recursive: true, force: true })
 ```
 
+Repeated or concurrent `child.wait()` calls reuse the same process-wait outcome, including rejection. With inherited stdio, the Job-close attempt is part of that shared outcome and runs once even when the process wait fails. A failed Job close rejects a successful wait; if both fail, the process-wait error is retained. Piped stdio drains both pipes before starting the blocking process wait. A rejected wait does not establish that the child exited; call `dispose()` only after all children have exited.
+
 The workspace security descriptor edits are granted standing — `dispose()` leaves them, because they are the cross-instance reuse cache — while the distinct temp SID is granted revocably. Each grant is one call carrying the capability-SID allow ACE, the ambient-delete deny, and the Low no-write-up label. The server-side counterpart is the `AclWriteGrant` class: `add(path, standing)` per directory, and `dispose()` revokes the revocable paths and frees the SIDs.
 
 ### What confinement gives you

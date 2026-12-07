@@ -63,6 +63,8 @@ sandbox.dispose() // revokes the revocable (temp) grant and label, keeps the sta
 rmSync(tempDir, { recursive: true, force: true })
 ```
 
+重复或并发调用 `child.wait()` 会复用同一次进程等待的结果，包括失败。继承 stdio 时，关闭 Job 的尝试也属于这次共享操作，即使进程等待失败，也只执行一次。进程等待成功后，关闭 Job 失败会使 `wait()` 拒绝；两者都失败时，保留进程等待的错误。管道 stdio 会先读完两个管道，再开始阻塞式进程等待。`wait()` 拒绝并不代表子进程已经退出；只有所有子进程都退出后，才能调用 `dispose()`。
+
 工作区的安全描述符改动以常驻方式授予——`dispose()` 保留它们，因为它们是跨实例的复用缓存——而不同的临时 SID 以可回收方式授予。每次授权就是一次调用，同时携带能力 SID 允许 ACE、环境性删除拒绝与 Low 禁止上调标签。服务端对应实现是 `AclWriteGrant` 类：每个目录一次 `add(path, standing)`，`dispose()` 撤销可回收路径并释放各 SID。
 
 ### 隔离给你带来什么
