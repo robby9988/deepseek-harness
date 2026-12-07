@@ -37,6 +37,41 @@ pub(crate) fn restore_inherited_flags<T: Copy, E>(
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SuspendedRollbackFailure {
+    TerminateProcess(u32),
+    WaitForSingleObject(u32),
+}
+
+impl std::fmt::Display for SuspendedRollbackFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TerminateProcess(code) => write!(formatter, "TerminateProcess failed (Win32 {code})"),
+            Self::WaitForSingleObject(code) => write!(formatter, "WaitForSingleObject failed or returned status {code}"),
+        }
+    }
+}
+
+/// Request termination and wait for the process object to become signalled.
+/// A failed terminate call is harmless only when the subsequent wait confirms exit.
+pub(crate) fn settle_suspended_process(
+    terminate: impl FnOnce() -> Result<(), u32>,
+    wait: impl FnOnce() -> Result<(), u32>,
+) -> Vec<SuspendedRollbackFailure> {
+    let terminate_error = terminate().err();
+    match wait() {
+        Ok(()) => Vec::new(),
+        Err(wait_code) => {
+            let mut failures = Vec::new();
+            if let Some(code) = terminate_error {
+                failures.push(SuspendedRollbackFailure::TerminateProcess(code));
+            }
+            failures.push(SuspendedRollbackFailure::WaitForSingleObject(wait_code));
+            failures
+        }
+    }
+}
+
 /// Decode an explicitly terminated UTF-16LE value without Unicode replacement.
 fn wide(bytes: &[u8], environment: bool) -> napi::Result<Vec<u16>> {
     if !bytes.len().is_multiple_of(2) {
@@ -136,5 +171,50 @@ mod tests {
         );
         assert_eq!(calls, [(1, 0), (2, 1)]);
         assert!(handles.is_empty());
+    }
+
+    #[test]
+    fn suspended_rollback_wait_confirms_exit_when_termination_reports_already_exited() {
+        let failures = settle_suspended_process(
+            || Err(5),
+            || Ok(()),
+        );
+        assert!(failures.is_empty());
+    }
+
+    #[test]
+    fn suspended_rollback_reports_termination_and_wait_failures() {
+        let failures = settle_suspended_process(
+            || Err(5),
+            || Err(6),
+        );
+        assert_eq!(
+            failures,
+            [
+                SuspendedRollbackFailure::TerminateProcess(5),
+                SuspendedRollbackFailure::WaitForSingleObject(6),
+            ]
+        );
+    }
+
+    #[test]
+    fn suspended_rollback_reports_wait_failure_after_successful_termination() {
+        let failures = settle_suspended_process(
+            || Ok(()),
+            || Err(87),
+        );
+        assert_eq!(
+            failures,
+            [SuspendedRollbackFailure::WaitForSingleObject(87)]
+        );
+    }
+
+    #[test]
+    fn suspended_rollback_has_no_failure_when_termination_and_wait_succeed() {
+        let failures = settle_suspended_process(
+            || Ok(()),
+            || Ok(()),
+        );
+        assert!(failures.is_empty());
     }
 }
