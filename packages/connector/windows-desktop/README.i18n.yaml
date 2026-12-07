@@ -3,35 +3,38 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/connector/windows-desktop/README.md
 /:
-  en: 104779c82f24bc81
-  zh: d5756c1c316652c3
+  en: e0541f69320e0796
+  zh: 45fad39e36810c40
 /deepseek-ai-dsh-windows-desktop:
   en: 9d8449f62f7d9337
   zh: 01caf6afe8a3d99b
 /deepseek-ai-dsh-windows-desktop/summary:
-  en: 7c47226d646d1d69
-  zh: dde4e39e9153df4e
+  en: 496ad802a28ec9c3
+  zh: d1cd1e948fc74dad
 /deepseek-ai-dsh-windows-desktop/table-of-contents:
   en: d152484eb41ac6b4
   zh: 5acc0d3807846b6e
 /deepseek-ai-dsh-windows-desktop/use-this-package:
-  en: b06115e54f246b4c
-  zh: c4980cfac31051ff
+  en: 0ba3fd42ff70db8e
+  zh: 6bdc415f67ed9679
 /deepseek-ai-dsh-windows-desktop/use-this-package/settings-and-approvals:
-  en: af680fae95ef1318
-  zh: 07a75263453ccd53
+  en: 1dcef4b9d94d2066
+  zh: 7f0e13326a8fc15c
+/deepseek-ai-dsh-windows-desktop/use-this-package/ui-automation-control-trees:
+  en: 6c724e2539e3d841
+  zh: c04da7f02d971422
 /deepseek-ai-dsh-windows-desktop/use-this-package/attached-documents-and-clipboard-content:
-  en: 9eb8a595deea5027
-  zh: 408251514836cb45
+  en: 971aa9c871efc5bc
+  zh: 88110835881618a2
 /deepseek-ai-dsh-windows-desktop/use-this-package/failure-and-recovery:
-  en: be4497af3d29292e
-  zh: 571d0336a0e64cd2
+  en: 8552754901897935
+  zh: 4bebfae9f6c4d313
 /deepseek-ai-dsh-windows-desktop/understand-the-implementation:
-  en: 525daaedf48ccfbe
-  zh: cabd2ef22eddc574
+  en: 23332c32ada192bc
+  zh: 9f394bdfcf3fe01e
 /deepseek-ai-dsh-windows-desktop/further-exploration:
-  en: b4d5dc8bdacef230
-  zh: 46de25624371b93a
+  en: 0f02e408c6ae9e2f
+  zh: 117c91ae4add47b4
 /deepseek-ai-dsh-windows-desktop/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -39,20 +42,20 @@
   en: b522165e35f87470
   zh: 01a31c1657f6a1ea
 /deepseek-ai-dsh-windows-desktop/model-experience/installed-desktop-tools/what-the-model-sees:
-  en: 9e27282ab6396da8
-  zh: 446664b4aa9ff7c1
+  en: 26bbd794277d3e92
+  zh: ce5c7ce75b7392f4
 /deepseek-ai-dsh-windows-desktop/model-experience/installed-desktop-tools/token-effect:
-  en: 6c35b19148e3c883
-  zh: 4b6bc321001d016a
+  en: 2a66e97e3bd41497
+  zh: be4593a1be8d8e6e
 /deepseek-ai-dsh-windows-desktop/model-experience/installed-desktop-tools/kv-cache-effect:
-  en: 0dcdbefc371b0dce
-  zh: 87b7a07be0f2d5ec
+  en: ac51bfe1dbdc27c7
+  zh: ff44282facca9b30
 /deepseek-ai-dsh-windows-desktop/model-experience/desktop-operation-results:
   en: 7747d6e0774ec657
   zh: 2ca821bbc7015df8
 /deepseek-ai-dsh-windows-desktop/model-experience/desktop-operation-results/what-the-model-sees:
-  en: 7fe169472684d00d
-  zh: db2a8bf170af99f0
+  en: 9c869eb296bc700e
+  zh: 9d3ab7dd4943ead4
 /deepseek-ai-dsh-windows-desktop/model-experience/desktop-operation-results/token-effect:
   en: 6e9f9c48cdbeeb74
   zh: 405e12084ae9ffdf
@@ -60,8 +63,8 @@
   en: cca79d53dea1ab37
   zh: 136d11371241f057
 /deepseek-ai-dsh-windows-desktop/known-limitations-and-deferred-work:
-  en: b9aed3397fe2a2df
-  zh: ddc2e1fc39f83318
+  en: ca11a9ae68e66f46
+  zh: 994ef0eb7d300fee
 /deepseek-ai-dsh-windows-desktop/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: bd8a8936229e035e

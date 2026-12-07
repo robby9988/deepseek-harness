@@ -1,4 +1,4 @@
-/** Opt-in desktop tools with isolated, managed STA workers on Windows. */
+/** Opt-in Windows desktop tools with separate managed Office STA and native UIA helpers. */
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
@@ -29,6 +29,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.effect(() => () => { lifecycle.abort(new WindowsDesktopError('Windows desktop plugin unloaded.', 'WINDOWS_DESKTOP_DISPOSED')) })
   const environment = await ctx.subprocess.terminalEnvironment(lifecycle.signal)
   if (environment.platform !== 'windows') return
+  if (resolved.uia.enabled && !ctx.subprocess.supportsHostNodeWorkers) {
+    throw new WindowsDesktopError(
+      'UI Automation requires a host-local subprocess provider with access to the installed native addon.',
+      'WINDOWS_DESKTOP_UNAVAILABLE',
+    )
+  }
 
   const probe = new DesktopWorker(ctx.subprocess, resolved)
   ctx.effect(() => () => probe.dispose())
@@ -44,9 +50,23 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
   lifecycle.signal.throwIfAborted()
 
-  const workers = new Map<Agent, DesktopWorker>()
+  if (resolved.uia.enabled) {
+    const uiaProbe = new DesktopWorker(ctx.subprocess, resolved, 'uia')
+    ctx.effect(() => () => uiaProbe.dispose())
+    try {
+      const value = await uiaProbe.request('uia_capabilities', {}, lifecycle.signal)
+      if (value.uia !== true) {
+        throw new WindowsDesktopError('Invalid native UIA capability response.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR')
+      }
+    } finally {
+      await uiaProbe.dispose()
+    }
+    lifecycle.signal.throwIfAborted()
+  }
+
+  const workers = new Map<Agent, Map<'office' | 'uia', DesktopWorker>>()
   ctx.effect(() => async () => {
-    const owned = [...workers.values()]
+    const owned = [...workers.values()].flatMap(group => [...group.values()])
     const results = await Promise.allSettled(owned.map(worker => worker.dispose()))
     workers.clear()
     const errors: unknown[] = []
@@ -57,18 +77,26 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   })
   registerDesktopTools(ctx, resolved, capabilities, (operation, args, signal, owner) => {
     lifecycle.signal.throwIfAborted()
-    let worker = workers.get(owner)
-    if (worker === undefined) {
-      worker = new DesktopWorker(ctx.subprocess, resolved)
-      workers.set(owner, worker)
-      const owned = worker
+    let group = workers.get(owner)
+    if (group === undefined) {
+      group = new Map()
+      workers.set(owner, group)
+      const owned = group
       owner.ctx.effect(() => async () => {
         try {
-          await owned.dispose()
+          const outcomes = await Promise.allSettled([...owned.values()].map(worker => worker.dispose()))
+          const failures = outcomes.filter(outcome => outcome.status === 'rejected').map(outcome => outcome.reason)
+          if (failures.length > 0) throw new AggregateError(failures, 'Agent desktop workers did not all exit')
         } finally {
           if (workers.get(owner) === owned) workers.delete(owner)
         }
       })
+    }
+    const kind = operation.startsWith('uia_') ? 'uia' : 'office'
+    let worker = group.get(kind)
+    if (worker === undefined) {
+      worker = new DesktopWorker(ctx.subprocess, resolved, kind)
+      group.set(kind, worker)
     }
     return worker.request(operation, args, signal)
   }, lifecycle.signal)

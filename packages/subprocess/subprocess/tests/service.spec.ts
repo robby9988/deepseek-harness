@@ -7,6 +7,7 @@ import type {
   SubprocessOutputRead,
   SubprocessSpawnSpec,
   SubprocessTerminalHandle,
+  SubprocessTerminalEnvironment,
   SubprocessTerminalSpawnSpec,
 } from '@deepseek-ai/dsh-subprocess'
 
@@ -16,7 +17,7 @@ import type {
  * is all an implementation owes the abstract class.
  */
 class StubSubprocessRuntime extends SubprocessRuntime {
-  async terminalEnvironment() { return { platform: 'posix' as const } }
+  async terminalEnvironment(): Promise<SubprocessTerminalEnvironment> { return { platform: 'posix' } }
   async resolveExecutable(command: string): Promise<string> {
     return `/bin/${command}`
   }
@@ -54,6 +55,20 @@ class StubSubprocessRuntime extends SubprocessRuntime {
 }
 
 describe('SubprocessRuntime seam', () => {
+  it.each(['posix', 'windows'] as const)('does not infer host Node worker support from a %s provider', async (platform) => {
+    class OtherWorldRuntime extends StubSubprocessRuntime {
+      override async terminalEnvironment(): Promise<SubprocessTerminalEnvironment> { return { platform } }
+    }
+    const ctx = new Context()
+    const fiber = await ctx.plugin(OtherWorldRuntime)
+    try {
+      await expect(ctx.subprocess.terminalEnvironment()).resolves.toEqual({ platform })
+      expect(ctx.subprocess.supportsHostNodeWorkers).toBe(false)
+    } finally {
+      await fiber.dispose()
+    }
+  })
+
   it('a concrete subclass registers as ctx.subprocess and serves the abstract API', async () => {
     const ctx = new Context()
     await ctx.plugin(StubSubprocessRuntime)

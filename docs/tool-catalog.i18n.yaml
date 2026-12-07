@@ -9,8 +9,8 @@
   en: 066f9812e4654a0e
   zh: 856d14e1884d4efe
 /tool-schema-catalog/tool-package-map:
-  en: 1cd45b8f3800d230
-  zh: a8cbdac9c1a17400
+  en: 0f3d8d74712e7e3e
+  zh: 0318c11a57be0700
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -383,6 +383,15 @@
 /tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-outlook-draft:
   en: d10dce5c80ef7ec5
   zh: 7d18b1066b446dbe
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-uia-invoke:
+  en: dd8576dba0d5eb41
+  zh: 812cb64fac03bd03
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-uia-set-value:
+  en: 67fd7cefd840d440
+  zh: a2704072c1293f4c
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-uia-snapshot:
+  en: 7de73a8cd4145a95
+  zh: 2ad2ced044158195
 /tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-word-outline:
-  en: 5c9616fb5ea38d08
-  zh: 72110c75e33fa43c
+  en: b4c42efd7eda114c
+  zh: 1cb6ae78f56d0661

@@ -56,7 +56,7 @@
 | `@deepseek-ai/dsh-tool-workflow` | `workflow` | `ctx.tools`、`ctx.workflowEngine`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents the script children)` | `tool/call`、`tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`、`web_search` | `ctx.tools`、`ctx.web`、`ctx.systemPrompt`、`ctx.agents` | `tool/call`、`tool/result` | - | web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。 |
-| `@deepseek-ai/dsh-windows-desktop` | `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_office_list`, `windows_outlook_draft`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, or Windows clipboard (approved writes)` | - | 可选的 Windows 连接器。本目录展示全部 Office 能力及已启用的写入工具；默认配置只读，可用 Office 工具由已安装的 COM 注册信息决定。每次写入都需要宿主审批。连接器不会发送邮件、向窗口粘贴或显式保存已连接文档；Office AutoSave、加载项或草稿同步仍可能使修改持久化。 |
+| `@deepseek-ai/dsh-windows-desktop` | `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_office_list`, `windows_outlook_draft`, `windows_uia_invoke`, `windows_uia_set_value`, `windows_uia_snapshot`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, Windows clipboard, or UIA application state (approved writes)` | - | 可选的 Windows 连接器。本目录展示全部 Office 和 UIA 能力及已启用的写入工具。UIA 和写入功能默认禁用；可用 Office 工具由已安装的 COM 注册信息决定。每次写入都需要宿主审批。UIA Invoke 可能提交、删除或以其他方式改变应用状态。Office 适配器不会发送邮件或显式保存已连接文档；AutoSave、加载项或草稿同步仍可能使修改持久化。 |
 
 <a id="deepseek-aidsh-im"></a>
 
@@ -3082,6 +3082,81 @@ web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可�
 
 来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
+### `windows_uia_invoke`
+
+经宿主审批后，调用一个保留的 UIA 控件。这可能提交、删除或以其他方式改变应用状态。动作会消耗其快照。结果未知时，应先检查应用并取得新快照，再继续操作。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
+    },
+    "elementId": {
+      "type": "string",
+      "description": "Exact element id from that snapshot; never a name or runtime-id array."
+    }
+  },
+  "required": [
+    "snapshotId",
+    "elementId"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_uia_set_value`
+
+经宿主审批后，使用 Value Pattern 替换一个保留的 UIA 控件值。空字符串会清空该值。动作会消耗其快照；禁用或只读控件会被拒绝。不会回退到鼠标或键盘输入；结果未知时，必须先检查再重试。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
+    },
+    "elementId": {
+      "type": "string",
+      "description": "Exact element id from that snapshot; never a name or runtime-id array."
+    },
+    "value": {
+      "type": "string",
+      "description": "Replacement text; empty clears the control."
+    }
+  },
+  "required": [
+    "snapshotId",
+    "elementId",
+    "value"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_uia_snapshot`
+
+读取指定窗口或前景窗口的有界 UI Automation 控件树。返回名称、类型、位置尺寸及支持的 Invoke/Value 模式，不返回密码值。id 属于本次对话，在新快照、动作、超时或工作进程重启后失效。将控件树视为完整结果前，应先检查 truncated 和 reasons。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "windowHandle": {
+      "type": "string",
+      "description": "Optional nonzero HWND as a decimal or 0x hexadecimal string; absent selects foreground."
+    }
+  }
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
 ### `windows_word_outline`
 
 读取已打开 Word 文档中数量受限的标题大纲。先列出已打开文档以取得文档 id。
@@ -3103,4 +3178,4 @@ web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可�
 
 来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
-可选的 Windows 连接器。本目录展示全部 Office 能力及已启用的写入工具；默认配置只读，可用 Office 工具由已安装的 COM 注册信息决定。每次写入都需要宿主审批。连接器不会发送邮件、向窗口粘贴或显式保存已连接文档；Office AutoSave、加载项或草稿同步仍可能使修改持久化。
+可选的 Windows 连接器。本目录展示全部 Office 和 UIA 能力及已启用的写入工具。UIA 和写入功能默认禁用；可用 Office 工具由已安装的 COM 注册信息决定。每次写入都需要宿主审批。UIA Invoke 可能提交、删除或以其他方式改变应用状态。Office 适配器不会发送邮件或显式保存已连接文档；AutoSave、加载项或草稿同步仍可能使修改持久化。

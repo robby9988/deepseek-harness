@@ -1,5 +1,5 @@
 ---
-description: "为 Linux 进程隔离与 POSIX 会话写锁提供预编译系统原语。"
+description: "为 Linux 隔离、POSIX 会话锁与 Windows UI Automation 提供预编译系统原语。"
 kind: "package-library"
 ---
 # @deepseek-ai/node-addon-system
@@ -8,7 +8,7 @@ kind: "package-library"
 
 ## Summary
 
-使用 Linux `landlock-run` 可执行文件限制子进程，或通过 `./flock` 入口获取 POSIX 写锁。平台包包含预编译二进制；消费方安装时不会构建原生代码。Landlock 策略与会话生命周期仍由调用方负责。
+使用 Linux `landlock-run` 可执行文件限制子进程，通过 `./flock` 入口获取 POSIX 写锁，或通过 `./uia` 有界检查 Windows 控件并执行显式操作。平台包包含预编译二进制；消费方安装时不会构建原生代码。Landlock 策略与会话生命周期仍由调用方负责。
 
 ## Table of Contents
 
@@ -24,15 +24,17 @@ kind: "package-library"
 
 `@deepseek-ai/node-addon-system/flock` 导出 `tryLockExclusive(fd): Promise<void>`。在调用完成前保持描述符打开。获取操作使用非阻塞独占 flock；发生竞争时，返回的 Promise 会以 `EAGAIN` 或 `EWOULDBLOCK` 拒绝，关闭该打开文件描述的最后一个描述符即释放锁。参见[入口 README](packages/entry/README.zh.md)。
 
-导入任一入口都不会加载 addon。Landlock 可执行文件缺失时探测为不可用；flock 绑定缺失时拒绝获取。两条路径都不会进行编译，也不会静默允许不受支持的行为。
+导入任意入口都不会加载 addon。Landlock 可执行文件缺失时探测为不可用；flock 绑定缺失时拒绝获取。这些入口都不会进行编译，也不会静默允许不受支持的行为。
+
+独立的 `@deepseek-ai/node-addon-system/uia` 入口持有 Windows UI Automation 会话。[UIA 参考](docs/uia.md)定义线程、有界读取、显式操作以及实现硬超时所需的进程隔离。
 
 ## Support
 
-Linux x64/arm64 包包含静态 Landlock 可执行文件，以及分别用于 glibc/musl 的 `system.node` 文件。macOS x64/arm64 包仅包含 `system.node`。Landlock 还需要支持强制执行的 Linux 内核；Windows 使用 Harness 既有锁实现。[支持矩阵](docs/support-matrix.md) 指定构建者与验证负责人。
+Linux x64/arm64 包包含静态 Landlock 可执行文件，以及分别用于 glibc/musl 的 `system.node` 文件。macOS x64/arm64 包仅包含 `system.node`。Windows x64/arm64 包包含 `uia.node`；Windows 锁仍使用 Harness 既有实现。Landlock 还需要支持强制执行的 Linux 内核。[支持矩阵](docs/support-matrix.md) 指定构建者与验证负责人。
 
 ## Development
 
-在本目录运行 `pnpm build:ts` 构建入口、`pnpm build:native` 构建当前宿主声明的原生产物、`pnpm build:test-oracle` 构建独立的 flock 系统调用 fixture（测试前置数据）。随后用 `pnpm test` 验证入口、锁、打包及可用的内核行为。Linux 完整构建需要 musl-gcc；macOS 使用 cc。根目录 `pnpm run build:native-system` 只构建源码测试所需的当前宿主 addon。
+在本目录运行 `pnpm build:ts` 构建入口、`pnpm build:native` 构建当前宿主声明的原生产物。在 Linux/macOS 上，先用 `pnpm build:test-oracle` 构建独立的 flock 系统调用 fixture（测试前置数据），再运行 `pnpm test`。Linux 完整构建需要 musl-gcc；macOS 使用 cc。Windows 使用固定版本的 Rust 和 MSVC；其原生工作流会构建并强制使用自有 Win32 测试窗口。参见 [UIA 验证命令](docs/uia.md#verification)与[发布预检](docs/release.md#preflight)。根目录 `pnpm run build:native-system` 只构建源码测试所需的当前宿主 addon。
 
 [架构](docs/architecture.md)、[打包](docs/packaging.md)和[发布流程](docs/release.md)分别负责实现与发布细节。
 

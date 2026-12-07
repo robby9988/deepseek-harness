@@ -148,6 +148,73 @@ export function registerDesktopTools(
     return invoke(operation, args, combined, agent)
   }
 
+  if (config.uia.enabled) {
+    const target = {
+      snapshotId: { type: 'string', required: true, description: 'Snapshot id returned by windows_uia_snapshot in this conversation.' },
+      elementId: { type: 'string', required: true, description: 'Exact element id from that snapshot; never a name or runtime-id array.' },
+    } as const
+    const validateTarget = (args: { snapshotId: string; elementId: string }): void => {
+      for (const [field, value] of Object.entries(args)) {
+        if (!/^[A-Za-z0-9._:-]{1,256}$/.test(value)) invalid(`${field} must be an opaque UIA identity from the current snapshot`)
+      }
+    }
+    ctx.tools.register(defineTool({
+      name: 'windows_uia_snapshot',
+      description: 'Read a bounded UI Automation control tree for a window or the foreground window. '
+        + 'Returns names, types, bounds and supported Invoke/Value patterns, never password values. '
+        + 'Ids belong to this conversation and expire after a new snapshot, an action, timeout or worker restart. '
+        + 'Check truncated and reasons before treating the tree as complete.',
+      parameters: {
+        windowHandle: { type: 'string', description: 'Optional nonzero HWND as a decimal or 0x hexadecimal string; absent selects foreground.' },
+      },
+      output: OUTPUT,
+      execute: (args, exec) => {
+        if (args.windowHandle !== undefined) {
+          if (!/^(?:0x[0-9a-fA-F]{1,16}|[0-9]{1,20})$/.test(args.windowHandle)
+            || BigInt(args.windowHandle) === 0n || BigInt(args.windowHandle) > 0xffffffffffffffffn) {
+            invalid('windowHandle must be a nonzero 64-bit HWND string')
+          }
+        }
+        return dispatch('uia_snapshot', args.windowHandle === undefined ? {} : { windowHandle: args.windowHandle }, exec)
+      },
+      presentCall: args => ({ card: 'generic', title: 'Windows UIA controls', kind: 'read', rawInput: args }),
+    }))
+    if (config.enableMutations) {
+      ctx.tools.register(defineTool({
+        name: 'windows_uia_invoke',
+        description: 'After host approval, invoke one retained UIA control. This can submit, delete or otherwise change application state. '
+          + 'The action consumes its snapshot. On an unknown outcome, inspect the application and obtain a new snapshot before continuing.',
+        parameters: target,
+        output: OUTPUT,
+        execute: (args, exec) => {
+          validateTarget(args)
+          return mutate('uia_invoke', { snapshotId: args.snapshotId, elementId: args.elementId }, exec, {
+            en: `Allow invoking UIA control ${JSON.stringify(args.elementId)}? It may submit or change application data.`,
+            zh: `是否允许调用 UIA 控件 ${JSON.stringify(args.elementId)}？该动作可能提交或修改应用数据。`,
+          })
+        },
+        presentCall: args => ({ card: 'generic', title: 'Invoke Windows control', rawInput: args }),
+      }))
+      ctx.tools.register(defineTool({
+        name: 'windows_uia_set_value',
+        description: 'After host approval, replace a retained UIA control value using Value Pattern. '
+          + 'An empty string clears the value. The action consumes its snapshot; disabled or read-only controls are rejected. '
+          + 'No mouse or keyboard fallback is used, and unknown outcomes must be inspected before retrying.',
+        parameters: { ...target, value: { type: 'string', required: true, description: 'Replacement text; empty clears the control.' } },
+        output: OUTPUT,
+        execute: (args, exec) => {
+          validateTarget({ snapshotId: args.snapshotId, elementId: args.elementId })
+          text(args.value, 'value', config.maxTextChars, true)
+          return mutate('uia_set_value', { snapshotId: args.snapshotId, elementId: args.elementId, value: args.value }, exec, {
+            en: `Allow replacing the value of UIA control ${JSON.stringify(args.elementId)}?`,
+            zh: `是否允许替换 UIA 控件 ${JSON.stringify(args.elementId)} 的值？`,
+          })
+        },
+        presentCall: args => ({ card: 'generic', title: 'Set Windows control value', rawInput: args }),
+      }))
+    }
+  }
+
   ctx.tools.register(defineTool({
     name: 'windows_desktop_query',
     description: 'Read bounded local Windows process, foreground-window, hardware, or network status. Does not execute commands or change system settings.',

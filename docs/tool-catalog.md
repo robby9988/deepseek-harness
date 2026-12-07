@@ -52,7 +52,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
-| `@deepseek-ai/dsh-windows-desktop` | `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_office_list`, `windows_outlook_draft`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, or Windows clipboard (approved writes)` | - | Optional Windows connector. This catalog includes all Office capabilities and enabled mutations; the default is read-only, and installed COM registrations determine the available Office tools. Each write requires host approval. The connector does not send email, paste into a window, or explicitly save an attached document; Office AutoSave, add-ins, or draft synchronization may still persist changes. |
+| `@deepseek-ai/dsh-windows-desktop` | `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_office_list`, `windows_outlook_draft`, `windows_uia_invoke`, `windows_uia_set_value`, `windows_uia_snapshot`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, Windows clipboard, or UIA application state (approved writes)` | - | Optional Windows connector. This catalog includes all Office and UIA capabilities with mutations enabled. UIA and mutations are disabled by default; installed COM registrations determine available Office tools. Each write requires host approval. UIA Invoke can submit, delete, or otherwise change application state. Office adapters do not send email or explicitly save attached documents; AutoSave, add-ins, or draft synchronization may persist changes. |
 
 <a id="deepseek-aidsh-im"></a>
 
@@ -3075,6 +3075,81 @@ After user approval, save a plain-text draft in an already-running classic Outlo
 
 Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
+### `windows_uia_invoke`
+
+After host approval, invoke one retained UIA control. This can submit, delete or otherwise change application state. The action consumes its snapshot. On an unknown outcome, inspect the application and obtain a new snapshot before continuing.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
+    },
+    "elementId": {
+      "type": "string",
+      "description": "Exact element id from that snapshot; never a name or runtime-id array."
+    }
+  },
+  "required": [
+    "snapshotId",
+    "elementId"
+  ]
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_uia_set_value`
+
+After host approval, replace a retained UIA control value using Value Pattern. An empty string clears the value. The action consumes its snapshot; disabled or read-only controls are rejected. No mouse or keyboard fallback is used, and unknown outcomes must be inspected before retrying.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
+    },
+    "elementId": {
+      "type": "string",
+      "description": "Exact element id from that snapshot; never a name or runtime-id array."
+    },
+    "value": {
+      "type": "string",
+      "description": "Replacement text; empty clears the control."
+    }
+  },
+  "required": [
+    "snapshotId",
+    "elementId",
+    "value"
+  ]
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_uia_snapshot`
+
+Read a bounded UI Automation control tree for a window or the foreground window. Returns names, types, bounds and supported Invoke/Value patterns, never password values. Ids belong to this conversation and expire after a new snapshot, an action, timeout or worker restart. Check truncated and reasons before treating the tree as complete.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "windowHandle": {
+      "type": "string",
+      "description": "Optional nonzero HWND as a decimal or 0x hexadecimal string; absent selects foreground."
+    }
+  }
+}
+```
+
+Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
 ### `windows_word_outline`
 
 Read a bounded heading outline from an already-open Word document. List open documents first to obtain a document id.
@@ -3096,4 +3171,4 @@ Read a bounded heading outline from an already-open Word document. List open doc
 
 Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
-Optional Windows connector. This catalog includes all Office capabilities and enabled mutations; the default is read-only, and installed COM registrations determine the available Office tools. Each write requires host approval. The connector does not send email, paste into a window, or explicitly save an attached document; Office AutoSave, add-ins, or draft synchronization may still persist changes.
+Optional Windows connector. This catalog includes all Office and UIA capabilities with mutations enabled. UIA and mutations are disabled by default; installed COM registrations determine available Office tools. Each write requires host approval. UIA Invoke can submit, delete, or otherwise change application state. Office adapters do not send email or explicitly save attached documents; AutoSave, add-ins, or draft synchronization may persist changes.

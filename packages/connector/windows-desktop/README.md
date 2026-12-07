@@ -1,5 +1,5 @@
 ---
-description: "Configure optional Windows desktop access to running Office documents, HTML and file clipboard data, and bounded system queries. Understand approvals, worker recovery, and native verification."
+description: "Configure Windows UI Automation, access to running Office documents, clipboard data, and bounded system queries. Understand approvals, retained control identities, and worker recovery."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Read open Excel workbooks, including unsaved edits, and extract headings from open Word documents. Query Windows processes, the foreground window, hardware, and network configuration without running arbitrary commands. Optional writes fill Excel ranges, save classic Outlook drafts, or prepare HTML and file-list clipboard content after approval. Each Agent uses a dedicated PowerShell process; interruption discards its document references without closing the user's applications.
+Read open Excel workbooks, including unsaved edits, and extract headings from open Word documents. Query Windows processes, the foreground window, hardware, and network configuration. Optional UI Automation reads bounded control trees and performs approved Invoke or SetValue actions. Optional Office and clipboard writes also require separate approval. Desktop access extends beyond workspace files; interruption discards retained references, and an uncertain write requires inspection before retrying.
 
 ## Table of Contents
 
@@ -34,7 +34,7 @@ Mount this optional plugin alongside the existing tools and local Windows subpro
     enableMutations: false
 ```
 
-The worker uses built-in `powershell.exe` by default; `executable` can select Windows PowerShell 5.1 or PowerShell 7 on Windows. It requires the user's interactive session and access to the attached applications. It runs with the subprocess provider's desktop privileges, outside the restricted-token PowerShell sandbox. Enabling this plugin grants desktop read access beyond the workspace filesystem.
+The Office, clipboard, and system-query worker uses built-in `powershell.exe` by default; `executable` can select Windows PowerShell 5.1 or PowerShell 7 on Windows. Desktop operations require the user's interactive session and access to the target applications. Workers run with the subprocess provider's desktop privileges, outside the restricted-token PowerShell sandbox. Enabling this plugin grants desktop read access beyond the workspace filesystem.
 
 ### Settings and approvals
 
@@ -50,7 +50,25 @@ The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-windo
 | `maxTextChars` | `32768` | Caps input fields and individual cell text. |
 | `maxResultBytes` / `maxRequestBytes` | `262144` | Caps complete UTF-8 response/request frames. |
 
-Approval happens inside each mutation executor. A missing approval service or channel, rejection, or cancellation prevents dispatch. Unloading the plugin cancels pending approval requests and prevents their writes from dispatching, even if an approval answer arrives later. Unloading or replacing the approval service also cancels writes that used that service, including approved requests still queued behind reads; desktop read tools remain available. A late answer from the previous service cannot authorize a new operation. The existing approval service records the request and decision in the Session. Excel edits, Outlook drafts, and clipboard writes require separate approval; none accepts an `approved` argument supplied by the model.
+Approval happens inside each mutation executor. A missing approval service or channel, rejection, or cancellation prevents dispatch. Unloading the plugin cancels pending approval requests and prevents their writes from dispatching, even if an approval answer arrives later. Unloading or replacing the approval service also cancels writes that used that service, including approved requests still queued behind reads; desktop read tools remain available. A late answer from the previous service cannot authorize a new operation. The existing approval service records the request and decision in the Session. UIA actions, Excel edits, Outlook drafts, and clipboard writes require separate approval; none accepts an `approved` argument supplied by the model.
+
+### UI Automation control trees
+
+Set `uia.enabled: true` to expose `windows_uia_snapshot`. This requires a Windows x64 or arm64 host and a subprocess provider that supports host-local Node workers; the local provider supplies this capability. The plugin probes the prebuilt native addon at startup and fails explicitly if it cannot load or initialize. UIA remains disabled by default, so Office access does not require the addon. Add `enableMutations: true` to expose `windows_uia_invoke` and `windows_uia_set_value`; each still requires host approval.
+
+| UIA setting | Default | Effect |
+|---|---|---|
+| `uia.enabled` | `false` | Enables native control inspection and capability probing. |
+| `uia.maxNodes` | `256` | Caps returned controls. |
+| `uia.maxScanNodes` | `2048` | Caps visited controls; must be at least `uia.maxNodes`. |
+| `uia.maxDepth` | `12` | Caps child depth below the selected window. |
+| `uia.connectionTimeoutMs` | `500` | Limits provider connection waits where Windows honors them. |
+| `uia.transactionTimeoutMs` | `2000` | Limits provider transaction waits where Windows honors them. |
+| `uia.snapshotTtlMs` | `30000` | Limits the age of the single retained snapshot. |
+
+Call `windows_uia_snapshot` with an optional decimal or hexadecimal `windowHandle`; omitting it selects the foreground window. Results contain numeric control types, names, automation ids, bounds, state flags, and supported `invoke`/`value` patterns. Check `truncated` and `reasons` before treating a tree as complete. Text and complete response bytes also use the shared limits. Password values are never read, and the connector acquires no screenshots.
+
+Pass the returned `snapshotId` and `elementId` unchanged to an action. They belong to the calling Agent's UIA worker. A fresh snapshot, expiry, or worker restart invalidates them; waiting for approval does not extend their lifetime. Each attempted native action consumes its snapshot, including an action that fails. Read a new snapshot before the next action. SetValue accepts empty text to clear a writable control. Disabled controls, unsupported patterns, and read-only values fail explicitly, with no mouse or keyboard fallback. UIA does not lock the application against concurrent user edits; an Invoke action can submit, delete, open dialogs, or otherwise change application state.
 
 ### Attached documents and clipboard content
 
@@ -58,13 +76,13 @@ List Excel or Word documents before reading or writing them. Each returned id be
 
 Excel reads return raw `Value2` values, including serial numbers for dates. Writes require an exact rectangular matrix and accept literal JSON scalar values; formula-like strings, read-only workbooks, and ranges containing merged cells are rejected before assignment. A write does not call `Save`, and `saved:false` describes that action, not a guarantee against Office AutoSave or the user's own save. Excel events and recalculation may run. Word outlines scan at most `maxItems` paragraphs and disclose incomplete results through `truncated`; text truncation avoids splitting UTF-16 surrogate pairs.
 
-Outlook explicitly selects plain-text format before saving a draft without sending it; the default Drafts folder may synchronize with the user's mail service. HTML clipboard writes require a plain-text fallback and use UTF-8 byte offsets. File clipboard writes carry existing local absolute file paths, not file handles or contents. Before preparing the file list, the connector checks the drive and each path segment; mapped network drives and reparse points, including symbolic links and junctions, are rejected. These checks describe the paths at preparation time; receiving applications resolve them again when they later consume the clipboard. The connector does not paste, press keys, or deliver messages; clipboard content remains available after the worker exits.
+Outlook explicitly selects plain-text format before saving a draft without sending it; the default Drafts folder may synchronize with the user's mail service. HTML clipboard writes require a plain-text fallback and use UTF-8 byte offsets. File clipboard writes carry existing local absolute file paths, not file handles or contents. Before preparing the file list, the connector checks the drive and each path segment; mapped network drives and reparse points, including symbolic links and junctions, are rejected. These checks describe the paths at preparation time; receiving applications resolve them again when they later consume the clipboard. The clipboard adapter does not paste, press keys, or deliver messages; clipboard content remains available after the worker exits.
 
 ### Failure and recovery
 
 A dispatched request's timeout, cancellation, malformed response, or transport failure stops the affected worker and waits for its managed process range to exit. Invalid UTF-8 is a protocol failure rather than replacement text in a successful result. Cancelling a queued request prevents dispatch without interrupting an active read. The next request after worker termination starts a fresh worker. A possibly dispatched write reports `WINDOWS_DESKTOP_OUTCOME_UNKNOWN`; inspect the target before retrying. No write is automatically retried or rolled back. Failure to confirm worker exit disables further requests for that worker and reports `WINDOWS_DESKTOP_CLEANUP_FAILED`.
 
-The connector neither closes attached Office applications nor changes global `DisplayAlerts` settings. The [local subprocess provider](../../subprocess/subprocess-local/README.md) owns Job Object support, environment scrubbing, termination, and any documented containment fallback; this plugin does not upgrade those guarantees.
+The Office adapter neither closes attached applications nor changes global `DisplayAlerts` settings. UIA provider waits supplement the managed worker deadline; they do not guarantee a complete operation's latency. The [local subprocess provider](../../subprocess/subprocess-local/README.md) owns Job Object support, environment scrubbing, termination, and any documented containment fallback; this plugin does not upgrade those guarantees.
 
 -----
 
@@ -74,7 +92,9 @@ The connector neither closes attached Office applications nor changes global `Di
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The Host validates tool arguments, acquires approval, and sends JSON lines to an Agent-owned STA worker. A short encoded bootstrap reads the fixed script over stdin, avoiding Windows command-line length limits. The script accepts only fixed operations and CIM projections. COM and foreground-window access use a small in-process .NET interop definition; no additional C++/Rust build tools, kernel driver, or native package is required.
+The Host validates tool arguments, acquires approval, and sends JSON lines to Agent-owned workers. Office, clipboard, and CIM requests use a PowerShell STA worker. A short encoded bootstrap reads the fixed script over stdin, avoiding Windows command-line length limits. COM and foreground-window access use a small in-process .NET interop definition; this path requires no additional C++/Rust build tools, kernel driver, or native package.
+
+UIA requests use a separate managed Node helper and the lazy [native UIA entry](../../../native/system/docs/uia.md). The native session owns its MTA thread and retained control references. Node execution is explicit under Electron, and synchronous UIA calls stay outside the desktop Host process. Both workers use the same serial request, byte-limit, approval, and cancellation rules; their retained identities remain separate.
 
 JSON decoding preserves strings, including timestamp-looking text. It uses `ConvertFrom-Json -DateKind String` when available and otherwise the framework JSON reader in the interop type. The compatibility path initializes that type at worker startup; newer PowerShell versions defer initialization until a desktop operation needs it.
 
@@ -85,9 +105,10 @@ The worker preserves exact document COM references between calls and releases tr
 | [tools.ts](src/tools.ts) | Tool schemas, argument limits, and mandatory mutation approval. |
 | [worker-client.ts](src/worker-client.ts) | Serial requests, byte limits, deadlines, and process recovery. |
 | [script.ts](src/script.ts) | Allowlisted Office, clipboard, and CIM operations. |
+| [uia-script.ts](src/uia-script.ts) | Node helper, native UIA dispatch, and error translation. |
 | [clipboard.ts](src/clipboard.ts) | CF_HTML byte framing. |
 
-Package tests cover the real Loader and Session tool pipeline with external process/model fixtures. The native Windows smoke is read-only, runs in the blocking native test job in [Windows CI](../../../.github/workflows/ci-windows.yml), and self-skips elsewhere. The same blocking job also selects the PowerShell protocol tests, which execute the actual script with mock Office/CIM objects. On Windows, these tests require the built-in Windows PowerShell 5.1 and also exercise PowerShell 7 when available. Real Office attachment, clipboard persistence, permission differences, and user dialogs still require Windows acceptance checks; these tests do not establish the roadmap's latency targets.
+Package tests cover the real Loader and Session tool pipeline with external process/model fixtures, including separately approved UIA actions and refreshed control identities. The read-only Office/system smoke runs in the blocking native test job in [Windows CI](../../../.github/workflows/ci-windows.yml) and self-skips elsewhere. The same job selects PowerShell protocol tests that execute the actual script with mock Office/CIM objects, requiring Windows PowerShell 5.1 and also exercising PowerShell 7 when available. [Native UIA verification](../../../native/system/docs/uia.md#verification) owns real Windows control execution. Real Office attachment, clipboard persistence, permission differences, and user dialogs still require Windows acceptance checks; these tests do not establish the roadmap's latency targets.
 
 </details>
 
@@ -99,6 +120,7 @@ Package tests cover the real Loader and Session tool pipeline with external proc
 - [Tools](../../core/tools/README.md) — execution, canonical results, and presentation.
 - [User approval](../../interaction/user-approval/README.md) — recorded approval decisions.
 - [Subprocess](../../subprocess/subprocess/README.md) — managed process lifetime.
+- [Native UIA](../../../native/system/docs/uia.md) — control ownership, platform support, and Windows verification.
 - [Microsoft Office automation](https://learn.microsoft.com/en-us/previous-versions/office/troubleshoot/office-developer/use-visual-c-automate-run-program-instance) — running-instance selection and ROT registration.
 - [HTML clipboard format](https://learn.microsoft.com/en-us/windows/win32/dataxchg/html-clipboard-format) — UTF-8 offsets and fragment framing.
 
@@ -109,21 +131,21 @@ Package tests cover the real Loader and Session tool pipeline with external proc
 
 #### What the model sees
 
-The [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-windows-desktop) describes the available operations. Office schemas appear only for registered applications; mutation schemas additionally require `enableMutations`. The plugin adds no system-prompt section.
+The [tool catalog](../../../docs/tool-catalog.md#deepseek-aidsh-windows-desktop) describes the available operations. Office schemas appear only for registered applications; UIA schemas require `uia.enabled`, and mutation schemas additionally require `enableMutations`. The plugin adds no system-prompt section.
 
 #### Token effect
 
-The registered schemas contribute context only while this plugin is mounted in the Agent's scope. Results contain bounded JSON records, cell matrices, headings, or operation receipts; desktop screenshots are not acquired.
+The registered schemas contribute context only while this plugin is mounted in the Agent's scope. Results contain bounded JSON records, control trees, cell matrices, headings, or operation receipts; desktop screenshots are not acquired.
 
 #### KV Cache effect
 
-Schemas remain stable for a loaded plugin. Reloading with different Office capabilities or mutation settings changes the tool-schema prefix and can invalidate reuse from that point.
+Schemas remain stable for a loaded plugin. Reloading with different Office capabilities, UIA enablement, or mutation settings changes the tool-schema prefix and can invalidate reuse from that point.
 
 ### Desktop operation results
 
 #### What the model sees
 
-Successful results render the canonical JSON object. Failures retain typed error codes through the tool registry, including unavailable applications, stale document ids, denied approval, output limits, and unknown write outcomes. Result data enters the existing tool/result Session record.
+Successful results render the canonical JSON object. Failures retain typed error codes through the tool registry, including unavailable applications, stale document or control ids, unsupported UIA actions, denied approval, output limits, and unknown write outcomes. Result data enters the existing tool/result Session record.
 
 #### Token effect
 
@@ -139,8 +161,9 @@ Tool results append to history without rewriting earlier messages. The model pro
 
 - **Interactive Windows session** — the worker requires ordinary desktop access; service sessions, different users or integrity levels, and locked-down COM policies can prevent attachment.
 - **Office instance selection** — ROT attachment reaches one registered instance, not every Excel or Word instance. New Outlook and Office web applications are outside the classic COM path.
-- **Mutation recovery** — the connector has no filesystem snapshot or Office transaction. Killing the worker cannot undo a completed COM call, Excel event, Outlook draft, or clipboard replacement.
-- **Discovery and native desktop control** — MCP filesystem discovery, ReFS snapshots, UIA, OCR, background capture, notifications, and terminal changes belong to separate capabilities.
+- **UIA availability** — custom-drawn applications and incomplete accessibility providers may expose few useful controls or block a request. UIA requires the prebuilt Windows addon and host-local workers; there is no automatic PowerShell UIA or OCR fallback.
+- **Mutation recovery** — the connector has no filesystem snapshot or application transaction. Killing the worker cannot undo a completed UIA action, COM call, Excel event, Outlook draft, or clipboard replacement.
+- **Other Windows capabilities** — MCP filesystem discovery, ReFS snapshots, OCR, background capture, notifications, and terminal changes belong to separate capabilities.
 
 <a id="dev-note"></a>
 ### Dev Note

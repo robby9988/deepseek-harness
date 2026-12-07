@@ -1,5 +1,5 @@
 ---
-description: "配置可选的 Windows 桌面访问：已打开的 Office 文档、HTML 与文件剪贴板数据、受限系统查询。了解审批、工作进程恢复和原生验证。"
+description: "配置 Windows UI Automation、已打开 Office 文档访问、剪贴板数据和受限系统查询。了解审批、保留的控件标识与工作进程恢复。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-读取已打开的 Excel 工作簿（包括未保存的修改），并提取已打开 Word 文档的标题。查询 Windows 进程、前景窗口、硬件和网络配置，无需运行任意命令。可选写入功能在审批后填充 Excel 区域、保存经典 Outlook 草稿，或准备 HTML 与文件列表剪贴板内容。每个 Agent 使用独立 PowerShell 进程；中断会丢弃其文档引用，但不会关闭用户的应用程序。
+读取已打开的 Excel 工作簿（包括未保存的修改），并提取已打开 Word 文档的标题。查询 Windows 进程、前景窗口、硬件和网络配置。可选 UI Automation 功能读取有界控件树，并执行已获审批的 Invoke 或 SetValue 动作。可选 Office 和剪贴板写入同样分别要求审批。桌面访问超出工作区文件范围；中断会丢弃保留的引用，写入结果不确定时必须先检查再重试。
 
 ## 目录
 
@@ -34,7 +34,7 @@ kind: "package-reference"
     enableMutations: false
 ```
 
-工作进程默认使用内置的 `powershell.exe`；`executable` 可选择 Windows 上的 Windows PowerShell 5.1 或 PowerShell 7。它需要用户的交互会话以及访问目标应用的权限。它以子进程实现提供的桌面权限运行，位于受限令牌 PowerShell 沙箱之外。启用本插件会授予超出工作区文件系统范围的桌面读取权限。
+Office、剪贴板和系统查询工作进程默认使用内置的 `powershell.exe`；`executable` 可选择 Windows 上的 Windows PowerShell 5.1 或 PowerShell 7。桌面操作需要用户的交互会话以及访问目标应用的权限。工作进程以子进程实现提供的桌面权限运行，位于受限令牌 PowerShell 沙箱之外。启用本插件会授予超出工作区文件系统范围的桌面读取权限。
 
 ### 设置与审批
 
@@ -50,7 +50,25 @@ kind: "package-reference"
 | `maxTextChars` | `32768` | 限制输入字段和单个单元格文本长度。 |
 | `maxResultBytes` / `maxRequestBytes` | `262144` | 限制完整 UTF-8 响应/请求帧的字节数。 |
 
-审批发生在每个写入工具的执行函数内。审批服务或通道缺失、拒绝或取消都会阻止分发。卸载插件会取消待处理的审批请求，阻止对应写入分发，即使审批答复稍后才到达也一样。卸载或替换审批服务也会取消使用该服务的写入，包括已获批准但仍排在读取后等待的请求；桌面读取工具保持可用。旧服务的迟到答复不能授权新操作。现有审批服务将请求和决策记录到 Session。Excel 编辑、Outlook 草稿和剪贴板写入分别请求审批；它们均不接受模型提供的 `approved` 参数。
+审批发生在每个写入工具的执行函数内。审批服务或通道缺失、拒绝或取消都会阻止分发。卸载插件会取消待处理的审批请求，阻止对应写入分发，即使审批答复稍后才到达也一样。卸载或替换审批服务也会取消使用该服务的写入，包括已获批准但仍排在读取后等待的请求；桌面读取工具保持可用。旧服务的迟到答复不能授权新操作。现有审批服务将请求和决策记录到 Session。UIA 动作、Excel 编辑、Outlook 草稿和剪贴板写入分别请求审批；它们均不接受模型提供的 `approved` 参数。
+
+### UI Automation 控件树
+
+设置 `uia.enabled: true` 后显示 `windows_uia_snapshot`。此功能要求 Windows x64 或 arm64 宿主，以及支持宿主本地 Node 工作进程的子进程实现；本地实现提供该能力。插件在启动时探测预编译原生扩展，无法加载或初始化时明确失败。UIA 默认保持禁用，Office 访问不要求该扩展。另设 `enableMutations: true` 可显示 `windows_uia_invoke` 和 `windows_uia_set_value`；每次动作仍要求宿主审批。
+
+| UIA 设置 | 默认值 | 作用 |
+|---|---|---|
+| `uia.enabled` | `false` | 启用原生控件读取和能力探测。 |
+| `uia.maxNodes` | `256` | 限制返回的控件数量。 |
+| `uia.maxScanNodes` | `2048` | 限制访问的控件数量；不得小于 `uia.maxNodes`。 |
+| `uia.maxDepth` | `12` | 限制所选窗口下的子节点深度。 |
+| `uia.connectionTimeoutMs` | `500` | 在 Windows 遵守该设置时限制提供方连接等待。 |
+| `uia.transactionTimeoutMs` | `2000` | 在 Windows 遵守该设置时限制提供方事务等待。 |
+| `uia.snapshotTtlMs` | `30000` | 限制唯一保留快照的存活时间。 |
+
+调用 `windows_uia_snapshot` 时可传入十进制或十六进制 `windowHandle`；省略时选择前景窗口。结果包含数字控件类型、名称、automation id、位置尺寸、状态标记及支持的 `invoke`/`value` 模式。将控件树视为完整结果前，先检查 `truncated` 和 `reasons`。文本与完整响应字节数还受共享限制约束。连接器不会读取密码值，也不会获取截图。
+
+将返回的 `snapshotId` 和 `elementId` 原样传给动作。它们属于调用 Agent 的 UIA 工作进程。新快照、到期或工作进程重启都会使其失效；等待审批不会延长存活时间。每次尝试原生动作都会消耗其快照，包括失败的动作。下一次动作前必须重新读取快照。SetValue 接受空文本以清空可写控件。禁用控件、不支持的模式和只读值会明确失败，不会回退到鼠标或键盘输入。UIA 不会锁定应用来阻止用户同时编辑；Invoke 动作可能提交、删除、打开对话框或以其他方式改变应用状态。
 
 ### 已连接文档与剪贴板内容
 
@@ -58,13 +76,13 @@ kind: "package-reference"
 
 Excel 读取返回原始 `Value2` 值，包括日期的序列数值。写入要求尺寸精确匹配的矩形矩阵，只接受字面 JSON 标量值；在赋值前拒绝类似公式的字符串、只读工作簿和含合并单元格的区域。写入不调用 `Save`，`saved:false` 描述的是该操作，不保证阻止 Office AutoSave 或用户自行保存。Excel 事件和重新计算可能运行。Word 大纲最多扫描 `maxItems` 个段落，并通过 `truncated` 明示结果不完整；文本截断不会拆开 UTF-16 代理对。
 
-Outlook 在保存草稿前明确选择纯文本格式，不发送邮件；默认草稿文件夹可能与用户邮件服务同步。HTML 剪贴板写入要求纯文本备用内容，并使用 UTF-8 字节偏移。文件剪贴板写入携带现存本地文件的绝对路径，不是文件句柄或内容。生成文件列表前，连接器会检查驱动器和每个路径分段，拒绝映射的网络驱动器和重解析点，包括符号链接和 junction。检查只反映准备时的路径；接收应用稍后使用剪贴板时会重新解析这些路径。连接器不会粘贴、按键或投递消息；工作进程退出后剪贴板内容仍可用。
+Outlook 在保存草稿前明确选择纯文本格式，不发送邮件；默认草稿文件夹可能与用户邮件服务同步。HTML 剪贴板写入要求纯文本备用内容，并使用 UTF-8 字节偏移。文件剪贴板写入携带现存本地文件的绝对路径，不是文件句柄或内容。生成文件列表前，连接器会检查驱动器和每个路径分段，拒绝映射的网络驱动器和重解析点，包括符号链接和 junction。检查只反映准备时的路径；接收应用稍后使用剪贴板时会重新解析这些路径。剪贴板适配器不会粘贴、按键或投递消息；工作进程退出后剪贴板内容仍可用。
 
 ### 失败与恢复
 
 已分发请求发生超时、取消、响应格式错误或传输失败时，会停止受影响的工作进程，并等待其受管理进程范围退出。非法 UTF-8 会作为协议错误处理，不会被替换成文本后作为成功结果返回。取消排队中的请求会阻止分发，不会中断正在执行的读取。工作进程终止后的下一次请求启动新进程。可能已分发的写入报告 `WINDOWS_DESKTOP_OUTCOME_UNKNOWN`；重试前必须检查目标。写入不会自动重试或回滚。无法确认工作进程退出时，禁止该工作进程的后续请求，并报告 `WINDOWS_DESKTOP_CLEANUP_FAILED`。
 
-连接器不会关闭已连接的 Office 应用，也不会修改全局 `DisplayAlerts` 设置。[本地子进程实现](../../subprocess/subprocess-local/README.zh.md)负责 Job Object 支持、环境变量清理、终止以及其文档明确的隔离降级；本插件不会提升这些保证。
+Office 适配器不会关闭已连接的应用，也不会修改全局 `DisplayAlerts` 设置。UIA 提供方等待限制补充了受管理工作进程的截止时间，但不保证完整操作的延迟。[本地子进程实现](../../subprocess/subprocess-local/README.zh.md)负责 Job Object 支持、环境变量清理、终止以及其文档明确的隔离降级；本插件不会提升这些保证。
 
 -----
 
@@ -74,7 +92,9 @@ Outlook 在保存草稿前明确选择纯文本格式，不发送邮件；默认
 <details>
 <summary>实现细节——点击展开</summary>
 
-宿主验证工具参数、取得审批，再向 Agent 专属的 STA 工作进程发送 JSON 行。简短的编码引导程序从 stdin 读取固定脚本，避免 Windows 命令行长度限制。脚本只接受固定操作和 CIM 字段投影。COM 与前景窗口访问使用小型进程内 .NET 互操作定义；不需要额外的 C++/Rust 构建工具、内核驱动或原生包。
+宿主验证工具参数、取得审批，再向 Agent 专属的工作进程发送 JSON 行。Office、剪贴板和 CIM 请求使用 PowerShell STA 工作进程。简短的编码引导程序从 stdin 读取固定脚本，避免 Windows 命令行长度限制。COM 与前景窗口访问使用小型进程内 .NET 互操作定义；此路径不需要额外的 C++/Rust 构建工具、内核驱动或原生包。
+
+UIA 请求使用独立的受管理 Node 辅助进程和延迟加载的[原生 UIA 入口](../../../native/system/docs/uia.md)。原生会话拥有其 MTA 线程和保留的控件引用。在 Electron 下显式选择 Node 执行模式，使同步 UIA 调用始终位于桌面宿主进程之外。两个工作进程遵循相同的串行请求、字节限制、审批与取消规则；其保留的标识彼此独立。
 
 JSON 解码保留字符串，包括看起来像时间戳的文本。有相应参数时使用 `ConvertFrom-Json -DateKind String`，否则使用互操作类型中的框架 JSON 读取器。兼容路径在工作进程启动时初始化该类型；较新的 PowerShell 版本推迟到桌面操作需要时再初始化。
 
@@ -85,9 +105,10 @@ JSON 解码保留字符串，包括看起来像时间戳的文本。有相应参
 | [tools.ts](src/tools.ts) | 工具 Schema、参数限制和强制写入审批。 |
 | [worker-client.ts](src/worker-client.ts) | 串行请求、字节限制、截止时间与进程恢复。 |
 | [script.ts](src/script.ts) | 白名单内的 Office、剪贴板和 CIM 操作。 |
+| [uia-script.ts](src/uia-script.ts) | Node 辅助进程、原生 UIA 分发与错误转换。 |
 | [clipboard.ts](src/clipboard.ts) | CF_HTML 字节封装。 |
 
-包测试使用外部进程/模型夹具覆盖真实 Loader 与 Session 工具管道。原生 Windows 冒烟测试只读，纳入 [Windows CI](../../../.github/workflows/ci-windows.yml) 的阻塞性原生测试任务，在其他系统上自行跳过。同一阻塞任务也选入 PowerShell 协议测试，使用 mock Office/CIM 对象执行实际脚本。在 Windows 上，这些测试强制要求内置 Windows PowerShell 5.1，并在 PowerShell 7 可用时一并验证。真实 Office 连接、剪贴板持久性、权限差异和用户弹窗仍需要 Windows 验收；这些测试不能证明路线图中的延迟目标。
+包测试使用外部进程/模型夹具覆盖真实 Loader 与 Session 工具管道，包括分别审批的 UIA 动作和刷新的控件标识。Office/系统只读冒烟测试纳入 [Windows CI](../../../.github/workflows/ci-windows.yml) 的阻塞性原生测试任务，在其他系统上自行跳过。同一任务选入 PowerShell 协议测试，使用 mock Office/CIM 对象执行实际脚本，要求 Windows PowerShell 5.1，并在 PowerShell 7 可用时一并验证。[原生 UIA 验证](../../../native/system/docs/uia.md#verification)负责真实 Windows 控件执行。真实 Office 连接、剪贴板持久性、权限差异和用户弹窗仍需要 Windows 验收；这些测试不能证明路线图中的延迟目标。
 
 </details>
 
@@ -99,6 +120,7 @@ JSON 解码保留字符串，包括看起来像时间戳的文本。有相应参
 - [工具](../../core/tools/README.zh.md)——执行、规范结果和展示。
 - [用户审批](../../interaction/user-approval/README.zh.md)——记录审批决策。
 - [子进程](../../subprocess/subprocess/README.zh.md)——受管理进程生命周期。
+- [原生 UIA](../../../native/system/docs/uia.md)——控件所有权、平台支持和 Windows 验证。
 - [Microsoft Office 自动化](https://learn.microsoft.com/en-us/previous-versions/office/troubleshoot/office-developer/use-visual-c-automate-run-program-instance)——运行实例选择和 ROT 注册。
 - [HTML 剪贴板格式](https://learn.microsoft.com/en-us/windows/win32/dataxchg/html-clipboard-format)——UTF-8 偏移和片段封装。
 
@@ -109,21 +131,21 @@ JSON 解码保留字符串，包括看起来像时间戳的文本。有相应参
 
 #### 模型看到的内容
 
-[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-windows-desktop)描述了可用操作。Office Schema 只在应用已注册时出现；写入 Schema 还要求 `enableMutations`。插件不添加系统提示词片段。
+[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-windows-desktop)描述了可用操作。Office Schema 只在应用已注册时出现；UIA Schema 要求 `uia.enabled`，写入 Schema 还要求 `enableMutations`。插件不添加系统提示词片段。
 
 #### Token 影响
 
-注册的 Schema 只在插件挂载于 Agent 作用域期间贡献上下文。结果包含有界 JSON 记录、单元格矩阵、标题或操作回执；不获取桌面截图。
+注册的 Schema 只在插件挂载于 Agent 作用域期间贡献上下文。结果包含有界 JSON 记录、控件树、单元格矩阵、标题或操作回执；不获取桌面截图。
 
 #### KV Cache 影响
 
-插件加载后 Schema 保持稳定。以不同 Office 能力或写入设置重新加载会改变工具 Schema 前缀，可能使该位置起的缓存复用失效。
+插件加载后 Schema 保持稳定。以不同 Office 能力、UIA 启用状态或写入设置重新加载会改变工具 Schema 前缀，可能使该位置起的缓存复用失效。
 
 ### 桌面操作结果
 
 #### 模型看到的内容
 
-成功结果呈现规范 JSON 对象。失败通过工具注册器保留类型化错误码，包括应用不可用、文档 id 失效、审批拒绝、输出限制和写入结果未知。结果数据进入现有 tool/result Session 记录。
+成功结果呈现规范 JSON 对象。失败通过工具注册器保留类型化错误码，包括应用不可用、文档或控件 id 失效、不支持的 UIA 动作、审批拒绝、输出限制和写入结果未知。结果数据进入现有 tool/result Session 记录。
 
 #### Token 影响
 
@@ -139,8 +161,9 @@ JSON 解码保留字符串，包括看起来像时间戳的文本。有相应参
 
 - **交互式 Windows 会话**——工作进程需要常规桌面访问；服务会话、不同用户或完整性级别，以及严格的 COM 策略可能阻止连接。
 - **Office 实例选择**——ROT 连接访问一个已注册实例，不包含全部 Excel 或 Word 实例。新版 Outlook 和 Office Web 应用不属于经典 COM 路径。
-- **写入恢复**——连接器没有文件系统快照或 Office 事务。杀掉工作进程无法撤销已完成的 COM 调用、Excel 事件、Outlook 草稿或剪贴板替换。
-- **发现与原生桌面控制**——MCP 文件系统发现、ReFS 快照、UIA、OCR、后台捕获、通知和终端改动属于独立能力。
+- **UIA 可用性**——自绘应用和不完整的无障碍提供方可能只暴露少量有用控件，或阻塞请求。UIA 要求预编译 Windows 扩展及宿主本地工作进程；不会自动回退到 PowerShell UIA 或 OCR。
+- **写入恢复**——连接器没有文件系统快照或应用事务。杀掉工作进程无法撤销已完成的 UIA 动作、COM 调用、Excel 事件、Outlook 草稿或剪贴板替换。
+- **其他 Windows 能力**——MCP 文件系统发现、ReFS 快照、OCR、后台捕获、通知和终端改动属于独立能力。
 
 <a id="dev-note"></a>
 ### 开发备注

@@ -2,6 +2,24 @@
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
+/** Bounded native UI Automation in a separate host-local process. */
+export interface DesktopUiaConfig {
+  /** Register UI Automation tools; false keeps the Office-only composition. */
+  enabled: boolean
+  /** Maximum returned controls in one snapshot. */
+  maxNodes: number
+  /** Maximum visited controls, including filtered controls. */
+  maxScanNodes: number
+  /** Maximum child depth below the selected window. */
+  maxDepth: number
+  /** UIA provider connection wait in milliseconds; the outer request deadline still applies. */
+  connectionTimeoutMs: number
+  /** UIA provider transaction wait in milliseconds; not an end-to-end deadline. */
+  transactionTimeoutMs: number
+  /** Maximum age of the single retained snapshot in milliseconds. */
+  snapshotTtlMs: number
+}
+
 /** Deployment limits and explicit access to desktop mutations. */
 export interface DesktopConfig {
   /** Windows PowerShell or PowerShell 7 executable name or absolute path. */
@@ -22,6 +40,8 @@ export interface DesktopConfig {
   maxRequestBytes: number
   /** Expose mutation tools while retaining mandatory per-call host approval. */
   enableMutations: boolean
+  /** Native UIA settings; its helper is separate from the Office STA worker. */
+  uia: DesktopUiaConfig
 }
 
 /** Installed COM registrations; running instances are checked at invocation. */
@@ -34,6 +54,7 @@ export interface DesktopCapabilities {
 /** Fixed operations understood by the worker; no command text is accepted. */
 export type DesktopOperation = 'capabilities' | 'office_list' | 'excel_read' | 'excel_write'
   | 'word_outline' | 'outlook_draft' | 'clipboard_write' | 'system_query'
+  | 'uia_capabilities' | 'uia_snapshot' | 'uia_invoke' | 'uia_set_value'
 
 /** A serialized request whose output has passed JSON validation. */
 export type DesktopInvoke = (

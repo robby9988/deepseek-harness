@@ -1,4 +1,4 @@
-/** Serialized, bounded JSON requests to a dedicated STA PowerShell process. */
+/** Serialized, bounded JSON requests to independent Office or native UIA helper processes. */
 import { randomUUID } from 'node:crypto'
 import type { Writable } from 'node:stream'
 import { TextDecoder } from 'node:util'
@@ -7,6 +7,7 @@ import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { WindowsDesktopError } from './error.ts'
 import { WINDOWS_DESKTOP_SCRIPT } from './script.ts'
+import { WINDOWS_UIA_SCRIPT } from './uia-script.ts'
 import type { DesktopConfig, DesktopOperation } from './types.ts'
 
 // The script travels over stdin so it cannot exceed Windows' command-line limit.
@@ -42,6 +43,12 @@ function remoteError(value: Record<string, JsonValue>): WindowsDesktopError {
   switch (code) {
     case 'WINDOWS_DESKTOP_NOT_RUNNING':
     case 'WINDOWS_DESKTOP_STALE_DOCUMENT':
+    case 'WINDOWS_DESKTOP_STALE_ELEMENT':
+    case 'WINDOWS_DESKTOP_UNSUPPORTED_ACTION':
+    case 'WINDOWS_DESKTOP_ACCESS_DENIED':
+    case 'WINDOWS_DESKTOP_UNAVAILABLE':
+    case 'WINDOWS_DESKTOP_TIMEOUT':
+    case 'WINDOWS_DESKTOP_PROTOCOL_ERROR':
     case 'WINDOWS_DESKTOP_OPERATION_FAILED':
     case 'WINDOWS_DESKTOP_INVALID_ARGS':
     case 'WINDOWS_DESKTOP_OUTPUT_LIMIT':
@@ -53,6 +60,7 @@ function remoteError(value: Record<string, JsonValue>): WindowsDesktopError {
 
 function isMutation(operation: DesktopOperation): boolean {
   return operation === 'excel_write' || operation === 'outlook_draft' || operation === 'clipboard_write'
+    || operation === 'uia_invoke' || operation === 'uia_set_value'
 }
 
 async function withSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -67,7 +75,7 @@ async function withSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<
   }
 }
 
-/** Owns one Agent's COM references until disposal or an interrupted request. */
+/** Owns one Agent's Office or UIA references until disposal or an interrupted request. */
 export class DesktopWorker {
   private live: LiveWorker | undefined
   private tail: Promise<void> = Promise.resolve()
@@ -75,7 +83,11 @@ export class DesktopWorker {
   private disposal: Promise<void> | undefined
   private unusable: WindowsDesktopError | undefined
 
-  constructor(private readonly subprocess: Pick<SubprocessRuntime, 'resolveExecutable' | 'spawn'>, private readonly config: DesktopConfig) {}
+  constructor(
+    private readonly subprocess: Pick<SubprocessRuntime, 'resolveExecutable' | 'spawn'>,
+    private readonly config: DesktopConfig,
+    private readonly kind: 'office' | 'uia' = 'office',
+  ) {}
 
   /**
    * Queue a fixed desktop operation; cancellation prevents queued work from dispatching.
@@ -142,20 +154,31 @@ export class DesktopWorker {
       if (this.live.fault === undefined) return this.live
       await this.stop(this.live)
     }
-    const executable = await this.subprocess.resolveExecutable(this.config.executable, {}, signal)
+    const env = this.kind === 'uia' ? { ELECTRON_RUN_AS_NODE: '1' } : {}
+    const executable = await this.subprocess.resolveExecutable(
+      this.kind === 'uia' ? globalThis.process.execPath : this.config.executable, env, signal,
+    )
     signal.throwIfAborted()
+    const argv = this.kind === 'office'
+      ? [executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', Buffer.from(BOOTSTRAP, 'utf16le').toString('base64')]
+      : [executable, '--input-type=module', '--eval', WINDOWS_UIA_SCRIPT,
+        import.meta.resolve('@deepseek-ai/node-addon-system/uia'), JSON.stringify({
+          uia: this.config.uia, maxTextChars: this.config.maxTextChars,
+          maxRequestBytes: this.config.maxRequestBytes, maxResultBytes: this.config.maxResultBytes,
+          enableMutations: this.config.enableMutations,
+        })]
     const process = this.subprocess.spawn({
-      argv: [executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-STA', '-EncodedCommand', Buffer.from(BOOTSTRAP, 'utf16le').toString('base64')],
+      argv,
       cwd: globalThis.process.cwd(),
       stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: this.config.maxResultBytes } },
       graceMs: this.config.shutdownTimeoutMs,
       // The request deadline kills only a failed worker; successful requests retain it.
       signal: this.lifecycle.signal,
-      env: {},
+      env,
     })
     const owned: WorkerProcess = { process, buffer: Buffer.alloc(0), pending: undefined, fault: undefined, closing: undefined }
     void process.done.then(
-      () => { this.fail(owned, new WindowsDesktopError('The desktop worker exited. List documents again before continuing.', 'WINDOWS_DESKTOP_UNAVAILABLE')) },
+      () => { this.fail(owned, new WindowsDesktopError('The desktop worker exited. Read the target again before continuing.', 'WINDOWS_DESKTOP_UNAVAILABLE')) },
       (cause: unknown) => {
         this.fail(owned, new WindowsDesktopError('The desktop worker failed to start or exited unexpectedly.', 'WINDOWS_DESKTOP_UNAVAILABLE', { cause }))
       },
@@ -173,7 +196,7 @@ export class DesktopWorker {
     process.stdin.on('error', (cause) => {
       this.fail(live, new WindowsDesktopError('Desktop input failed.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR', { cause }))
     })
-    process.stdin.write(Buffer.from(WINDOWS_DESKTOP_SCRIPT, 'utf8').toString('base64') + '\n')
+    if (this.kind === 'office') process.stdin.write(Buffer.from(WINDOWS_DESKTOP_SCRIPT, 'utf8').toString('base64') + '\n')
     return live
   }
 
@@ -219,26 +242,29 @@ export class DesktopWorker {
       }
     } catch (cause) {
       const remoteFailure = cause instanceof WindowsDesktopError
-        && ['WINDOWS_DESKTOP_NOT_RUNNING', 'WINDOWS_DESKTOP_STALE_DOCUMENT', 'WINDOWS_DESKTOP_INVALID_ARGS', 'WINDOWS_DESKTOP_OPERATION_FAILED'].includes(cause.code)
+        && ['WINDOWS_DESKTOP_NOT_RUNNING', 'WINDOWS_DESKTOP_STALE_DOCUMENT', 'WINDOWS_DESKTOP_STALE_ELEMENT',
+          'WINDOWS_DESKTOP_UNSUPPORTED_ACTION', 'WINDOWS_DESKTOP_ACCESS_DENIED',
+          'WINDOWS_DESKTOP_INVALID_ARGS', 'WINDOWS_DESKTOP_OPERATION_FAILED'].includes(cause.code)
       const effectUnknown = dispatched && isMutation(operation)
-        && !(cause instanceof WindowsDesktopError && ['WINDOWS_DESKTOP_NOT_RUNNING', 'WINDOWS_DESKTOP_STALE_DOCUMENT', 'WINDOWS_DESKTOP_INVALID_ARGS'].includes(cause.code))
+        && !(cause instanceof WindowsDesktopError && ['WINDOWS_DESKTOP_NOT_RUNNING', 'WINDOWS_DESKTOP_STALE_DOCUMENT',
+          'WINDOWS_DESKTOP_STALE_ELEMENT', 'WINDOWS_DESKTOP_UNSUPPORTED_ACTION', 'WINDOWS_DESKTOP_INVALID_ARGS'].includes(cause.code))
       if (!remoteFailure && this.live !== undefined) {
         try {
           await this.stop(this.live)
         } catch (cleanupError) {
           if (!effectUnknown) throw cleanupError
-          throw new WindowsDesktopError('The desktop write outcome is unknown and worker exit could not be confirmed. Inspect the target application and PowerShell process before reloading; further requests are disabled.', 'WINDOWS_DESKTOP_CLEANUP_FAILED', { cause: new AggregateError([cause, cleanupError]) })
+          throw new WindowsDesktopError('The desktop write outcome is unknown and worker exit could not be confirmed. Inspect the target application and helper process before reloading; further requests are disabled.', 'WINDOWS_DESKTOP_CLEANUP_FAILED', { cause: new AggregateError([cause, cleanupError]) })
         }
       }
       if (effectUnknown) {
         throw new WindowsDesktopError('The desktop write may have completed or partially completed. Inspect the target before retrying; no rollback or automatic retry was performed.', 'WINDOWS_DESKTOP_OUTCOME_UNKNOWN', { cause })
       }
       if (timeoutOf(limit.signal, 'WINDOWS_DESKTOP_TIMEOUT') !== undefined) {
-        throw new WindowsDesktopError('The desktop request timed out. Its worker was stopped; list documents again before continuing.', 'WINDOWS_DESKTOP_TIMEOUT', { cause })
+        throw new WindowsDesktopError('The desktop request timed out. Its worker was stopped; read the target again before continuing.', 'WINDOWS_DESKTOP_TIMEOUT', { cause })
       }
       if (upstream.aborted) throw upstream.reason
       if (cause instanceof WindowsDesktopError) throw cause
-      throw new WindowsDesktopError('Unable to execute the desktop request. Check PowerShell availability and the desktop session.', 'WINDOWS_DESKTOP_UNAVAILABLE', { cause })
+      throw new WindowsDesktopError('Unable to execute the desktop request. Check the configured desktop capability and the interactive session.', 'WINDOWS_DESKTOP_UNAVAILABLE', { cause })
     }
   }
 
@@ -251,7 +277,7 @@ export class DesktopWorker {
         if (!exited) throw new Error('The subprocess provider could not confirm worker exit')
         await withSignal(live.process.done.then(() => undefined, () => undefined), limit.signal)
       } catch (cause) {
-        this.unusable = new WindowsDesktopError('Desktop worker exit could not be confirmed. Further requests are disabled; inspect the PowerShell process before reloading this plugin.', 'WINDOWS_DESKTOP_CLEANUP_FAILED', { cause })
+        this.unusable = new WindowsDesktopError('Desktop worker exit could not be confirmed. Further requests are disabled; inspect the helper process before reloading this plugin.', 'WINDOWS_DESKTOP_CLEANUP_FAILED', { cause })
         throw this.unusable
       } finally {
         if (this.live === live) this.live = undefined

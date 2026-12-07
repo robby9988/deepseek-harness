@@ -10,6 +10,13 @@
 
 一个提供方的 spawn 工作目录、可执行文件路径、普通进程与终端会话，和挂载的文件系统提供方处于同一路径与进程命名空间。`resolveExecutable(command, env?, signal?)` 验证绝对可执行文件路径，或通过提供方清理后的 `PATH` 加有意覆盖来解析裸名称。
 
+<a id="host-node-workers"></a>
+## 宿主 Node worker
+
+`supportsHostNodeWorkers` 是提供方的显式保证，表示 `spawn` 能使用当前 Node 宿主的可执行文件、绝对模块路径与执行环境。`SubprocessRuntime` 默认返回 false；`LocalSubprocessRuntime` 返回 true。远程或隔离提供方必须保持 false，除非能提供同样的保证。`terminalEnvironment()` 返回相同操作系统并不能确立这一保证。
+
+需要宿主原生模块的消费方必须先确认此保证，再构造 worker 请求。该标志描述执行兼容性；显式请求字段、环境清理、进程隔离与等待清理完成仍是要求。
+
 ## 受管环境命名空间与捕获的输出
 
 `DSH_*` 变量是归 Harness 所有的子进程事实；实现会在合并调用方显式 `env` 之前丢弃环境中已有的 `DSH_*` 名称，因此当前事实只会以有意提供的字符串条目形式到达，而显式的 `undefined` tombstone 会删除普通环境中已有的值。每条被收集的流都通过 `CollectedOutput` 报告自身的截断与 spill 恢复状态。

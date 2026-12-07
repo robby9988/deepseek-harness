@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write native/system/packages/entry/README.md
 /:
-  en: 944c02a61291ff07
-  zh: 7fd2384098ea4c7f
+  en: 285623cb12221a72
+  zh: 7693ec2fbcf6516c
 /deepseek-ai-node-addon-system:
-  en: f37a5c105b7db656
-  zh: f2c57e01f3c91be0
+  en: 26618f9e0e55aa73
+  zh: 1615de9fe693b1b9
