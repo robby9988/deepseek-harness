@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-sandbox-windows-acl/token
  */
 
-import { allocBytes, allocPtrSlot, allocUint32, decodePtr, decodePtrAt, decodeUint32, encodeUint32, isNullPtr, ptrAddress, throwLastError, throwWin32 } from './ffi.ts'
+import { allocPtrSlot, allocUint32, decodePtr, decodePtrAt, decodeUint32, encodeUint32, isNullPtr, ptrAddress, throwLastError, throwWin32 } from './ffi.ts'
 import type { NativePtr, Win32Bindings } from './ffi.ts'
 import { buildExplicitAccess } from './acl.ts'
 import * as abi from './win32-abi.ts'
@@ -47,7 +47,7 @@ export function openCurrentProcessToken(api: Win32Bindings): NativePtr {
  * other per-logon objects; the POC extracts it the same way.
  * @param api - the binding table.
  * @param token - the token whose groups are scanned.
- * @returns a copied logon SID (thrown when the token carries none).
+ * @returns a copied logon SID owned by the caller, who must release it with LocalFree; throws when the token carries none.
  */
 export function findLogonSid(api: Win32Bindings, token: NativePtr): NativePtr {
   const neededSlot = allocUint32()
@@ -69,9 +69,15 @@ export function findLogonSid(api: Win32Bindings, token: NativePtr): NativePtr {
     if (sidPtr === null || !isLogonId) continue
     const sidLength = api.getLengthSid(sidPtr)
     if (sidLength === 0) throwLastError(api, 'GetLengthSid', `logon SID group ${index}`)
-    const copy = allocBytes(sidLength)
-    if (api.copySid(sidLength, copy, sidPtr) === 0) throwLastError(api, 'CopySid', `logon SID group ${index}`)
-    return copy
+    const copy = api.localAlloc(abi.LPTR, sidLength)
+    if (isNullPtr(copy)) throwLastError(api, 'LocalAlloc', 'logon SID copy')
+    try {
+      if (api.copySid(sidLength, copy, sidPtr) === 0) throwLastError(api, 'CopySid', `logon SID group ${index}`)
+      return copy
+    } catch (error) {
+      api.localFree(copy)
+      throw error
+    }
   }
   throw new Error(`CreateRestrictedToken prerequisite failed: no logon SID found among ${groupCount} token groups`)
 }
@@ -80,17 +86,23 @@ export function findLogonSid(api: Win32Bindings, token: NativePtr): NativePtr {
  * Create one well-known SID (68-byte buffer) and assert its validity.
  * @param api - the binding table.
  * @param type - the WELL_KNOWN_SID_TYPE to create.
- * @returns the created SID pointer.
+ * @returns the created SID pointer owned by the caller, who must release it with LocalFree.
  */
 export function makeWellKnownSid(api: Win32Bindings, type: number): NativePtr {
-  const sid = allocBytes(abi.SECURITY_MAX_SID_SIZE)
-  const sizeSlot = allocUint32()
-  encodeUint32(sizeSlot, abi.SECURITY_MAX_SID_SIZE)
-  if (api.createWellKnownSid(type, null, sid, sizeSlot) === 0) {
-    throwLastError(api, 'CreateWellKnownSid', `type ${type}`)
+  const sid = api.localAlloc(abi.LPTR, abi.SECURITY_MAX_SID_SIZE)
+  if (isNullPtr(sid)) throwLastError(api, 'LocalAlloc', `well-known SID type ${type}`)
+  try {
+    const sizeSlot = allocUint32()
+    encodeUint32(sizeSlot, abi.SECURITY_MAX_SID_SIZE)
+    if (api.createWellKnownSid(type, null, sid, sizeSlot) === 0) {
+      throwLastError(api, 'CreateWellKnownSid', `type ${type}`)
+    }
+    if (api.isValidSid(sid) === 0) throwLastError(api, 'IsValidSid', `CreateWellKnownSid type ${type}`)
+    return sid
+  } catch (error) {
+    api.localFree(sid)
+    throw error
   }
-  if (api.isValidSid(sid) === 0) throwLastError(api, 'IsValidSid', `CreateWellKnownSid type ${type}`)
-  return sid
 }
 
 /**

@@ -16,6 +16,7 @@ import { ERROR_BROKEN_PIPE } from '@deepseek-ai/dsh-win32-process/src/abi.ts'
 import { processInformationType } from '@deepseek-ai/dsh-win32-process/src/ffi.ts'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import koffi from 'koffi'
+import { createLocalMemory } from './local-memory.ts'
 
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
 import { AclSandbox } from '../src/index.ts'
@@ -75,6 +76,7 @@ function stubBindings(overrides: Partial<Win32Bindings>): Win32Bindings {
 function happyStubs(): HappyStubs {
   let next = 0n
   const fresh = (): NativePtr => ++next as NativePtr
+  const { localAlloc, localFree } = createLocalMemory()
 
   const openProcess = vi.fn(() => fresh())
   const openProcessToken = vi.fn((_process: unknown, _access: unknown, slot: NativePtr) => {
@@ -105,7 +107,6 @@ function happyStubs(): HappyStubs {
     return 0
   })
   const setNamedSecurityInfoW = vi.fn(() => 0)
-  const localAlloc = vi.fn(() => fresh())
   const initializeAcl = vi.fn(() => 1)
   const addMandatoryAce = vi.fn(() => 1)
   const getTokenInformation = vi.fn((_token: unknown, cls: number, info: Buffer | null, _length: number, needed: NativePtr) => {
@@ -160,7 +161,6 @@ function happyStubs(): HappyStubs {
   const resumeThread = vi.fn(() => 0)
   const terminateProcess = vi.fn(() => 1)
   const getStdHandle = vi.fn(() => fresh())
-  const localFree = vi.fn(() => 0n as NativePtr)
   const closeHandle = vi.fn(() => 1)
   const getLastError = vi.fn(() => ERROR_BROKEN_PIPE) // the drains' clean EOF
   const formatMessageW = vi.fn(() => 0)
