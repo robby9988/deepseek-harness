@@ -37,6 +37,35 @@ pub(crate) fn restore_inherited_flags<T: Copy, E>(
     }
 }
 
+/// Clear an owned native handle only after its close operation succeeds.
+pub(crate) fn close_owned_handle<E>(
+    raw: &mut usize,
+    close: impl FnOnce(usize) -> Result<(), E>,
+) -> Result<(), E> {
+    if *raw == 0 {
+        return Ok(());
+    }
+    close(*raw)?;
+    *raw = 0;
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ResumeThreadOutcome {
+    Resumed,
+    ApiFailure,
+    UnexpectedSuspendCount(u32),
+}
+
+/// A newly-created CREATE_SUSPENDED thread must report a previous count of exactly one.
+pub(crate) fn classify_resume_thread(previous_count: u32) -> ResumeThreadOutcome {
+    match previous_count {
+        1 => ResumeThreadOutcome::Resumed,
+        u32::MAX => ResumeThreadOutcome::ApiFailure,
+        other => ResumeThreadOutcome::UnexpectedSuspendCount(other),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SuspendedRollbackFailure {
     TerminateProcess(u32),
@@ -171,6 +200,68 @@ mod tests {
         );
         assert_eq!(calls, [(1, 0), (2, 1)]);
         assert!(handles.is_empty());
+    }
+
+    #[test]
+    fn close_owned_handle_clears_state_only_after_success() {
+        let mut raw = 42usize;
+        let mut closed = Vec::new();
+        assert_eq!(
+            close_owned_handle(&mut raw, |handle| {
+                closed.push(handle);
+                Ok::<(), u8>(())
+            }),
+            Ok(())
+        );
+        assert_eq!(closed, [42]);
+        assert_eq!(raw, 0);
+    }
+
+    #[test]
+    fn close_owned_handle_retains_state_after_failure_for_drop_retry() {
+        let mut raw = 42usize;
+        let mut closed = Vec::new();
+        assert_eq!(
+            close_owned_handle(&mut raw, |handle| {
+                closed.push(handle);
+                Err(5u8)
+            }),
+            Err(5)
+        );
+        assert_eq!(closed, [42]);
+        assert_eq!(raw, 42);
+        assert_eq!(
+            close_owned_handle(&mut raw, |handle| {
+                closed.push(handle);
+                Ok::<(), u8>(())
+            }),
+            Ok(())
+        );
+        assert_eq!(closed, [42, 42]);
+        assert_eq!(raw, 0);
+    }
+
+    #[test]
+    fn close_owned_handle_does_not_close_an_empty_slot() {
+        let mut raw = 0usize;
+        let mut called = false;
+        assert_eq!(
+            close_owned_handle(&mut raw, |_| {
+                called = true;
+                Ok::<(), u8>(())
+            }),
+            Ok(())
+        );
+        assert!(!called);
+        assert_eq!(raw, 0);
+    }
+
+    #[test]
+    fn resume_thread_requires_exactly_one_prior_suspend_count() {
+        assert_eq!(classify_resume_thread(1), ResumeThreadOutcome::Resumed);
+        assert_eq!(classify_resume_thread(u32::MAX), ResumeThreadOutcome::ApiFailure);
+        assert_eq!(classify_resume_thread(0), ResumeThreadOutcome::UnexpectedSuspendCount(0));
+        assert_eq!(classify_resume_thread(2), ResumeThreadOutcome::UnexpectedSuspendCount(2));
     }
 
     #[test]
