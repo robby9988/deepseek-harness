@@ -2,7 +2,7 @@ import { PassThrough, Writable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
-import { resolveDesktopConfig } from '../src/config.ts'
+import { desktopConfig, resolveDesktopConfig } from '../src/config.ts'
 import { DesktopWorker } from '../src/worker-client.ts'
 import { buildHtmlClipboard } from '../src/clipboard.ts'
 
@@ -88,7 +88,7 @@ function peer(reply: (request: Request, stdout: PassThrough) => void = (request,
 }
 
 const workers: DesktopWorker[] = []
-function worker(mock: ReturnType<typeof peer>, overrides = {}, kind: 'office' | 'uia' = 'office') {
+function worker(mock: ReturnType<typeof peer>, overrides = {}, kind: 'office' | 'uia' | 'uia-powershell' = 'office') {
   const result = new DesktopWorker(mock.subprocess, resolveDesktopConfig(overrides), kind)
   workers.push(result)
   return result
@@ -123,6 +123,36 @@ describe('desktop worker', () => {
     expect(mock.handles[0]?.waitForExit).toHaveBeenCalledTimes(1)
   })
 
+  it('starts PowerShell UIA in a separate MTA worker with fixed encoded settings', async () => {
+    const mock = peer()
+    const config = { uia: { enabled: true, backend: 'powershell' as const, maxNodes: 8 }, enableMutations: true }
+    const desktop = worker(mock, config, 'uia-powershell')
+    const value = "'; exit 9; #中文😀"
+    await desktop.request('uia_snapshot', {}, new AbortController().signal)
+    await desktop.request('uia_set_value', { snapshotId: 'snapshot-1', elementId: 'element-1', value }, new AbortController().signal)
+    expect(mock.subprocess.spawn).toHaveBeenCalledTimes(1)
+    expect(mock.subprocess.resolveExecutable).toHaveBeenCalledWith('powershell.exe', {}, expect.any(AbortSignal))
+    const launch = mock.launches[0]
+    expect(launch?.argv.slice(0, 6)).toEqual(['powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-MTA', '-EncodedCommand'])
+    expect(launch?.env).toEqual({})
+    const bootstrap = Buffer.from(launch?.argv[6] ?? '', 'base64').toString('utf16le')
+    expect(bootstrap).toContain('InputEncoding=New-Object Text.UTF8Encoding($false,$true)')
+    const source = mock.programs[0] ?? ''
+    const encodedSettings = /FromBase64String\('([A-Za-z0-9+/=]+)'\)/u.exec(source)?.[1]
+    expect(encodedSettings).toBeDefined()
+    expect(JSON.parse(Buffer.from(encodedSettings ?? '', 'base64').toString('utf8'))).toEqual({
+      uia: resolveDesktopConfig(config).uia, maxTextChars: 32_768,
+      maxRequestBytes: 262_144, maxResultBytes: 262_144, enableMutations: true,
+    })
+    expect(source).not.toContain(value)
+    expect(launch?.argv.join(' ')).not.toContain(value)
+    expect(mock.requests.map(request => request.operation)).toEqual(['uia_snapshot', 'uia_set_value'])
+    expect(mock.requests[1]?.args).toEqual({ snapshotId: 'snapshot-1', elementId: 'element-1', value })
+    await desktop.dispose()
+    expect(mock.handles[0]?.terminate).toHaveBeenCalledTimes(1)
+    expect(mock.handles[0]?.waitForExit).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['WINDOWS_DESKTOP_STALE_ELEMENT', 'WINDOWS_DESKTOP_UNSUPPORTED_ACTION'] as const)('preserves a UIA rejection before mutation: %s', async (code) => {
     const mock = peer((request, stdout) => {
       stdout.write(JSON.stringify({ id: request.id, ok: false, error: { code, message: 'Capture the controls again.' } }) + '\n')
@@ -133,10 +163,12 @@ describe('desktop worker', () => {
     expect(mock.requests).toHaveLength(1)
   })
 
-  it.each(['uia_invoke', 'uia_set_value'] as const)('does not retry an interrupted %s action', async (operation) => {
-    const mock = peer(() => {}, { nativeUia: true })
+  it.each((['uia', 'uia-powershell'] as const).flatMap(kind =>
+    (['uia_invoke', 'uia_set_value'] as const).map(operation => ({ kind, operation })),
+  ))('does not retry an interrupted $kind $operation action', async ({ kind, operation }) => {
+    const mock = peer(() => {}, { nativeUia: kind === 'uia' })
     const controller = new AbortController()
-    const desktop = worker(mock, {}, 'uia')
+    const desktop = worker(mock, {}, kind)
     const rejected = expect(desktop.request(operation, {}, controller.signal))
       .rejects.toMatchObject({ code: 'WINDOWS_DESKTOP_OUTCOME_UNKNOWN' })
     await mock.started.promise
@@ -438,6 +470,10 @@ describe('desktop worker', () => {
 describe('desktop configuration and HTML', () => {
   it('disables writes by default and rejects invalid budgets or empty executables', () => {
     expect(resolveDesktopConfig({}).enableMutations).toBe(false)
+    expect(resolveDesktopConfig({}).uia.backend).toBe('auto')
+    expect(resolveDesktopConfig({ uia: { backend: 'native' } }).uia.backend).toBe('native')
+    expect(resolveDesktopConfig({ uia: { backend: 'powershell' } }).uia.backend).toBe('powershell')
+    expect(desktopConfig['~standard'].validate({ uia: { backend: 'other' } })).toHaveProperty('issues')
     expect(() => resolveDesktopConfig({ executable: ' ' })).toThrow('executable')
     expect(() => resolveDesktopConfig({ executable: 'pwsh\0.exe' })).toThrow('executable')
     expect(() => resolveDesktopConfig({ maxCells: 1.5 })).toThrow('integer')

@@ -14,12 +14,13 @@ export const desktopConfig = z.object({
   maxRequestBytes: z.number().min(1_024).max(16_777_216).default(262_144).description('Maximum UTF-8 bytes in a complete worker request.'),
   enableMutations: z.boolean().default(false).description('Expose desktop writes, each requiring approval from the host.'),
   uia: z.object({
-    enabled: z.boolean().default(false).description('Expose native UI Automation through a separate host-local worker.'),
+    enabled: z.boolean().default(false).description('Expose UI Automation through a separate managed worker.'),
+    backend: z.union(['auto', 'native', 'powershell'] as const).default('auto').description('UIA backend; auto falls back to PowerShell only when the native startup probe is unavailable.'),
     maxNodes: z.number().min(1).max(10_000).default(256).description('Maximum returned UI Automation controls.'),
     maxScanNodes: z.number().min(1).max(100_000).default(2_048).description('Maximum visited UI Automation controls.'),
     maxDepth: z.number().min(1).max(64).default(12).description('Maximum child depth below the selected window.'),
-    connectionTimeoutMs: z.number().min(1).max(60_000).default(500).description('UIA provider connection wait in milliseconds.'),
-    transactionTimeoutMs: z.number().min(1).max(60_000).default(2_000).description('UIA provider transaction wait in milliseconds.'),
+    connectionTimeoutMs: z.number().min(1).max(60_000).default(500).description('Native UIA provider connection wait in milliseconds; PowerShell uses the outer request deadline.'),
+    transactionTimeoutMs: z.number().min(1).max(60_000).default(2_000).description('Native UIA provider transaction wait in milliseconds; PowerShell uses the outer request deadline.'),
     snapshotTtlMs: z.number().min(1).max(600_000).default(30_000).description('Maximum age of the single retained snapshot.'),
   }).default({}),
 })

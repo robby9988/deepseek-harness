@@ -5688,23 +5688,25 @@ export interface DesktopConfig {
   maxRequestBytes: number
   /** Expose mutation tools while retaining mandatory per-call host approval. */
   enableMutations: boolean
-  /** Native UIA settings; its helper is separate from the Office STA worker. */
+  /** UIA settings; its helper is separate from the Office STA worker. */
   uia: DesktopUiaConfig
 }
 
-/** Bounded native UI Automation in a separate host-local process. */
+/** Bounded UI Automation in a separate managed process. */
 export interface DesktopUiaConfig {
   /** Register UI Automation tools; false keeps the Office-only composition. */
   enabled: boolean
+  /** Select native or PowerShell; auto chooses PowerShell only after native startup is unavailable. */
+  backend: 'auto' | 'native' | 'powershell'
   /** Maximum returned controls in one snapshot. */
   maxNodes: number
   /** Maximum visited controls, including filtered controls. */
   maxScanNodes: number
   /** Maximum child depth below the selected window. */
   maxDepth: number
-  /** UIA provider connection wait in milliseconds; the outer request deadline still applies. */
+  /** Native provider connection wait in milliseconds; PowerShell uses the outer request deadline. */
   connectionTimeoutMs: number
-  /** UIA provider transaction wait in milliseconds; not an end-to-end deadline. */
+  /** Native provider transaction wait in milliseconds; PowerShell uses the outer request deadline. */
   transactionTimeoutMs: number
   /** Maximum age of the single retained snapshot in milliseconds. */
   snapshotTtlMs: number

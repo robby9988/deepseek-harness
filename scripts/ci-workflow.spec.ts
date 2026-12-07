@@ -152,6 +152,7 @@ describe('CI workflow', () => {
     for (const path of [
       'packages/connector/windows-desktop/tests/windows.spec.ts',
       'packages/connector/windows-desktop/tests/scripts.spec.ts',
+      'packages/connector/windows-desktop/tests/uia-powershell-script.spec.ts',
     ]) {
       expect(args.filter(arg => arg === path), `blocking Windows test selection for ${path}`).toHaveLength(1)
     }

@@ -22,3 +22,4 @@
     enableMutations: true
     uia:
       enabled: true
+      backend: !!js process.env.DSH_UIA_BACKEND || 'native'

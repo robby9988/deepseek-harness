@@ -66,7 +66,7 @@ const MUTATIONS = [
 describe('UIA configuration and tool registration', () => {
   it('keeps UIA disabled by default and resolves independent acquisition limits', () => {
     expect(resolveDesktopConfig({}).uia).toEqual({
-      enabled: false, maxNodes: 256, maxScanNodes: 2048, maxDepth: 12,
+      enabled: false, backend: 'auto', maxNodes: 256, maxScanNodes: 2048, maxDepth: 12,
       connectionTimeoutMs: 500, transactionTimeoutMs: 2000, snapshotTtlMs: 30_000,
     })
     expect(resolveDesktopConfig({ uia: { enabled: true, maxNodes: 3 } }).uia).toMatchObject({

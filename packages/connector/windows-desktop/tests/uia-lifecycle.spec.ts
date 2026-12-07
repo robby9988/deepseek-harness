@@ -20,7 +20,7 @@ async function fixture(options: ConstructorParameters<typeof UiaSubprocessFixtur
   await ctx.plugin(UiaSubprocessFixture, options)
   if (!(ctx.subprocess instanceof UiaSubprocessFixture)) throw new Error('Missing UIA external peer')
   const peer = ctx.subprocess
-  const mount = () => ctx.plugin(Desktop, resolveDesktopConfig({ uia: { enabled: true } }))
+  const mount = () => ctx.plugin(Desktop, resolveDesktopConfig({ uia: { enabled: true, backend: 'native' } }))
   const call = (agent: Agent, name: string, args: Record<string, JsonValue>) => executeToolFixture(ctx, {
     agent, name, arguments: args, signal: new AbortController().signal,
     callId: brandString<ToolCallId>('uia-lifecycle-call'),
