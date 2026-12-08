@@ -21,6 +21,7 @@ const manifest = renderWindowsIdentityManifest(parseWindowsIdentityConfig({
 
 function run(script: string, fixtures: unknown): unknown {
   const prefix = String.raw`$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 . $env:DSH_IDENTITY_POLICY
 $fixtures = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:DSH_IDENTITY_FIXTURES)) | ConvertFrom-Json
 `

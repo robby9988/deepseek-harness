@@ -21,7 +21,9 @@ it.skipIf(process.platform !== 'win32')('replaces the fixed ADS without changing
     expect(await ctx.fs.readCompanionMetadata(target)).toEqual({ state: 'present', metadata: { summary: '短' } })
     expect(await readFile(path, 'utf8')).toBe('primary bytes\r\n')
     expect(await readFile(`${path}:Zone.Identifier`, 'utf8')).toBe('[ZoneTransfer]\r\nZoneId=3\r\n')
-    await writeFile(path, 'changed bytes\r\n')
+    // An in-place update leaves the companion stream available for digest checking.
+    await writeFile(path, 'changed bytes\r\n', { flag: 'r+' })
+    expect(await readFile(`${path}:Zone.Identifier`, 'utf8')).toBe('[ZoneTransfer]\r\nZoneId=3\r\n')
     expect(await ctx.fs.readCompanionMetadata(target)).toEqual({ state: 'stale' })
     await ctx.fs.writeCompanionMetadata(target, null)
     expect(await ctx.fs.readCompanionMetadata(target)).toEqual({ state: 'absent' })
