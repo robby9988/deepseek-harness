@@ -116,7 +116,11 @@
     "@deepseek-ai/dsh-experimental-forge-bundle": "workspace:*",
     "@deepseek-ai/dsh-deepseek-chat-import": "workspace:*",
     "@deepseek-ai/dsh-client-ui-connectors": "workspace:*",
-    "@deepseek-ai/dsh-office-frame-forwarding-bundle": "workspace:*"
+    "@deepseek-ai/dsh-office-frame-forwarding-bundle": "workspace:*",
+    "@deepseek-ai/dsh-mcp-pwsh": "workspace:*",
+    "@deepseek-ai/dsh-mcp-windows-registry": "workspace:*",
+    "@deepseek-ai/dsh-fs-projfs": "workspace:*",
+    "@deepseek-ai/dsh-windows-desktop": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",

@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { FileSystem, FsError, type FsTargetKey, type FsVersion } from '@deepseek-ai/dsh-fs'
+import { FileSystem, FsError, type FsCheckpointId, type FsTargetKey, type FsVersion } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {
   FsDirEntry,
@@ -91,6 +91,32 @@ class FakeFileSystem extends FileSystem {
 }
 
 describe('FileSystem provider seam', () => {
+  it('keeps checkpoint calls compatible with providers that do not support history', async () => {
+    const ctx = new Context()
+    const fiber = await ctx.plugin(FakeFileSystem)
+    try {
+      const fs = ctx.fs as FakeFileSystem
+      const owner = {}
+      const target = await fs.resolve('a.txt')
+      const outcome = await fs.captureChanges(owner, () => fs.writeText(target, 'new'))
+      expect(fs.supportsCheckpoints).toBe(false)
+      expect(outcome).toEqual({ value: { operation: 'create', version: 'v2', before: null, after: 'new' } })
+      expect(await fs.readText(target)).toBe('new')
+      expect(await fs.listCheckpoints(owner)).toEqual([])
+      await expect(fs.rollbackCheckpoint(owner, brandString<FsCheckpointId>('unavailable')))
+        .rejects.toMatchObject({ code: 'FS_CHECKPOINT_UNAVAILABLE' })
+    } finally { await fiber.dispose() }
+  })
+
+  it('preserves the exact capture callback error in an unsupported provider', async () => {
+    const ctx = new Context()
+    const fiber = await ctx.plugin(FakeFileSystem)
+    try {
+      const failure = new Error('callback failed')
+      await expect(ctx.fs.captureChanges({}, async () => { throw failure })).rejects.toBe(failure)
+    } finally { await fiber.dispose() }
+  })
+
   it('registers as ctx.fs and serves the primitives', async () => {
     const ctx = new Context()
     await ctx.plugin(FakeFileSystem)

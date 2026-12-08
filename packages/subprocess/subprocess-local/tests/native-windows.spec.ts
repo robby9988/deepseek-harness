@@ -8,6 +8,7 @@ import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { targetEnvironment } from '../src/runner-launch.ts'
 import { bindManagedProcess } from '../src/spawn.ts'
 import { launchWindowsJob, probeWindowsJob } from '../src/windows-job.ts'
+import { launchWindowsTerminal } from '../src/windows-terminal.ts'
 
 const scratch = mkdtempSync(join(tmpdir(), 'dsh-native-windows-'))
 afterAll(() => { rmSync(scratch, { recursive: true, force: true }) })
@@ -82,6 +83,42 @@ function directSpawnFailure(argv: readonly string[], cwd = scratch): Promise<Spa
 const windowsNative = process.platform === 'win32'
 
 describe.skipIf(!windowsNative)('Windows Job native containment', () => {
+  it('runs the shipped ConPTY host inside the Job and kills a detached terminal descendant', async () => {
+    const pidFile = join(scratch, `terminal-descendant-${Date.now()}.pid`)
+    const script = `
+      const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
+      child.unref()
+      process.stdin.setEncoding('utf8')
+      process.stdin.on('data', text => { process.stdout.write('PTY_ECHO:' + text) })
+      require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(child.pid))
+      process.stderr.write('PTY_STDERR\\n')
+      setInterval(() => {}, 1000)
+    `
+    const request = {
+      argv: [process.execPath, '-e', script], cwd: scratch,
+      rows: 24, cols: 80, terminalType: 'dumb', graceMs: 100,
+      signal: AbortSignal.timeout(10_000),
+    }
+    const terminal = await launchWindowsTerminal(request, targetEnvironment(request), launchWindowsJob, {
+      activeProcessLimit: 32, jobMemoryLimitBytes: 2_147_483_648, cpuRate: 8000,
+    })
+    let output = ''
+    terminal.output.on('data', (chunk: Buffer) => { output += chunk.toString('utf8') })
+    try {
+      const childPid = await waitForPid(pidFile)
+      await terminal.resize(100, 30)
+      await terminal.write('hello\r')
+      await expect.poll(() => output, { timeout: 5000 }).toContain('PTY_ECHO:hello')
+      expect(output).toContain('PTY_STDERR')
+      await terminal.terminate()
+      await waitGone(childPid)
+      await waitGone(terminal.pid)
+      await expect(terminal.inspectActivity()).resolves.toMatchObject({ state: 'idle' })
+    } finally {
+      await terminal.terminate()
+    }
+  }, 20_000)
+
   it('requires the installed Rust native owner instead of silently skipping it', () => {
     expect(probeWindowsJob()).toBe(true)
   })

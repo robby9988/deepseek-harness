@@ -1,0 +1,35 @@
+# Exercise the real shipped profile with only the native NTFS boundary substituted.
+- id: llm-deepseek
+  disabled: true
+- id: agent-default-model
+  config:
+    provider: metadata-fixture
+    model: metadata-fixture
+- id: fs-sandbox
+  config:
+    metadataEnabled: true
+    metadataMaxBytes: 4096
+    metadataMaxFileBytes: 1024
+    metadataMaxStreams: 8
+- id: tool-fs
+  disabled: true
+- id: agent-instructions
+  disabled: true
+- id: session-title-llm
+  disabled: true
+- id: session-persistence-jsonl
+  config:
+    root: !!js dshHomePath('sessions')
+    compression: none
+- id: web-deepseek-api
+  config:
+    searchApiKeyEnv: DSH_METADATA_UNUSED_SEARCH_KEY
+    fetchApiKeyEnv: DSH_METADATA_UNUSED_FETCH_KEY
+- id: web-search-deepseek
+  config:
+    apiKeyEnv: DSH_METADATA_UNUSED_SEARCH_KEY
+- insert:
+    - id: metadata-fixture-model
+      name: ./mock-llm.ts
+    - id: metadata-fixture-hooks
+      name: ./metadata-hooks.ts

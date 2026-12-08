@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/mcp/mcp-pwsh/README.md
+/:
+  en: 8dab083be4142cb0
+  zh: 4aadc32682f85242
+/deepseek-ai-dsh-mcp-pwsh:
+  en: b53c94e5cb8c0306
+  zh: a0094c7047ffcef8
+/deepseek-ai-dsh-mcp-pwsh/summary:
+  en: a3d0807a40612352
+  zh: a6002e7efef08c9b
+/deepseek-ai-dsh-mcp-pwsh/table-of-contents:
+  en: 766c2c4604cf3289
+  zh: 850bf6ff72119ff1
+/deepseek-ai-dsh-mcp-pwsh/use-this-package:
+  en: 2b2224ad1a00db22
+  zh: ab352f722d52bef0
+/deepseek-ai-dsh-mcp-pwsh/use-this-package/discovery-and-execution:
+  en: 4f18eaa7f33a07be
+  zh: e849d6a3072b06ff
+/deepseek-ai-dsh-mcp-pwsh/use-this-package/failure-and-cleanup:
+  en: b8a8f8f6290aa030
+  zh: adeff866f777149e
+/deepseek-ai-dsh-mcp-pwsh/understand-the-implementation:
+  en: e555dbd5b9d81c92
+  zh: 06c0fd02ef922c45
+/deepseek-ai-dsh-mcp-pwsh/dev-note:
+  en: f3c698886ef928a7
+  zh: eaac63c14c20b932
+/deepseek-ai-dsh-mcp-pwsh/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-mcp-pwsh/model-experience/system-prompt-and-powershell-results:
+  en: 7d9f36562cc71da2
+  zh: bfe0da9a280c6b30
+/deepseek-ai-dsh-mcp-pwsh/model-experience/system-prompt-and-powershell-results/what-the-model-sees:
+  en: 864dd49fdec6c775
+  zh: 2e104eb635a049bd
+/deepseek-ai-dsh-mcp-pwsh/model-experience/system-prompt-and-powershell-results/what-the-model-sees/discovery-instructions:
+  en: 0d8e6bdfa1e91c52
+  zh: b806af5fcd94c899
+/deepseek-ai-dsh-mcp-pwsh/model-experience/system-prompt-and-powershell-results/token-effect:
+  en: e8d7fd7cd4c4a882
+  zh: b562deb60dceaf93
+/deepseek-ai-dsh-mcp-pwsh/model-experience/system-prompt-and-powershell-results/kv-cache-effect:
+  en: 11b3a5034b9e379d
+  zh: 8db7cf9ffbec0bae
+/deepseek-ai-dsh-mcp-pwsh/known-limitations-and-deferred-work:
+  en: d3d935af43493732
+  zh: 70cc4f96c5ba31fe

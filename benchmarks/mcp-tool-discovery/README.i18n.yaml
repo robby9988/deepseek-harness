@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write benchmarks/mcp-tool-discovery/README.md
+/mcp-tool-discovery-prompt-cost:
+  en: c03294898223808a
+  zh: 5eea0b5e05e507c6
+/mcp-tool-discovery-prompt-cost/summary:
+  en: 1d8ba951aa185392
+  zh: 0cd5cad19d52a7b9
+/mcp-tool-discovery-prompt-cost/table-of-contents:
+  en: 66a769ce60d49ff3
+  zh: 60555371d2b03743
+/mcp-tool-discovery-prompt-cost/run:
+  en: a99625a59b597931
+  zh: 4bdc8df5ac914e6c
+/mcp-tool-discovery-prompt-cost/measurements:
+  en: 89fb8246afecc3af
+  zh: 387c88d223644dfa
+/mcp-tool-discovery-prompt-cost/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

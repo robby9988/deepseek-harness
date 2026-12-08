@@ -1,0 +1,11 @@
+version: 1
+scenario: windows-native-reads
+profile: headless
+composition: windows-native-reads
+recording: authored
+permission: read-only
+environment:
+  DEEPSEEK_API_KEY: ''
+header:
+  class: windows-native-reads
+  pin: true

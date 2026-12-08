@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * Bump the launcher workspace root and packages/* to one version, refresh the
- * repository lockfile, and verify. Usage: `pnpm release:bump <major|minor|patch|x.y.z>`.
+ * Bump the native npm family and UIA crate to one version, refresh the
+ * Cargo/repository lockfiles, and verify. Usage: `pnpm release:bump <major|minor|patch|x.y.z>`.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { packageCommand } from './package-command.mjs';
 import { packageDirs, readJson, root } from './repo.mjs';
+import { uiaCrateDirectory, uiaReleaseVersions, writeUiaManifestVersion } from './uia-release-version.mjs';
 
 const bump = process.argv[2];
 const releaseTypes = new Set(['major', 'minor', 'patch']);
@@ -18,7 +20,8 @@ function writeJson(file, value) {
 }
 
 function run(command, args, cwd = root) {
-  const result = spawnSync(command, args, {
+  const invocation = command === 'pnpm' ? packageCommand(command, args) : { command, args };
+  const result = spawnSync(invocation.command, invocation.args, {
     cwd,
     stdio: 'inherit',
     env: { ...process.env, CI: 'true' },
@@ -60,7 +63,7 @@ function nextVersion(current, release) {
 function currentPublishedVersion(files) {
   const versions = new Set(
     files
-      .filter((file) => file.startsWith('packages/'))
+      .filter((file) => file !== 'package.json')
       .map((file) => readJson(path.join(root, file)).version),
   );
   if (versions.size !== 1) {
@@ -75,7 +78,22 @@ if (!bump) {
 }
 
 const files = packageFiles();
-const targetVersion = nextVersion(currentPublishedVersion(files), bump);
+const currentVersion = currentPublishedVersion(files);
+const targetVersion = nextVersion(currentVersion, bump);
+const crate = uiaReleaseVersions(root);
+if (crate.manifest !== crate.lock || ![currentVersion, targetVersion].includes(crate.manifest)) {
+  throw new Error(`UIA crate versions do not match the current or target release: manifest=${crate.manifest}, lock=${crate.lock}`);
+}
+const crateDirectory = path.join(root, uiaCrateDirectory);
+if (crate.manifest !== targetVersion) {
+  const pin = /channel\s*=\s*"([^"]+)"/u.exec(fs.readFileSync(path.join(crateDirectory, 'rust-toolchain.toml'), 'utf8'))?.[1];
+  const cargo = spawnSync('cargo', ['--version'], { cwd: crateDirectory, encoding: 'utf8' });
+  if (!pin || cargo.error || cargo.status !== 0 || !cargo.stdout.startsWith(`cargo ${pin} `)) {
+    throw new Error('release:bump requires the UIA crate\'s pinned Cargo toolchain to update Cargo.lock');
+  }
+  writeUiaManifestVersion(root, targetVersion);
+  run('cargo', ['update', '--workspace', '--offline'], crateDirectory);
+}
 
 for (const file of files) {
   const fullPath = path.join(root, file);
@@ -85,7 +103,8 @@ for (const file of files) {
   console.log(`${file}: ${targetVersion}`);
 }
 
+run(process.execPath, ['./scripts/generate-uia-notices.mjs']);
 run('pnpm', ['install', '--ignore-scripts', '--lockfile-only'], repositoryRoot);
-run('node', ['./scripts/verify-release.mjs']);
+run(process.execPath, ['./scripts/verify-release.mjs']);
 
 console.log(`Release version bumped to ${targetVersion}`);

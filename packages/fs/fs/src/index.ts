@@ -13,7 +13,12 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { PatchHunk } from '@deepseek-ai/dsh-fs-patch'
 import { FsError } from './types.ts'
+import type { FsCompanionMetadata, FsCompanionMetadataRead } from './metadata.ts'
+export type { FsCompanionMetadata, FsCompanionMetadataRead } from './metadata.ts'
 import type {
+  FsCheckpointId,
+  FsCheckpointRollbackReport,
+  FsCheckpointSummary,
   FsDeleteOutcome,
   FsMoveOutcome,
   FsDirEntry,
@@ -37,6 +42,9 @@ export {
   FsVersion,
 } from './types.ts'
 export type {
+  FsCheckpointId,
+  FsCheckpointRollbackReport,
+  FsCheckpointSummary,
   FsDeleteOutcome,
   FsMoveOutcome,
   FsMoveSourceFailure,
@@ -107,6 +115,92 @@ declare module '@deepseek-ai/cordis' {
 export abstract class FileSystem extends Service {
   constructor(ctx: Context) {
     super(ctx, 'fs')
+  }
+
+  /** Whether this provider offers bounded companion metadata; false by default. */
+  get supportsCompanionMetadata(): boolean {
+    return false
+  }
+
+  /**
+   * Read derived metadata and verify that it still describes the file's current bytes.
+   * @param target - resolved regular file.
+   * @param signal - aborts before completion; omission permits normal completion.
+   * @returns present, absent, or stale; unsupported providers reject with FS_METADATA_UNAVAILABLE.
+   */
+  readCompanionMetadata(target: FsTarget, signal?: AbortSignal): Promise<FsCompanionMetadataRead> {
+    void target
+    void signal
+    return Promise.reject(new FsError('Companion metadata is unavailable in this filesystem.', 'FS_METADATA_UNAVAILABLE'))
+  }
+
+  /**
+   * Replace derived metadata without changing primary file bytes; null clears the record.
+   * Metadata publication is not an atomic document edit and is not included in file checkpoints.
+   * @param target - existing regular file; this operation never creates the primary file.
+   * @param metadata - bounded summary/index identifier, or null for a cleared record.
+   * @param expected - optional current-file version guard; omission selects the current file.
+   * @param signal - cancellation checked before publication; the mutation settles once started.
+   * @param sandboxPolicy - per-call filesystem policy; unsupported providers do not delegate.
+   * @returns the file's version after its metadata update.
+   */
+  writeCompanionMetadata(target: FsTarget, metadata: FsCompanionMetadata | null,
+    expected?: { version: FsVersion }, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy): Promise<{ version: FsVersion }> {
+    void target
+    void metadata
+    void expected
+    void signal
+    void sandboxPolicy
+    return Promise.reject(new FsError('Companion metadata is unavailable in this filesystem.', 'FS_METADATA_UNAVAILABLE'))
+  }
+
+  /**
+   * Whether this provider currently requires and retains file checkpoints.
+   * @returns false unless a provider enables owner-scoped checkpoint protection.
+   */
+  get supportsCheckpoints(): boolean {
+    return false
+  }
+
+  /**
+   * Group mutations under a live owner. Providers without checkpoints run the action unchanged.
+   * A failed action keeps its original failure; supporting providers retain any captured changes for listing.
+   * @param owner - live Agent or other trusted caller identity; never a caller-supplied ID string.
+   * @param action - filesystem work whose lifetime owns the capture scope.
+   * @returns the action value and an optional retained checkpoint.
+   */
+  async captureChanges<T>(owner: object, action: () => Promise<T>): Promise<{ value: T; checkpoint?: FsCheckpointSummary }> {
+    void owner
+    return { value: await action() }
+  }
+
+  /**
+   * List retained checkpoints belonging to the exact live owner.
+   * @param owner - identity used when capturing changes.
+   * @returns checkpoints available to that owner, newest first; unsupported providers return none.
+   */
+  listCheckpoints(owner: object): Promise<FsCheckpointSummary[]> {
+    void owner
+    return Promise.resolve([])
+  }
+
+  /**
+   * Restore retained original file states after checking current versions and current write permissions.
+   * Restoration is sequential, not a multi-file atomic transaction.
+   * @param owner - exact identity that captured the checkpoint.
+   * @param id - provider-issued checkpoint identity.
+   * @param signal - cancellation before restoration or between file commits.
+   * @param sandboxPolicy - current call's policy; prior escalation does not authorize restoration.
+   * @returns completed paths or a partial result with the first failure.
+   */
+  rollbackCheckpoint(
+    owner: object, id: FsCheckpointId, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy,
+  ): Promise<FsCheckpointRollbackReport> {
+    void owner
+    void id
+    void signal
+    void sandboxPolicy
+    return Promise.reject(new FsError('File checkpoints are not enabled by this filesystem provider.', 'FS_CHECKPOINT_UNAVAILABLE'))
   }
 
   /**

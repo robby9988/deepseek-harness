@@ -1,6 +1,9 @@
 //! Win32 handles never cross Node-API; each instance owns one process and Job.
 
-use crate::{SpawnOptions, wide};
+use crate::{
+    JobLimits, ResumeThreadOutcome, SpawnOptions, SuspendedRollbackFailure, classify_resume_thread,
+    close_owned_handle, settle_suspended_process, wide,
+};
 use napi_derive::napi;
 use std::{
     ffi::c_void,
@@ -15,9 +18,12 @@ use windows_sys::Win32::{
     Storage::FileSystem::{FILE_TYPE_CHAR, FILE_TYPE_PIPE, GetFileType},
     System::{
         JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
+            JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+            JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+            JobObjectCpuRateControlInformation, JobObjectExtendedLimitInformation,
             QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
         },
         LibraryLoader::{GetModuleHandleW, GetProcAddress},
@@ -29,9 +35,56 @@ use windows_sys::Win32::{
     },
 };
 
-fn win32_error(api: &str) -> napi::Error {
-    let code = unsafe { GetLastError() };
-    napi::Error::from_reason(format!("DSH_WIN32:{api}:{code}"))
+#[derive(Clone, Copy)]
+struct Win32Failure {
+    api: &'static str,
+    code: u32,
+}
+
+impl Win32Failure {
+    fn capture(api: &'static str) -> Self {
+        Self {
+            api,
+            code: unsafe { GetLastError() },
+        }
+    }
+
+    fn into_napi_error(self, rollback: &[SuspendedRollbackFailure]) -> napi::Error {
+        let detail = if rollback.is_empty() {
+            String::new()
+        } else {
+            let failures = rollback
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ");
+            format!(":rollback cleanup failed: {failures}")
+        };
+        napi::Error::from_reason(format!("DSH_WIN32:{}:{}{detail}", self.api, self.code))
+    }
+}
+
+fn win32_error(api: &'static str) -> napi::Error {
+    Win32Failure::capture(api).into_napi_error(&[])
+}
+
+fn unexpected_resume_error(
+    previous_count: u32,
+    rollback: &[SuspendedRollbackFailure],
+) -> napi::Error {
+    let detail = if rollback.is_empty() {
+        String::new()
+    } else {
+        let failures = rollback
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!("; rollback cleanup failed: {failures}")
+    };
+    napi::Error::from_reason(format!(
+        "ResumeThread returned unexpected previous suspend count {previous_count}{detail}"
+    ))
 }
 
 struct OwnedHandle(usize);
@@ -40,13 +93,14 @@ impl OwnedHandle {
         self.0 as HANDLE
     }
     fn close(&mut self) -> napi::Result<()> {
-        if self.0 != 0 {
-            if unsafe { CloseHandle(self.raw()) } == 0 {
-                return Err(win32_error("CloseHandle"));
+        close_owned_handle(&mut self.0, |raw| {
+            if unsafe { CloseHandle(raw as HANDLE) } == 0 {
+                Err(Win32Failure::capture("CloseHandle"))
+            } else {
+                Ok(())
             }
-            self.0 = 0;
-        }
-        Ok(())
+        })
+        .map_err(|failure| failure.into_napi_error(&[]))
     }
 }
 impl Drop for OwnedHandle {
@@ -59,7 +113,8 @@ impl Drop for OwnedHandle {
     }
 }
 
-fn create_job() -> napi::Result<OwnedHandle> {
+fn create_job(limits: &JobLimits) -> napi::Result<OwnedHandle> {
+    limits.validate()?;
     let raw = unsafe { CreateJobObjectW(null(), null()) };
     if raw.is_null() {
         return Err(win32_error("CreateJobObjectW"));
@@ -67,6 +122,14 @@ fn create_job() -> napi::Result<OwnedHandle> {
     let job = OwnedHandle(raw as usize);
     let mut information: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
     information.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if let Some(count) = limits.active_process_limit {
+        information.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+        information.BasicLimitInformation.ActiveProcessLimit = count as u32;
+    }
+    if let Some(bytes) = limits.job_memory_limit_bytes {
+        information.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
+        information.JobMemoryLimit = bytes as usize;
+    }
     if unsafe {
         SetInformationJobObject(
             job.raw(),
@@ -77,6 +140,23 @@ fn create_job() -> napi::Result<OwnedHandle> {
     } == 0
     {
         return Err(win32_error("SetInformationJobObject"));
+    }
+    if let Some(rate) = limits.cpu_rate {
+        let mut cpu: JOBOBJECT_CPU_RATE_CONTROL_INFORMATION = unsafe { zeroed() };
+        cpu.ControlFlags =
+            JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+        cpu.Anonymous.CpuRate = rate as u32;
+        if unsafe {
+            SetInformationJobObject(
+                job.raw(),
+                JobObjectCpuRateControlInformation,
+                (&cpu as *const JOBOBJECT_CPU_RATE_CONTROL_INFORMATION).cast(),
+                size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32,
+            )
+        } == 0
+        {
+            return Err(win32_error("SetInformationJobObject"));
+        }
     }
     Ok(job)
 }
@@ -98,15 +178,21 @@ impl InheritedHandles {
         self.0.push((handle as usize, flags & HANDLE_FLAG_INHERIT));
         Ok(())
     }
+
+    fn restore(&mut self) -> Result<(), Win32Failure> {
+        crate::restore_inherited_flags(&mut self.0, |handle, flags| {
+            if unsafe { SetHandleInformation(handle as HANDLE, HANDLE_FLAG_INHERIT, flags) } == 0 {
+                Err(Win32Failure::capture("SetHandleInformation"))
+            } else {
+                Ok(())
+            }
+        })
+    }
 }
 impl Drop for InheritedHandles {
     fn drop(&mut self) {
-        for (handle, flags) in &self.0 {
-            // This isolated runner spawns no second target. Cleanup cannot mask a created child.
-            unsafe {
-                SetHandleInformation(*handle as HANDLE, HANDLE_FLAG_INHERIT, *flags);
-            }
-        }
+        // Retry only flags that failed the explicit restore; never repeat successful calls.
+        let _ = self.restore();
     }
 }
 
@@ -171,14 +257,37 @@ struct SuspendedProcess {
     process: OwnedHandle,
     thread: OwnedHandle,
     resumed: bool,
+    rollback_attempted: bool,
 }
+
+impl SuspendedProcess {
+    fn rollback(&mut self) -> Vec<SuspendedRollbackFailure> {
+        if self.resumed || self.rollback_attempted {
+            return Vec::new();
+        }
+        self.rollback_attempted = true;
+        let process = self.process.raw();
+        settle_suspended_process(
+            || {
+                if unsafe { TerminateProcess(process, 1) } == 0 {
+                    Err(unsafe { GetLastError() })
+                } else {
+                    Ok(())
+                }
+            },
+            |timeout| match unsafe { WaitForSingleObject(process, timeout) } {
+                WAIT_OBJECT_0 => Ok(()),
+                WAIT_FAILED => Err(unsafe { GetLastError() }),
+                status => Err(status),
+            },
+        )
+    }
+}
+
 impl Drop for SuspendedProcess {
     fn drop(&mut self) {
-        if !self.resumed {
-            unsafe {
-                TerminateProcess(self.process.raw(), 1);
-            }
-        }
+        // Explicit error paths report rollback failures; Drop is the panic/early-exit fallback.
+        let _ = self.rollback();
     }
 }
 
@@ -203,7 +312,7 @@ impl NativeJob {
                 "Windows control carrier must be fd 7",
             ));
         }
-        let job = create_job()?;
+        let job = create_job(&options.limits.unwrap_or_default())?;
         let handles = [
             descriptor_handle(options.stdin)?,
             descriptor_handle(options.stdout)?,
@@ -249,17 +358,35 @@ impl NativeJob {
         {
             return Err(win32_error("CreateProcessW"));
         }
-        drop(inherited);
         let mut child = SuspendedProcess {
             process: OwnedHandle(information.hProcess as usize),
             thread: OwnedHandle(information.hThread as usize),
             resumed: false,
+            rollback_attempted: false,
         };
         if unsafe { AssignProcessToJobObject(job.raw(), child.process.raw()) } == 0 {
-            return Err(win32_error("AssignProcessToJobObject"));
+            let primary = Win32Failure::capture("AssignProcessToJobObject");
+            let rollback = child.rollback();
+            return Err(primary.into_napi_error(&rollback));
         }
-        if unsafe { ResumeThread(child.thread.raw()) } == u32::MAX {
-            return Err(win32_error("ResumeThread"));
+        // Restore parent flags only after the suspended child is protected by the kill-on-close Job.
+        // Any failure aborts before resume; child and Job Drop then roll back the still-suspended process.
+        if let Err(primary) = inherited.restore() {
+            let rollback = child.rollback();
+            return Err(primary.into_napi_error(&rollback));
+        }
+        let previous_count = unsafe { ResumeThread(child.thread.raw()) };
+        match classify_resume_thread(previous_count) {
+            ResumeThreadOutcome::Resumed => {}
+            ResumeThreadOutcome::ApiFailure => {
+                let primary = Win32Failure::capture("ResumeThread");
+                let rollback = child.rollback();
+                return Err(primary.into_napi_error(&rollback));
+            }
+            ResumeThreadOutcome::UnexpectedSuspendCount(count) => {
+                let rollback = child.rollback();
+                return Err(unexpected_resume_error(count, &rollback));
+            }
         }
         child.resumed = true;
         let process = OwnedHandle(child.process.0);
@@ -347,5 +474,5 @@ impl NativeJob {
 
 #[napi]
 pub fn probe_job_support() -> napi::Result<()> {
-    create_job()?.close()
+    create_job(&JobLimits::default())?.close()
 }

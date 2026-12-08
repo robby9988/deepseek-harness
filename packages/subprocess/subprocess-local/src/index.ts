@@ -2,9 +2,9 @@
  * Local Service Provider for the subprocess capability seam. Each spawn owns a
  * platform-selected managed range with the spec's per-stream stdio dispositions.
  * Normal disposal terminates and joins live ranges; Node's synchronous exit
- * phase force-stops any ranges the service still owns. It has no config: every
- * disposition and limit arrives on the spec, so deployment-varying choices
- * stay with the caller's config (the bash executor's, the LSP host's, …).
+ * phase force-stops any ranges the service still owns. Provider configuration
+ * selects Windows containment requirements and Job quotas; stdio and terminal
+ * dimensions remain caller-owned spawn-request fields.
  * @module @deepseek-ai/dsh-subprocess-local
  */
 
@@ -50,7 +50,9 @@ import { targetEnvironment } from './runner-launch.ts'
 import { createProcessInspector } from './process-inspector.ts'
 import type { ProcessInspector } from './process-inspector.ts'
 import { LocalTerminalHandle } from './terminal.ts'
+import { launchWindowsTerminal, requireConptyHost, type WindowsJobTerminalHandle } from './windows-terminal.ts'
 import { prepareShellActivity } from './shell-activity.ts'
+import { Config, resolveConfig, type ResolvedConfig } from './config.ts'
 
 const requireNodePty = createLazyRequire<typeof NodePty>('node-pty', import.meta.url)
 
@@ -75,10 +77,16 @@ function loadNodePty(): typeof NodePty {
  * JavaScript-observable host exit also performs synchronous final termination.
  */
 export class LocalSubprocessRuntime extends SubprocessRuntime {
+  static Config = Config
+  private readonly config: ResolvedConfig
+  override get supportsHostNodeWorkers(): boolean { return true }
+
   /** Live handles retained for normal disposal and synchronous host-exit finalization. */
   private live = new Set<LocalSubprocessHandle>()
   /** Live terminals retained through normal quiescence or host-exit finalization. */
-  private terminals = new Set<LocalTerminalHandle>()
+  private terminals = new Set<LocalTerminalHandle | WindowsJobTerminalHandle>()
+  /** Cancels unpublished native terminals before disposal joins their Job. */
+  private readonly terminalLifetime = new AbortController()
   /** Caller endpoints retained until close, independently of managed process lifetime. */
   private controlChannels = new Set<Duplex>()
   /** Test hook: process, spill, and platform operations forwarded to spawnSubprocess. */
@@ -100,8 +108,9 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
   /** Test hook for platform process inspection; production resolves lazily on terminal spawn. */
   terminalInspector: ProcessInspector | undefined
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, config: Config = {}) {
     super(ctx)
+    this.config = resolveConfig(config)
     ctx.effect(() => {
       const onHostExit = (): void => { this.terminateForHostExit() }
       process.prependListener('exit', onHostExit)
@@ -133,6 +142,7 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
   }
 
   private async disposeManagedProcesses(): Promise<void> {
+    this.terminalLifetime.abort(new Error('local subprocess provider was disposed'))
     // Request termination, then await MANAGED-RANGE exit — not just the
     // direct command's settlement — so even a surviving descendant cannot
     // outlive the fiber. Keep both sets authoritative while these waits are
@@ -219,7 +229,7 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
       const binding = prepareManagedProcessBinding(internals)
       const linuxScope = containmentMode === 'linux-scope' ? this.linuxScopeDecision : undefined
       const launch = linuxScope === undefined
-        ? launchWindowsJob(spec, env)
+        ? launchWindowsJob(spec, env, {}, this.config.windowsJobLimits)
         : launchLinuxScope(spec, env, linuxScope.literalArgv)
       handle = bindManagedProcess(spec, launch, binding)
       if (linuxScope !== undefined) this.watchLinuxScopeStart(handle.done, linuxScope.generation)
@@ -262,9 +272,12 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
       }
       fallbackReason = 'the current user-systemd scope or private bootstrap is unavailable'
     }
-    if (kind === 'ordinary' && platform === 'win32') {
+    if (platform === 'win32') {
       const available = probeWindowsJob()
       if (available) return 'windows-job'
+      if (this.config.windowsJobRequired) {
+        throw new SubprocessError('subprocess-local: this Windows launch requires the native Job owner; install the matching Windows native payload', 'SUBPROCESS_RUNNER_FAILED')
+      }
     }
     this.warnFallback(platform, kind, fallbackReason)
     return 'fallback'
@@ -272,7 +285,7 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
 
   private warnFallback(
     platform: NodeJS.Platform,
-    kind: 'ordinary' | 'terminal',
+    _kind: 'ordinary' | 'terminal',
     selectedReason?: string,
   ): void {
     if (this.fallbackWarningIssued) return
@@ -280,9 +293,7 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
     const reason = selectedReason ?? (platform === 'darwin'
       ? 'macOS has no supported persistent process-range owner'
       : platform === 'win32'
-        ? kind === 'terminal'
-          ? 'Windows ConPTY remains outside Job containment'
-          : 'the Win32 Job runner is unavailable'
+        ? 'the Win32 Job runner is unavailable'
         : `platform ${platform} has no native managed range`)
     this.ctx.logger.warn(
       `subprocess-local is using weaker process-tree containment because ${reason}; descendants that escape the process group or direct-parent tree are not guaranteed to terminate or delay waitForExit()`,
@@ -298,17 +309,30 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
     return { platform, ...defaultShell === undefined ? {} : { defaultShell } }
   }
 
-  // Local PTY allocation is synchronous, but the provider contract permits remote asynchronous allocation.
-  // oxlint-disable-next-line typescript/require-await -- Preserve promise rejection semantics at the async provider contract.
   async spawnTerminal(spec: SubprocessTerminalSpawnSpec): Promise<SubprocessTerminalHandle> {
     const file = spec.argv[0]
     if (file === undefined || file.length === 0) {
       throw new SubprocessError('subprocess-local: terminal argv must contain a program', 'SUBPROCESS_INVALID_ARGV')
     }
     spec.signal?.throwIfAborted()
-    const inspector = this.terminalInspector ?? createProcessInspector()
+    this.terminalLifetime.signal.throwIfAborted()
+    requireConptyHost()
     const containmentMode = this.selectContainmentMode('terminal')
     const env = targetEnvironment(spec)
+    if (containmentMode === 'windows-job') {
+      // Resolve the native PTY capability before admitting a relay or target.
+      loadNodePty()
+      const timer = AbortSignal.timeout(this.config.windowsTerminalStartupMs)
+      const signal = AbortSignal.any([this.terminalLifetime.signal, timer, ...spec.signal === undefined ? [] : [spec.signal]])
+      return await launchWindowsTerminal({ ...spec, signal }, env, launchWindowsJob, this.config.windowsJobLimits, (terminal) => {
+        // Ownership starts synchronously, before readiness can await. Disposal
+        // and process-exit finalization also own unpublished relay allocations.
+        this.terminals.add(terminal)
+        void terminal.done.then(() => terminal.terminate(), () => terminal.terminate())
+          .then(() => { this.terminals.delete(terminal) }).catch(() => {})
+      })
+    }
+    const inspector = this.terminalInspector ?? createProcessInspector()
     const platform = this.internals.platform ?? process.platform
     const activity = prepareShellActivity(spec, env, platform)
     const launch = activity === undefined ? spec : { ...spec, argv: activity.argv, env: activity.env }

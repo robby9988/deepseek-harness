@@ -78,6 +78,28 @@ function call(ctx: Context, name: string, args: unknown, agent?: Agent) {
 }
 
 describe('MCP resource tools', () => {
+  it('enumerates only caller-scoped server names without requesting resources and withdraws them on disposal', async () => {
+    const ctx = await setup()
+    const owner = {} as Agent
+    const peer = {} as Agent
+    const request = vi.fn<McpResourceProvider['request']>().mockResolvedValue({ resources: [] })
+    const global = await ctx.plugin({ inject: ['mcpResources'], apply(inner: Context) {
+      inner.mcpResources.register('shared', { request })
+    } })
+    const scoped = await resourceScope(ctx, owner)
+    scoped.ctx.mcpResources.register('private', { request })
+    const names = ctx.mcpResources.servers(owner)
+    expect(names).toEqual(['private', 'shared'])
+    names.length = 0
+    expect(ctx.mcpResources.servers(peer)).toEqual(['shared'])
+    expect(ctx.mcpResources.servers(owner)).toEqual(['private', 'shared'])
+    expect(request).not.toHaveBeenCalled()
+    await scoped.dispose()
+    expect(ctx.mcpResources.servers(owner)).toEqual(['shared'])
+    await global.dispose()
+    expect(ctx.mcpResources.servers(owner)).toEqual([])
+  })
+
   it.each(['native', 'ptc'] as const)('omits every MCP contribution with no servers in %s mode', async (mode) => {
     const ctx = await setup(mode)
     expect(visibleResourceTools(ctx)).toEqual([])

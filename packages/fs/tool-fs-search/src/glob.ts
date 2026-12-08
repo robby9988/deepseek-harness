@@ -17,6 +17,8 @@ import type { SpillRef } from '@deepseek-ai/dsh-spill'
 import { runRipgrep, toWorkdirRelative, trySaveFormattedResult } from './search-core.ts'
 import { globSearchMeta, searchViewFromMeta } from './presentation.ts'
 import { acceptedDirectCallValue } from './direct-call.ts'
+import { tryEverythingGlob } from './everything.ts'
+import type { EverythingOptions } from './everything.ts'
 
 /**
  * Default cap on paths retained inline by one `glob` call (the `globMaxResults`
@@ -38,6 +40,8 @@ export const GLOB_VCS_EXCLUDES: readonly string[] = ['.git', '.svn', '.hg', '.bz
 
 /** Resolved glob-tool caps — plugin config after defaulting (see `Config` in index.ts). */
 export interface GlobToolCaps {
+  /** Optional local Windows filename index; omission always uses ripgrep. */
+  everything?: EverythingOptions
   /** Whether over-cap pages are sampled across top-level entries instead of taking the modification-time head. */
   sampleOverCapGlobResults: boolean
   /** Max paths retained inline; later paths go to the formatted spill file. */
@@ -58,6 +62,7 @@ export interface GlobToolCaps {
 export interface GlobInput {
   pattern: string
   path?: string
+  fresh?: boolean
 }
 
 /**
@@ -68,10 +73,11 @@ export interface GlobInput {
  * @param args - the schema-validated `glob` arguments.
  * @returns the accepted input, unchanged.
  */
-export function parseGlobArgs(args: { pattern: string; path?: string }): GlobInput {
+export function parseGlobArgs(args: { pattern: string; path?: string; fresh?: boolean }): GlobInput {
   if (args.pattern.trim().length === 0) throw new ToolArgsError(['pattern must be a non-empty string'])
   if (args.path !== undefined && args.path.trim().length === 0) throw new ToolArgsError(['path must be a non-empty string when given'])
-  return { pattern: args.pattern, ...args.path !== undefined ? { path: args.path } : {} }
+  return { pattern: args.pattern, ...args.path !== undefined ? { path: args.path } : {},
+    ...args.fresh !== undefined ? { fresh: args.fresh } : {} }
 }
 
 /**
@@ -254,6 +260,11 @@ function renderGlobPaths(paths: string[], caps: GlobToolCaps, root: string, spil
   return formatGlobOutput(sampleAcrossTopLevel(paths, caps.maxResults, root), paths.length, spillRef)
 }
 
+/** Indexed results may omit newly created files; the caller can request a fresh traversal. */
+function indexNotice(indexed: boolean | undefined): string {
+  return indexed === true ? '\n\n(File index results; recently created files may be missing. Use fresh=true for a live filesystem search.)' : ''
+}
+
 /**
  * The inline page of paths a completed `glob` card shows, computed the SAME way
  * {@link renderGlobPaths} computes its model-facing page so the card and the text
@@ -319,7 +330,8 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
     },
     description: 'Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. '
       + `Returns up to ${caps.maxResults} paths in modification-time order; a larger result ${overCapDescription} `
-      + 'and reports where the complete list was saved.',
+      + 'and reports where the complete list was saved.'
+      + (caps.everything === undefined ? '' : ' May use an optional filename index that omits newly created files; use fresh=true for live enumeration.'),
     parameters: {
       pattern: {
         type: 'string',
@@ -328,6 +340,9 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
           + 'A pattern with no "/" matches the basename at any depth, so "*" and "*.ts" both search the whole tree; include a separator to anchor the depth.',
       },
       path: { type: 'string', description: 'Directory to search in. Defaults to the session workspace; a relative path resolves against it.' },
+      ...caps.everything === undefined ? {} : {
+        fresh: { type: 'boolean' as const, description: 'Search the live filesystem instead of the optional filename index; use this to include newly created files.' },
+      },
     },
     timeoutMs: caps.timeoutMs,
     // Path listing records no file observation; over-cap spilling runs in model-ordered post-execute.
@@ -339,9 +354,12 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
         properties: {
           root: { type: 'string', required: true },
           paths: { type: 'array', required: true, items: { type: 'string' } },
+          ...caps.everything === undefined ? {} : {
+            indexed: { type: 'boolean' as const, description: 'True when an optional filename index supplied the candidates; omitted for live traversal.' },
+          },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: renderGlobPaths(value.paths, caps, value.root) }],
+      render: (_args, value) => [{ type: 'text', text: renderGlobPaths(value.paths, caps, value.root) + indexNotice(value.indexed) }],
       presentationMeta: (_args, value) => {
         const page = globCardPage(value.paths, caps, value.root)
         return globSearchMeta({ items: page.items, truncated: page.truncated, seen: value.paths.length }, caps.maxMetaBytes)
@@ -349,6 +367,10 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
     },
     async execute(args, exec) {
       const input = parseGlobArgs(args)
+      if (caps.everything !== undefined) {
+        const paths = await tryEverythingGlob(ctx, exec, input, caps, caps.everything)
+        if (paths !== undefined) return { root: '.', paths, indexed: true }
+      }
       const run = await runRipgrep(ctx, exec, 'glob', buildGlobCommand(input), caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
       const root = input.path === undefined ? '.' : toWorkdirRelative(input.path, run.workdir)
       if (run.noMatches) return { root, paths: [] }
@@ -368,14 +390,14 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
 
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const decision = await next()
-    const value = acceptedDirectCallValue(tool, exec, result, decision) as { root: string; paths: string[] } | undefined
+    const value = acceptedDirectCallValue(tool, exec, result, decision) as { root: string; paths: string[]; indexed?: boolean } | undefined
     if (value === undefined) return decision
     const paths = value.paths
     if (paths.length <= caps.maxResults) return decision
     const spillRef = await trySaveFormattedResult(ctx, exec, 'glob-results.txt', paths.join('\n'))
     return {
       kind: 'accept',
-      content: [{ type: 'text', text: renderGlobPaths(paths, caps, value.root, spillRef) }],
+      content: [{ type: 'text', text: renderGlobPaths(paths, caps, value.root, spillRef) + indexNotice(value.indexed) }],
       ...decision.additionalContexts !== undefined ? { additionalContexts: decision.additionalContexts } : {},
     }
   })

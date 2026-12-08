@@ -72,6 +72,14 @@ kind: "package-reference"
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-fs-search)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
+### 可选 Windows 文件名索引
+
+把 `everythingExecutable` 设置为 Everything 的 `es.exe` 本地绝对路径（ES 1.1.0.37 或更新版本，需支持 `-argv`）。默认空路径继续使用 ripgrep。Everything 必须已安装、运行并为工作区建立索引，插件不会下载或提权运行它。`everythingMaxCandidates` 默认为 `10000`，`everythingTimeoutMs` 默认为 `2000`。子进程使用普通 argv 和有界 UTF-8 CSV 输出，多取一条候选用于检测结果超限。
+
+仅默认搜索根目录下的简单 `*`、`?`、字面量及完整路径段 `**` 模式使用索引。丰富的 ripgrep glob 语法、显式根目录、不支持或远程的执行环境、空或损坏输出、查询失败、过期条目、链接及预算超时均回退到实时 ripgrep。候选结果经过当前根目录、普通文件类型、规范路径、VCS 排除规则与模式匹配校验，再按实时修改时间排序。调用方取消会终止操作，不再发起回退搜索。每次启动的查询在返回或回退前都会终止，并确认其受管进程范围已清空。清理使用独立有界等待；无法确认退出时返回 `SEARCH_FAILED`，不发起回退。
+
+仅配置 `everythingExecutable` 后，`glob` schema 才暴露强制实时枚举的 `fresh: true` 参数和可选的 `indexed` 结果字段。默认仅使用 ripgrep 时，schema 和描述保持不变。成功的索引结果带有 `indexed: true`，并明确告诉模型最近创建的文件可能缺失。索引不能证明结果完整性，穷尽或立即更新的搜索应使用 `fresh`。内容搜索仍使用 ripgrep。原生 ES/Everything 执行需要 Windows 集成验证，跨平台测试覆盖子进程和文件系统边界。
+
 ### 部署要求
 
 Node 部署在受支持的 macOS、Linux 与 Windows 目标上获得 `@vscode/ripgrep` 平台包；Python SDK 的 wheel 包把目标原生二进制复制到单文件运行时旁，作为 `-rg` 伴随文件。两种载体均不要求宿主安装 `rg`。返回路径相对于解析后的工作目录显示（有会话 cwd 时使用会话 cwd），只有该工作目录与文件系统根目录是同一工作区时，才能用 `read` 继续读取。

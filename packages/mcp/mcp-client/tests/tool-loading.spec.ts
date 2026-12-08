@@ -57,19 +57,23 @@ function createMockClient(tools: MockTool[]) {
 const object = { type: 'object' }
 
 /** One on-demand server in its own plugin context: a loader plus the generation each sync publishes to it. */
-async function onDemand(ctx: Context, maxLength = 160) {
+async function onDemand(ctx: Context, maxLength = 160, searchOptions?: { pageSize: number; maxBytes: number }) {
   let owner!: Context
   await ctx.plugin({ inject: ['tools'], apply(inner: Context) { owner = inner } })
   const status = new McpStatusCell(() => {})
-  const loader = new McpToolLoader(owner, 'srv', maxLength, status)
+  const loader = new McpToolLoader(owner, 'srv', maxLength, status, searchOptions)
   const opts: ToolBridgeOptions = { signal: new AbortController().signal, serverName: 'srv', toolCallTimeoutMs: 60_000, loader, registrar: status }
   let disposers: ToolDisposers = new Map()
+  const clients: ReturnType<typeof createMockClient>[] = []
   return {
     owner,
     loader,
     status,
+    clients,
     async sync(tools: MockTool[]): Promise<ToolDisposers> {
-      disposers = await syncTools(createMockClient(tools) as never, owner, opts, disposers)
+      const client = createMockClient(tools)
+      clients.push(client)
+      disposers = await syncTools(client as never, owner, opts, disposers)
       return disposers
     },
     clear(): void {
@@ -84,6 +88,20 @@ function load(ctx: Context, agent: Agent | undefined, tools: string[]) {
     name: 'mcp__srv__load_tools', arguments: { tools }, callId: ToolCallId('load'), signal: new AbortController().signal,
     ...agent === undefined ? {} : { agent },
   })
+}
+
+function search(ctx: Context, args: { query?: string; cursor?: string } = {}, agent?: Agent) {
+  return executeToolFixture(ctx, {
+    name: 'mcp__srv__search_tools', arguments: args, callId: ToolCallId('discover'), signal: new AbortController().signal,
+    ...agent === undefined ? {} : { agent },
+  })
+}
+
+function searchCursor(value: unknown): string {
+  if (value === null || typeof value !== 'object' || !('nextCursor' in value) || typeof value.nextCursor !== 'string') {
+    throw new Error('Expected a search page with a continuation')
+  }
+  return value.nextCursor
 }
 
 it('registers only the loader for an on-demand generation and lists its tools in the prompt catalog', async () => {
@@ -183,6 +201,60 @@ it('rejects a load that names no agent, no tool, or a tool the server does not o
     error: { message: 'MCP server srv does not offer "mcp__srv__search", "gone"; use names from its on-demand tool list' },
   })
   expect(ctx.tools.get('mcp__srv__search', agent)).toBeUndefined()
+})
+
+it.each([
+  { mode: 'on-demand', searchOptions: undefined },
+  { mode: 'search', searchOptions: { pageSize: 10, maxBytes: 2048 } },
+])('rolls back a failed $mode batch without changing earlier loads or peer agents', async ({ searchOptions }) => {
+  const ctx = await host()
+  const server = await onDemand(ctx, 160, searchOptions)
+  const tools = ['existing', 'first', 'second', 'conflict'].map(name => ({ name, inputSchema: object }))
+  await server.sync(tools)
+  const caller = await createAgent(ctx)
+  const peer = await createAgent(ctx)
+  await load(ctx, caller.agent, ['existing'])
+  await load(ctx, peer.agent, ['first', 'conflict'])
+  const existing = ctx.tools.get('mcp__srv__existing', caller.agent)
+  const peerFirst = ctx.tools.get('mcp__srv__first', peer.agent)
+  const peerConflict = ctx.tools.get('mcp__srv__conflict', peer.agent)
+  const foreign = defineTool({
+    name: 'mcp__srv__conflict', description: 'Foreign registration.', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async () => 'foreign',
+  })
+  const removeConflict = caller.scope.ctx.tools.include({
+    get: name => name === foreign.name ? foreign : undefined,
+    getAll: () => [foreign],
+  })
+
+  expect(await load(ctx, caller.agent, ['existing', 'first', 'second', 'first', 'conflict'])).toMatchObject({
+    isError: true,
+    error: { info: { name: 'ToolCompositionError', code: 'INVALID_TOOL_COMPOSITION' } },
+  })
+  expect(ctx.tools.get('mcp__srv__existing', caller.agent)).toBe(existing)
+  expect(ctx.tools.get('mcp__srv__first', caller.agent)).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__second', caller.agent)).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__conflict', caller.agent)).toBe(foreign)
+  expect(ctx.tools.get('mcp__srv__first', peer.agent)).toBe(peerFirst)
+  expect(ctx.tools.get('mcp__srv__conflict', peer.agent)).toBe(peerConflict)
+
+  await server.sync(tools)
+  expect(ctx.tools.get('mcp__srv__existing', caller.agent)).toBeDefined()
+  expect(ctx.tools.get('mcp__srv__first', caller.agent)).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__second', caller.agent)).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__conflict', caller.agent)).toBe(foreign)
+  expect(ctx.tools.get('mcp__srv__first', peer.agent)).toBeDefined()
+  expect(ctx.tools.get('mcp__srv__conflict', peer.agent)).toBeDefined()
+
+  removeConflict()
+  expect(await load(ctx, caller.agent, ['existing', 'first', 'second', 'first', 'conflict'])).toMatchObject({
+    isError: false,
+    value: 'Loaded: mcp__srv__first, mcp__srv__second, mcp__srv__conflict.\nAlready loaded: mcp__srv__existing.',
+  })
+  expect(await executeToolFixture(ctx, {
+    name: 'mcp__srv__first', arguments: {}, callId: ToolCallId('first'), signal: new AbortController().signal, agent: caller.agent,
+  })).toMatchObject({ isError: false, value: { content: [{ type: 'text', text: 'called first' }] } })
 })
 
 it('re-registers loaded tools from each new generation and drops the ones it no longer offers', async () => {
@@ -309,4 +381,117 @@ it('loads and calls an on-demand server\'s tool through the plugin and withdraws
   await fiber.dispose()
   expect(ctx.tools.get('mcp__demo__load_tools')).toBeUndefined()
   expect(ctx.tools.get('mcp__demo__ping', agent)).toBeUndefined()
+})
+
+it('offers two discovery controls with constant guidance and bounded pages for fifty tools', async () => {
+  const ctx = await host()
+  const server = await onDemand(ctx, 160, { pageSize: 2, maxBytes: 512 })
+  const tools = Array.from({ length: 50 }, (_, index) => ({
+    name: `operation_${String(index).padStart(2, '0')}`, description: `Workspace operation ${index}.`, inputSchema: object,
+  }))
+  await server.sync(tools)
+  const initial = await ctx.systemPrompt.assemble({})
+  expect(initial.tools.map(tool => tool.name).sort()).toEqual(['mcp__srv__load_tools', 'mcp__srv__search_tools'])
+  const guidance = server.loader.catalog()
+  expect(guidance).toBe([
+    '### Discover tools from MCP server srv',
+    'Use mcp__srv__search_tools to find tool names and summaries in bounded pages. An empty query lists tools.',
+    'Load selected raw names with mcp__srv__load_tools. Their full definitions appear in your next tool list.',
+  ].join('\n\n'))
+  expect(guidance).not.toContain('operation_')
+
+  const first = await search(ctx)
+  expect(first).toMatchObject({ isError: false, value: {
+    total: 50, tools: [{ name: 'operation_00' }, { name: 'operation_01' }],
+  } })
+  expect(first.content).toEqual([{ type: 'text', text: JSON.stringify(first.value) }])
+  expect(Buffer.byteLength(JSON.stringify(first.value), 'utf8')).toBeLessThanOrEqual(512)
+  const cursor = searchCursor(first.value)
+  expect(await search(ctx, { cursor })).toMatchObject({ isError: false, value: {
+    total: 50, tools: [{ name: 'operation_02' }, { name: 'operation_03' }],
+  } })
+  expect(await search(ctx, { query: 'OPERATION 49' })).toMatchObject({ isError: false, value: {
+    total: 1, tools: [{ name: 'operation_49', description: 'Workspace operation 49.' }],
+  } })
+  const control = ctx.tools.get('mcp__srv__search_tools')!
+  expect(server.status.registers(control)).toBe(true)
+  expect(control.presentCall?.({})).toEqual({ card: 'generic', kind: 'search', title: 'Search srv tools', rawInput: '' })
+  expect(control.presentCall?.({ query: 'operation' })).toMatchObject({ rawInput: 'operation' })
+  await server.sync(tools.slice(0, 1))
+  expect(server.loader.catalog()).toBe(guidance)
+})
+
+it('keeps searched tools agent-owned and enforces execution guards after loading', async () => {
+  const ctx = await host()
+  const server = await onDemand(ctx, 160, { pageSize: 20, maxBytes: 16_384 })
+  await server.sync([{ name: 'write', description: 'Modify a workspace file.', inputSchema: object }])
+  const caller = await createAgent(ctx)
+  const peer = await createAgent(ctx)
+  caller.scope.ctx.tools.guard(exec => exec.name === 'mcp__srv__write' ? 'Workspace writes require approval' : undefined)
+  expect(await search(ctx, { query: 'workspace' }, caller.agent)).toMatchObject({ isError: false, value: { tools: [{ name: 'write' }] } })
+  expect(await load(ctx, caller.agent, ['write'])).toMatchObject({ isError: false })
+  expect(ctx.tools.get('mcp__srv__write', caller.agent)).toBeDefined()
+  expect(ctx.tools.get('mcp__srv__write', peer.agent)).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__write')).toBeUndefined()
+  expect(await executeToolFixture(ctx, {
+    name: 'mcp__srv__write', arguments: {}, callId: ToolCallId('blocked-write'), signal: new AbortController().signal, agent: caller.agent,
+  })).toMatchObject({ isError: true, error: { message: 'Workspace writes require approval' } })
+  expect(server.clients.at(-1)!.callTool).not.toHaveBeenCalled()
+  expect(await load(ctx, caller.agent, ['unknown'])).toMatchObject({ isError: true, error: {
+    message: 'MCP server srv does not offer "unknown"; use names from mcp__srv__search_tools',
+  } })
+})
+
+it('invalidates search cursors and withdraws both controls with their generation', async () => {
+  const ctx = await host()
+  const server = await onDemand(ctx, 160, { pageSize: 1, maxBytes: 512 })
+  const tools = [{ name: 'alpha', inputSchema: object }, { name: 'beta', inputSchema: object }]
+  await server.sync(tools)
+  const { agent } = await createAgent(ctx)
+  const first = await search(ctx)
+  const cursor = searchCursor(first.value)
+  await load(ctx, agent, ['alpha'])
+  const searchTool = ctx.tools.get('mcp__srv__search_tools')!
+  server.clear()
+  expect(server.loader.catalog()).toBe('')
+  expect(ctx.tools.get('mcp__srv__search_tools')).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__load_tools')).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__alpha', agent)).toBeUndefined()
+  expect(server.status.registers(searchTool)).toBe(false)
+  await server.sync(tools)
+  expect(ctx.tools.get('mcp__srv__alpha', agent)).toBeDefined()
+  expect(await search(ctx, { cursor })).toMatchObject({ isError: true, error: { info: { code: 'MCP_TOOL_SEARCH_CURSOR_INVALID' } } })
+})
+
+it('reserves search_tools only in search mode', async () => {
+  const ctx = await host()
+  const server = await onDemand(ctx, 160, { pageSize: 20, maxBytes: 16_384 })
+  const warn = vi.spyOn(server.owner.logger, 'warn')
+  await server.sync([{ name: 'search_tools', inputSchema: object }, { name: 'remote', inputSchema: object }])
+  expect(server.loader.size).toBe(1)
+  expect(warn).toHaveBeenCalledWith('mcp-client(srv): server tool "search_tools" is not offered because its name is the discovery tool\'s')
+  expect(await search(ctx)).toMatchObject({ isError: false, value: { total: 1, tools: [{ name: 'remote' }] } })
+  server.clear()
+  const legacy = await onDemand(ctx)
+  await legacy.sync([{ name: 'search_tools', inputSchema: object }])
+  const { agent } = await createAgent(ctx)
+  expect(await load(ctx, agent, ['search_tools'])).toMatchObject({ isError: false })
+  expect(await search(ctx, {}, agent)).toMatchObject({ isError: false, value: { content: [{ type: 'text', text: 'called search_tools' }] } })
+})
+
+it('rolls back the loader registration when another tool owns the search control name', async () => {
+  const ctx = await host()
+  const foreign = defineTool({
+    name: 'mcp__srv__search_tools', description: 'Foreign search.', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async () => 'foreign',
+  })
+  ctx.tools.register(foreign)
+  const server = await onDemand(ctx, 160, { pageSize: 20, maxBytes: 16_384 })
+  vi.spyOn(server.owner.logger, 'error').mockImplementation(() => {})
+  await expect(server.sync([{ name: 'remote', inputSchema: object }])).rejects.toBeInstanceOf(McpToolRegistrationError)
+  expect(ctx.tools.get('mcp__srv__load_tools')).toBeUndefined()
+  expect(ctx.tools.get('mcp__srv__search_tools')).toBe(foreign)
+  expect(server.loader.size).toBe(0)
+  expect(server.loader.catalog()).toBe('')
 })

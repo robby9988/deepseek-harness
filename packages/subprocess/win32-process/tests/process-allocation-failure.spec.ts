@@ -16,6 +16,30 @@ vi.mock('../src/koffi.ts', { spy: true })
 
 const PVOID = koffi.pointer('void')
 
+function unexpectedBindings(): Win32ProcessBindings {
+  const unexpected = (): never => { throw new Error('Unexpected Win32 binding call') }
+  return {
+    closeHandle: unexpected,
+    getLastError: unexpected,
+    getFileType: unexpected,
+    uvGetOsfhandle: unexpected,
+    formatMessageW: unexpected,
+    createPipe: unexpected,
+    setHandleInformation: unexpected,
+    createProcessAsUserW: unexpected,
+    readFile: unexpected,
+    peekNamedPipe: unexpected,
+    waitForSingleObject: unexpected,
+    getExitCodeProcess: unexpected,
+    createJobObjectW: unexpected,
+    setInformationJobObject: unexpected,
+    assignProcessToJobObject: unexpected,
+    resumeThread: unexpected,
+    terminateProcess: unexpected,
+    getStdHandle: unexpected,
+  }
+}
+
 beforeEach(() => {
   vi.mocked(koffiLoader.requireKoffi).mockReturnValue(koffi)
 })
@@ -47,12 +71,13 @@ describe('spawnInheritedJobProcess allocation cleanup', () => {
   })
 
   it('frees process info after a successful inherited spawn', () => {
-    const api = {
-      createJobObjectW: vi.fn(() => 50n),
+    const api: Win32ProcessBindings = {
+      ...unexpectedBindings(),
+      createJobObjectW: vi.fn(() => 50n as NativePtr),
       setInformationJobObject: vi.fn(() => 1),
-      getStdHandle: vi.fn((selector: number) => BigInt(100 - selector)),
+      getStdHandle: vi.fn((selector: number) => BigInt(100 - selector) as NativePtr),
       setHandleInformation: vi.fn(() => 1),
-      createProcessAsUserW: vi.fn((_token, _app, _line, _pa, _ta, _inherit, _flags, _env, _cwd, _startup, info) => {
+      createProcessAsUserW: vi.fn<Win32ProcessBindings['createProcessAsUserW']>((_token, _app, _line, _pa, _ta, _inherit, _flags, _env, _cwd, _startup, info) => {
         koffi.encode(info, processInformationType(), {
           hProcess: 60n,
           hThread: 61n,
@@ -62,11 +87,11 @@ describe('spawnInheritedJobProcess allocation cleanup', () => {
         return 1
       }),
       assignProcessToJobObject: vi.fn(() => 1),
-      resumeThread: vi.fn(() => 0),
+      resumeThread: vi.fn(() => 1),
       closeHandle: vi.fn(() => 1),
       getLastError: vi.fn(() => 5),
       formatMessageW: vi.fn(() => 0),
-    } as unknown as Win32ProcessBindings
+    }
     const free = vi.spyOn(koffi, 'free')
     expect(spawnInheritedJobProcess(api, {
       command: 'cmd.exe',
@@ -79,6 +104,36 @@ describe('spawnInheritedJobProcess allocation cleanup', () => {
 })
 
 describe('shared process allocation cleanup', () => {
+  it('attempts both pipe-slot frees and closes decoded handles when one free throws', () => {
+    let nextHandle = 10n
+    const closeHandle = vi.fn(() => 1)
+    const api: Win32ProcessBindings = {
+      ...unexpectedBindings(),
+      createPipe: vi.fn((readSlot: NativePtr, writeSlot: NativePtr) => {
+        koffi.encode(readSlot, PVOID, nextHandle++)
+        koffi.encode(writeSlot, PVOID, nextHandle++)
+        return 1
+      }),
+      closeHandle,
+    }
+    const nativeFree = koffi.free
+    const cleanupError = new Error('pipe slot free failed')
+    const free = vi.spyOn(koffi, 'free').mockImplementation((pointer) => {
+      nativeFree(pointer)
+      if (free.mock.calls.length === 1) throw cleanupError
+    })
+    expect(() => spawnPipedProcess(api, {
+      command: 'cmd.exe',
+      args: [],
+      cwd: 'C:\\',
+      token: 70n as NativePtr,
+    })).toThrow(cleanupError)
+    expect(free).toHaveBeenCalledTimes(2)
+    expect(closeHandle).toHaveBeenCalledTimes(2)
+    expect(closeHandle).toHaveBeenNthCalledWith(1, 10n)
+    expect(closeHandle).toHaveBeenNthCalledWith(2, 11n)
+  })
+
   it('frees pipe slots and process structs after a successful piped spawn', () => {
     let nextHandle = 10n
     const api = {
@@ -147,5 +202,27 @@ describe('shared process allocation cleanup', () => {
     const free = vi.spyOn(koffi, 'free')
     expect(waitForProcessExit(api, 60n as NativePtr)).toBe(42)
     expect(free).toHaveBeenCalledOnce()
+  })
+
+  it('attempts process handle closure when freeing the exit-code slot throws', () => {
+    const closeHandle = vi.fn(() => 1)
+    const api: Win32ProcessBindings = {
+      ...unexpectedBindings(),
+      waitForSingleObject: vi.fn(() => 0),
+      getExitCodeProcess: vi.fn<Win32ProcessBindings['getExitCodeProcess']>((_process, exitCode) => {
+        koffi.encode(exitCode, 'uint32', 42)
+        return 1
+      }),
+      closeHandle,
+    }
+    const nativeFree = koffi.free
+    const cleanupError = new Error('native free failed')
+    const free = vi.spyOn(koffi, 'free').mockImplementation((pointer) => {
+      nativeFree(pointer)
+      throw cleanupError
+    })
+    expect(() => waitForProcessExit(api, 60n as NativePtr)).toThrow(cleanupError)
+    expect(free).toHaveBeenCalledOnce()
+    expect(closeHandle).toHaveBeenCalledExactlyOnceWith(60n)
   })
 })

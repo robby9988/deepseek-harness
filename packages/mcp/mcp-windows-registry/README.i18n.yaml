@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/mcp/mcp-windows-registry/README.md
+/:
+  en: 7bc2cc5ebcd47eec
+  zh: 6a5c0528dfafd176
+/deepseek-ai-dsh-mcp-windows-registry:
+  en: 4074add3c53f14c3
+  zh: 3ae2ecfc1d855f0c
+/deepseek-ai-dsh-mcp-windows-registry/summary:
+  en: cda21de0819f1e41
+  zh: 15777d8c98f95655
+/deepseek-ai-dsh-mcp-windows-registry/table-of-contents:
+  en: 766c2c4604cf3289
+  zh: 850bf6ff72119ff1
+/deepseek-ai-dsh-mcp-windows-registry/use-this-package:
+  en: bc63e1a522fbd516
+  zh: 909c7cbab662e97e
+/deepseek-ai-dsh-mcp-windows-registry/understand-the-implementation:
+  en: 331b471fef168640
+  zh: 9a7eb2c0f71c075c
+/deepseek-ai-dsh-mcp-windows-registry/dev-note:
+  en: f3c698886ef928a7
+  zh: eaac63c14c20b932
+/deepseek-ai-dsh-mcp-windows-registry/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-mcp-windows-registry/model-experience/managed-mcp-discovery:
+  en: f55d5bd88e8cc7f7
+  zh: 8d588792b22c54cf
+/deepseek-ai-dsh-mcp-windows-registry/model-experience/managed-mcp-discovery/what-the-model-sees:
+  en: cfa37da9dde718d1
+  zh: 200e24cc390b13cf
+/deepseek-ai-dsh-mcp-windows-registry/model-experience/managed-mcp-discovery/token-effect:
+  en: 86284c94726b3a17
+  zh: 6401d6cf701c5ccd
+/deepseek-ai-dsh-mcp-windows-registry/model-experience/managed-mcp-discovery/kv-cache-effect:
+  en: 22b416389d382208
+  zh: 17e19026e4fcf69b
+/deepseek-ai-dsh-mcp-windows-registry/known-limitations-and-deferred-work:
+  en: 926d6e486f583206
+  zh: a1594e691c09d959

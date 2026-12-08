@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { ChildProcess, execFile } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -48,6 +48,58 @@ const CERTIFICATE_FILE = 'C:\\release\\server.cer'
 const SIGN_SCRIPT = resolve(import.meta.dirname, '../scripts/windows-sign.cmd')
 
 describe('Windows token signing', () => {
+  it.each([false, true])('signs and timestamps MSIX once, retaining the interlock on failure (%s)', async (fails) => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-msix-sign-'))
+    const certificateFile = join(root, 'server.cer')
+    const signTool = join(root, 'signtool.exe')
+    const path = join(root, 'identity.msix')
+    const stateDirectory = join(root, 'state')
+    await writeFile(certificateFile, 'code-signing-certificate-fixture')
+    await writeFile(signTool, 'fixture')
+    await writeFile(path, 'unsigned')
+    const run = createPackagingRun(join(root, 'records'), {})
+    let privateOperations = 0
+    vi.mocked(execFile).mockImplementation((...args: unknown[]) => {
+      const argv = args[1] as string[]
+      const options = args[2] as { env: NodeJS.ProcessEnv }
+      const callback = args.at(-1) as (error: Error | null, stdout?: string, stderr?: string) => void
+      if (argv[0] === '/d') {
+        privateOperations++
+        expect(argv.at(-1)).toBe('windows-sign-msix.cmd')
+        expect(existsSync(join(stateDirectory, 'attempt.json'))).toBe(true)
+        if (fails) callback(Object.assign(new Error('timestamp operation failed'), { code: 1 }))
+        else {
+          writeFileSync(options.env.DSH_DESKTOP_WINDOWS_SIGN_TARGET!, 'signed and timestamped')
+          callback(null, '', '')
+        }
+      } else {
+        expect(args[0]).toBe('pwsh')
+        expect(options.env.DSH_DESKTOP_WINDOWS_TOKEN_PIN).toBeUndefined()
+        callback(null, JSON.stringify({ status: 'Valid', timestamped: true, thumbprint: 'A'.repeat(40) }), '')
+      }
+      return new ChildProcess()
+    })
+    try {
+      const signer = createWindowsTokenSigner({ certificateFile, signTool, tokenPin: 'fixture-pin', keyContainer: 'fixture-container', runDirectory: run.directory, stateDirectory })
+      const task = { path, hash: 'sha256', isNest: false }
+      if (fails) {
+        await expect(signer(task)).rejects.toThrow('Signing stopped')
+        await expect(signer(task)).rejects.toThrow('Signing stopped')
+        expect(await readFile(path, 'utf8')).toBe('unsigned')
+      } else {
+        await signer(task)
+        expect(await readFile(path, 'utf8')).toBe('signed and timestamped')
+      }
+      expect(privateOperations).toBe(1)
+      expect(existsSync(join(stateDirectory, 'attempt.json'))).toBe(fails)
+      const cmd = await readFile(resolve(import.meta.dirname, '../scripts/windows-sign-msix.cmd'), 'ascii')
+      expect(cmd).toContain('/tr http://timestamp.digicert.com /td sha256')
+      expect(cmd.replaceAll('\r\n', '')).not.toContain('\n')
+    } finally {
+      vi.mocked(execFile).mockReset()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
   it.each(['invalid-primary', 'timestamp-exhausted', 'timestamp-recovered', 'normalization-corrupt'] as const)(
     'keeps hardware protection separate from %s', async (mode) => {
       const root = await mkdtemp(join(tmpdir(), 'dsh-sign-completion-'))

@@ -4,6 +4,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { executePatch } from './patch/index.ts'
 import { patchOutputSchema, patchToolValue, renderPatch, patchPresentationMeta } from './apply-patch-output.ts'
 import { presentPatchCall, presentPatchResult } from './apply-patch-presentation.ts'
+import { captureFileChanges } from './checkpoints.ts'
 import type { FsEscalationArgs, FsSandboxController } from './sandbox.ts'
 
 /** Model arguments after tool-schema validation. */
@@ -43,7 +44,8 @@ export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController):
     },
     async execute(args: ApplyPatchArgs, exec) {
       const sandboxPolicy = await sandbox.resolvePolicy('apply_patch', args, exec)
-      return patchToolValue(await executePatch(ctx, sandbox, exec, { patch: args.input, sandboxPolicy }))
+      return captureFileChanges(ctx, exec, async () =>
+        patchToolValue(await executePatch(ctx, sandbox, exec, { patch: args.input, sandboxPolicy })))
     },
     presentCall: args => presentPatchCall(args.input),
     presentResult: (_args, result) => presentPatchResult(result),

@@ -13,6 +13,8 @@ import type { Transport } from '@modelcontextprotocol/client'
 import type Settings from '@deepseek-ai/dsh-settings'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { CredentialProvider, credentialRef } from '@deepseek-ai/dsh-credentials'
 import type {
@@ -260,6 +262,26 @@ describe('mcp-manager', () => {
 
     expect(ctx.tools.get('mcp__lazy__load_tools')).toBeDefined()
     expect(ctx.tools.get('mcp__lazy__remote')).toBeUndefined()
+  })
+
+  it('forwards search budgets and withdraws both controls when settings switch to eager', async () => {
+    mockListTools.mockResolvedValue(listing('alpha', 'beta'))
+    const { ctx, manager, settings } = await mountWorld({
+      settingsDoc: { mcp: { servers: { discovery: stdioEntry({ toolLoading: 'search', toolSearchPageSize: 1, toolSearchMaxBytes: 256 }) } } },
+    })
+    await waitForState(manager, 'discovery', 'connected')
+    expect(ctx.tools.get('mcp__discovery__load_tools')).toBeDefined()
+    expect(ctx.tools.get('mcp__discovery__alpha')).toBeUndefined()
+    const result = await executeToolFixture(ctx, {
+      name: 'mcp__discovery__search_tools', arguments: {}, callId: ToolCallId('search'), signal: new AbortController().signal,
+    })
+    expect(result).toMatchObject({ isError: false, value: { total: 2, tools: [{ name: 'alpha', description: '' }] } })
+    expect(Buffer.byteLength(JSON.stringify(result.value), 'utf8')).toBeLessThanOrEqual(256)
+    await settings!.update('mcp', { servers: { discovery: { toolLoading: 'eager' } } })
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__discovery__alpha')).toBeDefined() })
+    expect(ctx.tools.get('mcp__discovery__beta')).toBeDefined()
+    expect(ctx.tools.get('mcp__discovery__search_tools')).toBeUndefined()
+    expect(ctx.tools.get('mcp__discovery__load_tools')).toBeUndefined()
   })
 
   it('disable unmounts the instance and keeps the entry listed; re-enable remounts it', async () => {

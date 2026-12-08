@@ -31,6 +31,24 @@
     },
     {
       "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../core/scope"
+    },
+    {
+      "path": "../shell"
+    },
+    {
+      "path": "../pwsh-local"
+    },
+    {
+      "path": "../../subprocess/subprocess"
+    },
+    {
+      "path": "../../sandbox/sandbox-policy"
+    },
+    {
+      "path": "../../interaction/user-approval"
     }
   ]
 }

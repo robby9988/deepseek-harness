@@ -12,6 +12,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { verifyUiaNotice } from './uia-notices.mjs';
 
 const packageDir = process.cwd();
 const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8'));
@@ -25,4 +26,5 @@ for (const file of exportedFiles) {
     process.exit(1);
   }
 }
+if (manifest.exports['./uia']) verifyUiaNotice(packageDir, path.resolve(packageDir, '../..'), true);
 console.log(`verify-entry-lib: ${manifest.name} built lib/ present.`);

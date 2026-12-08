@@ -10,6 +10,13 @@ Source: [`packages/subprocess/subprocess/src/types.ts`](../../packages/subproces
 
 One provider's spawn working directories, executable paths, ordinary processes, and terminal sessions inhabit the same path and process namespace as the mounted filesystem provider. `resolveExecutable(command, env?, signal?)` verifies absolute executable paths or resolves bare names through the provider's scrubbed `PATH` plus deliberate overrides.
 
+<a id="host-node-workers"></a>
+## Host Node workers
+
+`supportsHostNodeWorkers` is the provider's explicit guarantee that `spawn` can use the current Node host's executable, absolute module paths, and execution environment. `SubprocessRuntime` defaults to false; `LocalSubprocessRuntime` returns true. Remote or isolated providers must retain false unless they can supply that same guarantee. A matching operating system from `terminalEnvironment()` does not establish it.
+
+Consumers that need host-native modules require this guarantee before constructing a worker request. The flag describes execution compatibility; explicit request fields, environment scrubbing, containment, and awaited teardown remain required.
+
 ## Managed environment namespace and captured output
 
 `DSH_*` variables are Harness-owned child-process facts; implementations discard ambient `DSH_*` names before the caller's explicit `env` merges, so a current fact arrives only as a deliberate string entry, while an explicit `undefined` tombstone removes an ordinary ambient value. Each collected stream reports its truncation and spill-recovery state through `CollectedOutput`.

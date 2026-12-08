@@ -21,26 +21,32 @@
   en: bf8a28b21acb1dbd
   zh: 452afa796b0ae38e
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/minimal-configuration:
-  en: 6faae7346983f822
-  zh: c9b267634d4adffa
+  en: 6d30be3e8e6b241a
+  zh: ce6c7d07fe959cbf
+/deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/explicit-fallback-and-windows-sudo:
+  en: 7a63be4397ed5174
+  zh: f47da44f6b7712bc
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/what-the-agent-can-rely-on:
-  en: 9f4c22b06f940caf
-  zh: 61f755cec7ff5b76
+  en: 458c6f62c23fa818
+  zh: 0ca8b1c42340c4d5
 /deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/what-can-go-wrong:
-  en: 3abc9cc73411c042
-  zh: 31c9e3ddf7160414
+  en: cc7f00778519556c
+  zh: 9ade9f81b7fb90e8
+/deepseek-ai-dsh-tool-pwsh-persistent/use-this-package/command-extensions:
+  en: f24d3b6c9ab39819
+  zh: c935561e91dd06b8
 /deepseek-ai-dsh-tool-pwsh-persistent/understand-the-implementation:
   en: 8d94a7381bca3fa9
   zh: f4bd2866fff6fa8d
 /deepseek-ai-dsh-tool-pwsh-persistent/understand-the-implementation/design-philosophy:
-  en: e03cb450010e45db
-  zh: dddef1a9aad7ffe9
+  en: f7bab6de65e6cffa
+  zh: 4df85ad1dd1155e0
 /deepseek-ai-dsh-tool-pwsh-persistent/understand-the-implementation/source-map:
-  en: 857e036f41c913ac
-  zh: e9f383f7ee384c59
+  en: e26d40808c7b82c5
+  zh: 56c8f3004b8fe385
 /deepseek-ai-dsh-tool-pwsh-persistent/understand-the-implementation/command-flow:
-  en: 7440916d998ed5bd
-  zh: 66f70f803c519802
+  en: 076c9890b569cdc0
+  zh: 570f0e8db7479d3e
 /deepseek-ai-dsh-tool-pwsh-persistent/further-exploration:
   en: e836ecbf7370bc76
   zh: 84fed68318df81ff
@@ -63,8 +69,8 @@
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-tool-pwsh-persistent/model-experience/tool-results/what-the-model-sees:
-  en: bc99957e721951de
-  zh: e384874a0f2f63e8
+  en: 05d5174593bea9e4
+  zh: 4fd1ee80e39f3ae8
 /deepseek-ai-dsh-tool-pwsh-persistent/model-experience/tool-results/token-effect:
   en: 5dea04ce6a30ad48
   zh: c2434253dc517d3d
@@ -72,8 +78,8 @@
   en: ba6a48888c3361e5
   zh: 3a8f648053555dc9
 /deepseek-ai-dsh-tool-pwsh-persistent/known-limitations-and-deferred-work:
-  en: e2f1a18c599a82ba
-  zh: 1f00c387a4bb85a8
+  en: adf617bf49f679f2
+  zh: 0735d957411479e7
 /deepseek-ai-dsh-tool-pwsh-persistent/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

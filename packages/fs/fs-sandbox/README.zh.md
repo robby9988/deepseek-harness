@@ -41,13 +41,19 @@ kind: "package-reference"
 - name: '@deepseek-ai/dsh-tool-fs'
 ```
 
-后端的配置与本地后端完全相同（`cwd` 解析默认值与 `diffBasisMaxBytes` 覆写上限）；[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-fs-sandbox)是完整配置的真源。
+后端接受本地后端的 `cwd`、`diffBasisMaxBytes` 与可选 `checkpoints` 上限；[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-fs-sandbox)是穷尽式真源。
 
 ### 围栏行为
 
 有效模式来自调用会话的覆盖值或升级授权，两者都未生效时才回退到部署默认值。`read-only` 以结构化 `FS_SANDBOX_DENIED` 拒绝所有变更。`workspace-write` 只允许目标规范化后位于工作区根目录、显式额外可写根目录或平台临时区域（`/tmp`、`os.tmpdir()`）之下的变更——与 Seatbelt profile 授权的可写集合相同。`danger-full-access` 不加围栏直接委托。
 
+### 伴生元数据策略
+
+继承的 `metadataEnabled`、`metadataMaxBytes`、`metadataMaxFileBytes` 和 `metadataMaxStreams` 设置可启用[本地提供方的 NTFS 伴生缓存](../fs-local/README.zh.md#optional-ntfs-companion-metadata)。每次写入或清空都与普通修改一样，按当前策略检查目标，直接服务调用也不例外。只读模式及可写根目录以外的目标在接触原生数据流前被拒绝；读取仍遵循提供方原有的文件可读策略。
+
 ### 可观察的成功与失败
+
+可选检查点恢复会在修改任何文件前，按当前调用策略重新检查所有保留目标。先前获批的修改不授予恢复权限。[本地后端参考](../fs-local/README.zh.md)定义保留期、版本检查、顺序部分恢复与捕获作用域要求。
 
 读取、列出、元数据操作与只读监听均与 `fs-local` 完全一致；变更围栏不限制观察。被拒绝的变更返回携带有效模式的 `FS_SANDBOX_DENIED` 错误；经工具，模型会看到 `[sandbox: file access denied under <mode> mode]` 及唯一一次获批更宽权限的重试提示，与 bash 的拒绝完全相同。获得批准升级的会话可以在该次调用中以严格更宽的模式重试同一操作。
 

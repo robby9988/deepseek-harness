@@ -30,7 +30,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import type { Config as LocalConfig } from '@deepseek-ai/dsh-fs-local'
 import { FsError } from '@deepseek-ai/dsh-fs'
-import type { FsDeleteOutcome, FsMoveOutcome, FsEditOutcome, FsEditRequest, FsTarget, FsVersion, FsWriteIntent, FsWriteBytesOutcome, FsWriteOutcome } from '@deepseek-ai/dsh-fs'
+import type { FsCompanionMetadata, FsDeleteOutcome, FsMoveOutcome, FsEditOutcome, FsEditRequest, FsTarget, FsVersion, FsWriteIntent, FsWriteBytesOutcome, FsWriteOutcome } from '@deepseek-ai/dsh-fs'
 import { writableRoots } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
@@ -64,6 +64,15 @@ export class SandboxedFileSystem extends LocalFileSystem {
   /** The deployment default mode — the capability fact the tool layer reads to advertise escalation. */
   override get sandboxMode(): SandboxMode {
     return this.defaultMode
+  }
+
+  /**
+   * Check current write permissions before updating companion metadata.
+   * @param sandboxPolicy - per-call policy; omission resolves the deployment's current policy.
+   */
+  override async writeCompanionMetadata(target: FsTarget, metadata: FsCompanionMetadata | null,
+    expected?: { version: FsVersion }, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy): Promise<{ version: FsVersion }> {
+    return super.writeCompanionMetadata(await this.checkedTarget(target, sandboxPolicy), metadata, expected, signal)
   }
 
   /**
@@ -161,6 +170,16 @@ export class SandboxedFileSystem extends LocalFileSystem {
     const checkedSource = await this.checkedTarget(source, sandboxPolicy)
     const checkedDestination = await this.checkedTarget(destination, sandboxPolicy)
     return super.moveFile(checkedSource, checkedDestination, options, signal)
+  }
+
+  protected override async authorizeCheckpointRestore(targets: readonly FsTarget[],
+    sandboxPolicy: SandboxExecutionPolicy | undefined): Promise<void> {
+    for (const target of targets) {
+      const checked = await this.checkedTarget(target, sandboxPolicy)
+      if (checked.targetKey !== target.targetKey) {
+        throw new FsError(`cannot restore "${target.displayPath}": target identity changed`, 'FS_CHECKPOINT_CONFLICT')
+      }
+    }
   }
 
   /**

@@ -23,6 +23,12 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
 import * as ToolPwshPersistent from '@deepseek-ai/dsh-tool-pwsh-persistent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { SubprocessError } from '@deepseek-ai/dsh-subprocess'
+import PwshLocalExecutor from '@deepseek-ai/dsh-pwsh-local'
+import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
+import ApprovalService from '@deepseek-ai/dsh-user-approval'
+import type { ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
+import { WindowsProbeFixture, sudoCapability } from './windows-fixture.ts'
 
 const contexts: Context[] = []
 let callNumber = 0
@@ -107,11 +113,22 @@ type StubMode =
   | 'empty-page-after-latest'
   | 'paged-scrollback'
   | 'with-echo'
+  | 'echo-before-start'
+  | 'echo-only'
+  | 'start-before-complete'
+  | 'finish-started-command'
+  | 'start-only'
+  | 'complete-between-reads'
   | 'exit-after-send'
   | 'prompt-collision'
 
-const START_PATTERN = /__DSH_PERSISTENT_PWSH_START_[^_]+(?:-[^_]+)*__/
-const END_PATTERN = /__DSH_PERSISTENT_PWSH_END_[^:]+:/
+const START_PATTERN = /'__DSH_PERSISTENT_PWSH_' \+ '(START_[0-9a-f-]+__)'/
+const END_PATTERN = /'__DSH_PERSISTENT_PWSH_' \+ '(END_[0-9a-f-]+:)'/
+
+function emittedMarker(text: string, pattern: RegExp): string {
+  const suffix = pattern.exec(text)?.[1]
+  return suffix === undefined ? '' : `__DSH_PERSISTENT_PWSH_${suffix}`
+}
 
 class StubTerminalSession implements TerminalBackendSession {
   readonly motd = 'stub> '
@@ -121,6 +138,7 @@ class StubTerminalSession implements TerminalBackendSession {
   closed: string[] = []
   mode: StubMode
   sends = 0
+  submitted: string[] = []
   pendingText = ''
   historyTruncated = false
   throwOnSend = false
@@ -133,16 +151,17 @@ class StubTerminalSession implements TerminalBackendSession {
 
   startSend(request: TerminalSendRequest): TerminalSendOperation {
     this.sends += 1
+    if (request.submit) this.submitted.push(request.text)
     if (this.mode === 'send-error') throw new Error('stub send failed')
     if (this.throwOnSend) throw new Error('PTY session has exited')
     if (this.mode === 'wait-for-abort' || this.mode === 'end-on-abort') {
       const done = new Promise<ReturnType<StubTerminalSession['result']>>((resolve) => {
         request.signal?.addEventListener('abort', () => {
-          const start = START_PATTERN.exec(request.text)?.[0]
-          const end = END_PATTERN.exec(request.text)?.[0]
+          const start = emittedMarker(request.text, START_PATTERN)
+          const end = emittedMarker(request.text, END_PATTERN)
           const output = this.mode === 'end-on-abort'
-            ? `${start ?? ''}\ninterrupted\n${end ?? ''}130\n${this.motd}`
-            : 'partial output'
+            ? `${start}\ninterrupted\n${end}130\n${this.motd}`
+            : `${start}\npartial output`
           this.scrollback += output
           resolve(this.result(output, 'stdin_read'))
         }, { once: true })
@@ -156,38 +175,63 @@ class StubTerminalSession implements TerminalBackendSession {
     }
     if (this.mode === 'prompt-after-idle') {
       if (request.text.length > 0) {
-        const start = START_PATTERN.exec(request.text)?.[0]
-        const output = `${start ?? ''}\npartial syntax output\n`
+        this.pendingText = request.text
+        const start = emittedMarker(request.text, START_PATTERN)
+        const output = `${start}\npartial syntax output\n`
         this.scrollback += output
         return this.operation(Promise.resolve(this.result(output, 'inferred_idle')))
       }
-      const output = `pwsh: syntax error\n${this.motd}`
+      const end = emittedMarker(this.pendingText, END_PATTERN)
+      const output = `pwsh: syntax error\n${end}1\n${this.motd}`
       this.scrollback += output
       return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
     }
     if (this.mode === 'prompt-only' || this.mode === 'prompt-crlf') {
       const newline = this.mode === 'prompt-crlf' ? '\r\n' : '\n'
-      const output = `pwsh: syntax error${newline}${this.motd}${newline}`
+      const output = `${emittedMarker(request.text, START_PATTERN)}${newline}pwsh: syntax error${newline}${emittedMarker(request.text, END_PATTERN)}1${newline}${this.motd}${newline}`
       this.scrollback += output
       return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
     }
     const sent = request.text.length > 0 ? request.text : this.pendingText
     this.pendingText = ''
-    const start = START_PATTERN.exec(sent)?.[0]
-    const end = END_PATTERN.exec(sent)?.[0]
+    const start = emittedMarker(sent, START_PATTERN)
+    const end = emittedMarker(sent, END_PATTERN)
+    if (this.mode === 'start-before-complete' || this.mode === 'start-only' || this.mode === 'complete-between-reads') {
+      this.pendingText = sent
+      const output = request.submit ? `${start}\n` : ''
+      this.scrollback += output
+      if (this.mode === 'start-before-complete') this.mode = 'finish-started-command'
+      if (this.mode === 'complete-between-reads') {
+        this.mode = 'send-error'
+        setTimeout(() => { this.scrollback += `hello from stub\n${end}0\n${this.motd}` }, 1)
+      }
+      return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
+    }
+    if (this.mode === 'finish-started-command') {
+      const output = `hello from stub\n${end}0\n${this.motd}`
+      this.scrollback += output
+      return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
+    }
+    if (this.mode === 'echo-before-start' || this.mode === 'echo-only') {
+      this.pendingText = sent
+      const output = this.sends % 2 === 0 ? sent.slice(0, 1) : sent.slice(0, -70)
+      this.scrollback += output
+      if (this.mode === 'echo-before-start' && this.sends % 2 !== 0) this.mode = 'normal'
+      return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
+    }
     if (this.mode === 'with-echo') {
       // The PSReadLine echo renders the submitted wrapper before the real
       // markers; the tool must strip it from the captured result.
-      const output = `${sent}\n${start ?? ''}\nhello from stub\n${end ?? ''}0\n${this.motd}`
+      const output = `${sent}\n${start}\nhello from stub\n${end}0\n${this.motd}`
       this.scrollback += output
       return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
     }
     if (this.mode === 'exit-after-send') {
-      // A fast `exit` settles the send with an echoed wrapper (marker end,
-      // no status digits) while the exit event is still in flight; the shell
+      // A fast `exit` settles the send with an echoed wrapper and START
+      // while the exit event is still in flight; the shell
       // flips to exited before the tool's next poll, exactly like the real
       // ConPTY backend. The tool must re-observe status instead of sending.
-      const output = `${sent}\n${start ?? ''}\n`
+      const output = `${sent}\n${start}\n`
       this.scrollback += output
       const settled = this.result(output, 'inferred_idle')
       this.statusValue = { kind: 'exited', exitCode: 9, signal: null }
@@ -195,11 +239,11 @@ class StubTerminalSession implements TerminalBackendSession {
       return this.operation(Promise.resolve(settled))
     }
     if (this.mode === 'incremental-fallback') {
-      const incremental = `${start ?? ''}\nincrement\n${this.motd}`
+      const incremental = `${start}\nincrement\n${end}0\n${this.motd}`
       return this.operation(Promise.resolve(this.result(this.motd, 'stdin_read')), incremental)
     }
     if (this.mode === 'status-tail' || this.mode === 'continue-status-tail') {
-      const prefix = this.mode === 'status-tail' ? `${start ?? ''}\nkept  \ndsh> \n${end ?? ''}` : ''
+      const prefix = this.mode === 'status-tail' ? `${start}\nkept  \ndsh> \n${end}` : ''
       const fragment = this.statusChunks.shift()
       if (fragment === undefined) throw new Error('missing scripted completion fragment')
       const output = prefix + fragment
@@ -208,7 +252,7 @@ class StubTerminalSession implements TerminalBackendSession {
       return this.operation(Promise.resolve(this.result(output, 'inferred_idle')))
     }
     if (this.mode === 'torn-status') {
-      const output = `${start ?? ''}\nhello from stub\n${end ?? ''}`
+      const output = `${start}\nhello from stub\n${end}`
       this.scrollback += output
       this.mode = 'finish-torn-status'
       return this.operation(Promise.resolve(this.result(output, 'inferred_idle')))
@@ -219,7 +263,7 @@ class StubTerminalSession implements TerminalBackendSession {
       return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
     }
     if (this.mode === 'end-only') {
-      const output = `recovered output\n${end ?? ''}0\n${this.motd}`
+      const output = `recovered output\n${end}0\n${this.motd}`
       this.scrollback += output
       return this.operation(Promise.resolve(this.result(output, 'stdin_read')))
     }
@@ -229,10 +273,10 @@ class StubTerminalSession implements TerminalBackendSession {
         : this.mode === 'prompt-collision' ? this.motd
           : 'hello from stub'
     const exitCode = this.mode === 'nonzero' ? 7 : 0
-    const output = `${start ?? ''}\n${commandOutput}\n${end ?? ''}${exitCode}\n${this.motd}`
+    const output = `${start}\n${commandOutput}\n${end}${exitCode}\n${this.motd}`
     this.scrollback += output
     if (this.mode === 'exit' || this.mode === 'signal-exit' || this.mode === 'unknown-exit') {
-      const exitedOutput = `${start ?? ''}\nhello from stub\n`
+      const exitedOutput = `${start}\nhello from stub\n`
       this.scrollback = this.scrollback.slice(0, -output.length) + exitedOutput
       this.statusValue = this.mode === 'signal-exit'
         ? { kind: 'exited', exitCode: null, signal: 'SIGTERM' }
@@ -337,6 +381,224 @@ async function setup(
 }
 
 describe('tool-pwsh-persistent', () => {
+  it('audits one approval per inline sudo command and never changes system configuration', async () => {
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', enableSudo: true })
+    await ctx.plugin(WindowsProbeFixture)
+    await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access' })
+    await ctx.plugin(ApprovalService)
+    owner.session.append('turn/start', { turn: 1 })
+    const approval = vi.fn(() => Promise.resolve<ApprovalOutcome>('allowed-once'))
+    ctx.on('approval/request', approval)
+    const invoke = () => executeToolFixture(ctx, {
+      agent: owner, signal: new AbortController().signal,
+      callId: brandString<ToolCallId>(`sudo-${++callNumber}`), name: 'pwsh_sudo',
+      arguments: { command: 'Write-Output "reviewed 中文"', justification: 'inspect an administrator-only setting' },
+    })
+    await vi.waitFor(() => { expect(ctx.tools.getAll().some(tool => tool.name === 'pwsh_sudo')).toBe(true) })
+    expect((await invoke()).isError).not.toBe(true)
+    expect((await invoke()).isError).not.toBe(true)
+    expect(approval).toHaveBeenCalledTimes(2)
+    expect(stub.sessions).toHaveLength(1)
+    expect(stub.sessions[0]?.sends).toBe(2)
+    const requests = (ctx.subprocess as WindowsProbeFixture).requests
+    expect(requests).toHaveLength(2)
+    for (const request of requests) {
+      const probe = Buffer.from(request.argv.at(-1) ?? '', 'base64').toString('utf16le')
+      expect(probe).toContain('Registry64')
+      expect(probe).not.toMatch(/SetValue|sudo config|Start-Process/)
+    }
+    // Restore the host fact before real plugin disposal performs host work.
+    platform.mockRestore()
+  })
+
+  it.each<ApprovalOutcome>(['rejected', 'unavailable', 'cancelled'])('starts no elevated command after %s approval', async (outcome) => {
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', enableSudo: true })
+    await ctx.plugin(WindowsProbeFixture)
+    await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access' })
+    await ctx.plugin(ApprovalService)
+    owner.session.append('turn/start', { turn: 1 })
+    ctx.on('approval/request', () => Promise.resolve(outcome))
+    await vi.waitFor(() => { expect(ctx.tools.getAll().some(tool => tool.name === 'pwsh_sudo')).toBe(true) })
+    const result = await executeToolFixture(ctx, {
+      agent: owner, signal: new AbortController().signal,
+      callId: brandString<ToolCallId>(`sudo-${++callNumber}`), name: 'pwsh_sudo',
+      arguments: { command: 'must not execute', justification: 'test rejection' },
+    })
+    expect(result.isError).toBe(true)
+    expect(stub.sessions).toHaveLength(0)
+    platform.mockRestore()
+  })
+
+  it('fails closed when sudo is unavailable, the policy is confined, or approval services unload', async () => {
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', enableSudo: true })
+    await ctx.plugin(WindowsProbeFixture)
+    const policy = await ctx.plugin(SandboxPolicyService, { mode: 'read-only' })
+    const approvalFiber = await ctx.plugin(ApprovalService)
+    owner.session.append('turn/start', { turn: 1 })
+    const transport = ctx.subprocess as WindowsProbeFixture
+    const pendingAnswer = Promise.withResolvers<ApprovalOutcome>()
+    let asked = false
+    ctx.on('approval/request', () => { asked = true; return pendingAnswer.promise })
+    const invoke = () => executeToolFixture(ctx, {
+      agent: owner, signal: new AbortController().signal,
+      callId: brandString<ToolCallId>(`sudo-${++callNumber}`), name: 'pwsh_sudo',
+      arguments: { command: 'must not execute', justification: 'test cancellation' },
+    })
+    await vi.waitFor(() => { expect(ctx.tools.getAll().some(tool => tool.name === 'pwsh_sudo')).toBe(true) })
+    expect(text(await invoke())).toContain('danger-full-access')
+    expect(transport.requests).toHaveLength(0)
+    await policy.dispose()
+    await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access' })
+    await vi.waitFor(() => { expect(ctx.tools.getAll().some(tool => tool.name === 'pwsh_sudo')).toBe(true) })
+    transport.output = JSON.stringify({ ...sudoCapability, policy: 1 })
+    expect(text(await invoke())).toContain('disabled by policy')
+    expect(asked).toBe(false)
+    transport.output = JSON.stringify(sudoCapability)
+    const pending = invoke()
+    await vi.waitFor(() => { expect(asked).toBe(true) })
+    await approvalFiber.dispose()
+    pendingAnswer.resolve('allowed-once')
+    expect((await pending).isError).toBe(true)
+    expect(stub.sessions).toHaveLength(0)
+    platform.mockRestore()
+  })
+
+  it('uses an explicitly configured pipe fallback only when no terminal was allocated', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', pipeFallback: true })
+    await ctx.plugin(WindowsProbeFixture)
+    await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access' })
+    await ctx.plugin(PwshLocalExecutor)
+    const transport = ctx.subprocess as WindowsProbeFixture
+    transport.output = 'plain output'
+    transport.errorOutput = 'diagnostic'
+    transport.exitCode = 7
+    const initialize = vi.fn()
+    ctx.on('pwsh-persistent/command', async (_run, next) => { initialize(); return next() })
+    const allocation = vi.spyOn(ctx.terminals, 'spawn').mockRejectedValue(new SubprocessError('no terminal module', 'SUBPROCESS_PTY_UNAVAILABLE'))
+    const result = await call(ctx, owner, 'Write-Output plain')
+    expect(result.isError).not.toBe(true)
+    expect(text(result)).toContain('PowerShell pipe fallback: noninteractive')
+    expect(text(result)).toContain('plain output')
+    expect(text(result)).toContain('[stderr]\ndiagnostic')
+    expect(text(result)).toContain('[exit code: 7]')
+    expect(transport.requests).toHaveLength(1)
+    expect(transport.requests[0]?.argv.at(-1)).toContain('Write-Output plain')
+    expect(initialize).not.toHaveBeenCalled()
+    expect(stub.sessions).toHaveLength(0)
+    allocation.mockRejectedValue(new Error('startup failed after the terminal may have executed input'))
+    expect((await call(ctx, owner, 'must not replay')).isError).toBe(true)
+    expect(transport.requests).toHaveLength(1)
+  })
+
+  it('refuses an unconfined pipe executor when the session requires confinement', async () => {
+    const { ctx, owner } = await setup({ backendType: 'stub', pipeFallback: true })
+    await ctx.plugin(WindowsProbeFixture)
+    await ctx.plugin(SandboxPolicyService, { mode: 'read-only' })
+    await ctx.plugin(PwshLocalExecutor)
+    vi.spyOn(ctx.terminals, 'spawn').mockRejectedValue(new SubprocessError('no terminal module', 'SUBPROCESS_PTY_UNAVAILABLE'))
+    const result = await call(ctx, owner, 'must remain confined')
+    expect(text(result)).toContain('sandboxing shell provider')
+    expect((ctx.subprocess as WindowsProbeFixture).requests).toHaveLength(0)
+  })
+
+  it('does not enable pipe fallback implicitly', async () => {
+    const { ctx, owner } = await setup()
+    vi.spyOn(ctx.terminals, 'spawn').mockRejectedValue(new SubprocessError('no terminal module', 'SUBPROCESS_PTY_UNAVAILABLE'))
+    expect(text(await call(ctx, owner, 'must not replay'))).toContain('no terminal module')
+  })
+
+  it('initializes only a pristine shell and revokes retained initialization before model commands', async () => {
+    const { ctx, owner, stub } = await setup()
+    const seen: boolean[] = []
+    let saved: ToolPwshPersistent.PersistentPwshCommand | undefined
+    ctx.on('pwsh-persistent/command', async (run, next) => {
+      seen.push(run.fresh)
+      saved = run
+      expect(run.owner).toBe(owner)
+      expect(run.exec.agent).toBe(owner)
+      if (run.fresh) expect(await run.initialize('trusted bootstrap')).toBe('hello from stub')
+      const result = await next()
+      expect(() => run.initialize('late bootstrap')).toThrow('before the first command')
+      return result
+    })
+    expect(text(await call(ctx, owner, 'first model command'))).toBe('hello from stub')
+    expect(() => saved?.initialize('retained bootstrap')).toThrow('before the first command')
+    expect(text(await call(ctx, owner, 'second model command'))).toBe('hello from stub')
+    expect(seen).toEqual([true, false])
+    expect(stub.sessions[0]?.sends).toBe(3)
+  })
+
+  it('synchronizes an existing shell only before the current command delegates', async () => {
+    const { ctx, owner, stub } = await setup()
+    let saved: ToolPwshPersistent.PersistentPwshCommand | undefined
+    ctx.on('pwsh-persistent/command', async (run, next) => {
+      if (saved !== undefined) expect(() => saved?.synchronize('stale sync')).toThrow('before command delegation')
+      expect(await run.synchronize('trusted current state')).toBe('hello from stub')
+      saved = run
+      const result = await next()
+      expect(() => run.synchronize('late sync')).toThrow('before command delegation')
+      return result
+    })
+    await call(ctx, owner, 'first')
+    await call(ctx, owner, 'second')
+    expect(stub.sessions).toHaveLength(1)
+    expect(stub.sessions[0]?.sends).toBe(4)
+    expect(() => saved?.synchronize('retained sync')).toThrow('before command delegation')
+  })
+
+  it('awaits extension teardown and prevents an old reset callback from closing a replacement shell', async () => {
+    const { ctx, owner, stub } = await setup()
+    let saved: ToolPwshPersistent.PersistentPwshCommand | undefined
+    ctx.on('pwsh-persistent/command', async (run, next) => { saved ??= run; return next() })
+    await call(ctx, owner, 'first')
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const detach = ctx.on('pwsh-persistent/session-close', async () => { entered.resolve(undefined); await release.promise })
+    const closed = vi.fn()
+    const reset = saved!.reset('extension reset').then(closed)
+    await entered.promise
+    expect(closed).not.toHaveBeenCalled()
+    release.resolve(undefined)
+    await reset
+    detach()
+    expect(text(await call(ctx, owner, 'replacement'))).toBe('hello from stub')
+    await saved!.reset('stale callback')
+    expect(stub.sessions).toHaveLength(2)
+    expect(stub.sessions[1]?.closed).toEqual([])
+  })
+
+  it('waits for extension teardown and preserves both errors when the terminal and extension fail to close', async () => {
+    const { ctx, owner, stub } = await setup()
+    let saved: ToolPwshPersistent.PersistentPwshCommand | undefined
+    ctx.on('pwsh-persistent/command', async (run, next) => { saved = run; return next() })
+    await call(ctx, owner, 'first')
+    const terminalFailure = new Error('Terminal process did not close')
+    const extensionFailure = new Error('MCP extension did not close')
+    vi.spyOn(stub.sessions[0]!, 'close').mockRejectedValueOnce(terminalFailure)
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    ctx.on('pwsh-persistent/session-close', async () => {
+      entered.resolve(undefined)
+      await release.promise
+      throw extensionFailure
+    })
+    const reset = saved!.reset('extension reset')
+    const settled = vi.fn()
+    void reset.then(settled, settled)
+    const assertion = expect(reset).rejects.toMatchObject({
+      name: 'AggregateError', message: 'persistent PowerShell cleanup failed',
+      errors: [terminalFailure, expect.objectContaining({ name: 'AggregateError', errors: [extensionFailure] })],
+    })
+    await entered.promise
+    expect(settled).not.toHaveBeenCalled()
+    release.resolve(undefined)
+    await assertion
+    expect(settled).toHaveBeenCalledOnce()
+  })
+
   it('registers a configurable schema and reuses one owner shell', async () => {
     const { ctx, owner, stub, fiber } = await setup({
       backendType: 'stub',
@@ -375,6 +637,127 @@ describe('tool-pwsh-persistent', () => {
     expect(result).not.toContain('__DSH_PERSISTENT_PWSH_START_')
     expect(result).not.toContain('__DSH_PERSISTENT_PWSH_END_')
     expect(result).not.toContain('Invoke-Expression')
+  })
+
+  it('waits through PSReadLine stdin reads and partial echoes without resubmitting the command', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub' })
+    await call(ctx, owner, 'warm up')
+    const session = stub.sessions[0]!
+    session.mode = 'echo-before-start'
+    const result = text(await call(ctx, owner, 'Write-Output once'))
+
+    expect(result).toBe('hello from stub')
+    expect(session.sends).toBe(4)
+    expect(session.submitted).toHaveLength(2)
+    expect(session.submitted[1]).not.toMatch(/__DSH_PERSISTENT_PWSH_(?:START|END)_[0-9a-f-]+/)
+    expect(session.closed).toEqual([])
+  })
+
+  it('times out an echo-only command without reporting the submitted source as its output', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', timeoutMs: 60 })
+    await call(ctx, owner, 'warm up')
+    const session = stub.sessions[0]!
+    session.mode = 'echo-only'
+    const result = text(await call(ctx, owner, 'Write-Output never-started'))
+
+    expect(result).toContain('timed out')
+    expect(result).not.toContain('Invoke-Expression')
+    expect(result).not.toContain('never-started')
+    expect(session.submitted).toHaveLength(2)
+    expect(session.closed).toContain('persistent pwsh command timed out')
+  })
+
+  it('waits for END when stdin_read settles after START but before command output', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub' })
+    await call(ctx, owner, 'warm up')
+    const session = stub.sessions[0]!
+    session.mode = 'start-before-complete'
+
+    expect(text(await call(ctx, owner, 'Write-Output once'))).toBe('hello from stub')
+    expect(session.sends).toBe(3)
+    expect(session.submitted).toHaveLength(2)
+    expect(session.closed).toEqual([])
+  })
+
+  it('captures completion arriving between reads without starting a second terminal send', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub' })
+    await call(ctx, owner, 'warm up')
+    const session = stub.sessions[0]!
+    session.mode = 'complete-between-reads'
+
+    expect(text(await call(ctx, owner, 'Write-Output once'))).toBe('hello from stub')
+    expect(session.sends).toBe(2)
+    expect(session.submitted).toHaveLength(2)
+    expect(session.closed).toEqual([])
+  })
+
+  it('times out and resets an input wait without END instead of exposing a still-busy shell', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', timeoutMs: 60 })
+    await call(ctx, owner, 'warm up')
+    const session = stub.sessions[0]!
+    session.mode = 'start-only'
+    const originalSend = session.startSend.bind(session)
+    session.startSend = (request) => {
+      // The real backend rejects already-aborted sends. The deadline must be
+      // handled between polls before issuing such a successor read.
+      request.signal?.throwIfAborted()
+      return originalSend(request)
+    }
+
+    const result = text(await call(ctx, owner, 'Read-Host'))
+    expect(result).toContain('timed out')
+    expect(result).toContain('next pwsh call starts from the workspace')
+    expect(session.submitted).toHaveLength(2)
+    expect(session.closed).toContain('persistent pwsh command timed out')
+  })
+
+  it.each([
+    { transport: 'delta', limit: 1_000, body: 'received once' },
+    { transport: 'viewport', limit: 1_000, body: 'received once' },
+    { transport: 'delta', limit: 10, body: 'prefix1234' + 'x'.repeat(2_000) },
+    { transport: 'viewport', limit: 10, body: 'prefix1234' + 'x'.repeat(2_000) },
+  ])('retains split framing and bounded output with repeated $transport snapshots (limit $limit)', async ({ transport, limit, body }) => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', maxOutputChars: limit })
+    await call(ctx, owner, 'warm up')
+    const session = stub.sessions[0]!
+    let chunks: string[] = []
+    let viewport = ''
+    let submissions = 0
+    session.read = () => ({ text: '', totalLines: 0, lineBegin: 0, lineEnd: 0, truncated: false })
+    session.startSend = (request) => {
+      request.signal?.throwIfAborted()
+      if (request.submit) {
+        submissions += 1
+        const start = emittedMarker(request.text, START_PATTERN)
+        const end = emittedMarker(request.text, END_PATTERN)
+        chunks = [start.slice(0, 20), start.slice(20) + '\n' + body, '', '', '', '\n' + end.slice(0, 20), end.slice(20), '0', '\n']
+      } else {
+        expect(request.text).toBe('')
+      }
+      const chunk = chunks.shift()
+      if (chunk === undefined) throw new Error('The complete END must settle before another read')
+      viewport += chunk
+      return {
+        done: Promise.resolve({
+          viewport: transport === 'viewport' ? viewport : body,
+          waitReason: 'stdin_read', sessionStatus: { kind: 'running' }, truncated: false,
+        }),
+        readOutput: () => ({ delta: transport === 'delta' ? chunk : '', truncated: false }),
+        cancel: () => false,
+      }
+    }
+
+    const result = text(await call(ctx, owner, 'Write-Output once'))
+    if (limit >= body.length) {
+      expect(result).toBe(body)
+    } else {
+      expect(result.startsWith('prefix1234<response clipped>')).toBe(true)
+      expect(result).not.toContain('beginning of this command output was dropped')
+      expect(result).not.toContain('\0')
+    }
+    expect(chunks).toEqual([])
+    expect(submissions).toBe(1)
+    expect(session.closed).toEqual([])
   })
 
   it("preserves command output that equals the backend's prompt text", async () => {
@@ -448,7 +831,7 @@ describe('tool-pwsh-persistent', () => {
     expect(stub.sessions).toHaveLength(2)
   })
 
-  it('handles inferred idle, stdin_read fallback, shell exit, clipping, and cleanup', async () => {
+  it('handles inferred idle, incremental completion, shell exit, clipping, and cleanup', async () => {
     const { ctx, owner, stub, fiber } = await setup({
       backendType: 'stub',
       maxOutputChars: 10,
@@ -472,9 +855,8 @@ describe('tool-pwsh-persistent', () => {
     const crlfPromptFallback = text(await call(ctx, owner, 'bad {'))
     expect(crlfPromptFallback).toContain('pwsh: synt')
 
-    // The stdin_read fallback returns captured output without resetting the
-    // shell, so later calls keep the same session; the README names the
-    // interactive-child consequence of that retention.
+    // Complete command status, including a PowerShell error, preserves the
+    // shell so subsequent calls retain the same state.
     expect(session.closed).toEqual([])
     expect(stub.sessions).toHaveLength(1)
 
@@ -576,7 +958,7 @@ describe('tool-pwsh-persistent', () => {
     expect(text(await call(ctx, owner, 'paged output'))).toBe('hello from stub')
   })
 
-  it('returns a stdin_read fallback reached after multiple polling rounds', async () => {
+  it('waits for owned completion after errors span multiple polling rounds', async () => {
     const { ctx, owner, stub } = await setup({ backendType: 'stub', maxOutputChars: 1_000 })
     await call(ctx, owner, 'warm up')
     const session = stub.sessions[0]!
@@ -585,8 +967,8 @@ describe('tool-pwsh-persistent', () => {
     const result = text(await call(ctx, owner, 'bad {'))
     expect(result).toContain('partial syntax output')
     expect(result).toContain('pwsh: syntax error')
-    // The backend owns the prompt text, so the fallback retains it verbatim.
-    expect(result.endsWith('stub> ')).toBe(true)
+    expect(result.endsWith('[exit code: 1]')).toBe(true)
+    expect(result).not.toContain('stub> ')
     expect(result).not.toContain('DSH_PERSISTENT_PWSH_START')
   })
 
