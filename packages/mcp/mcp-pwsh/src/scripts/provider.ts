@@ -119,8 +119,13 @@ namespace DshMcpPwsh {
             foreach (object server in servers) if (Json.String(Json.Object(server), "name") == parsed.Server) return true;
             return false;
         }
-        protected override string MakePath(string parent, string child) { return (parent ?? "").TrimEnd('/', '\\') + "/" + (child ?? "").TrimStart('/', '\\'); }
-        protected override string GetParentPath(string path, string root) { string normalized = path.Replace('\\', '/').TrimEnd('/'); int split = normalized.LastIndexOf('/'); return split <= 0 ? "/" : normalized.Substring(0, split); }
+        protected override string MakePath(string parent, string child) { return (parent ?? "").TrimEnd('/', '\\') + Path.DirectorySeparatorChar + (child ?? "").TrimStart('/', '\\'); }
+        protected override string GetParentPath(string path, string root) {
+            string normalized = path.Replace('\\', '/').TrimEnd('/');
+            int split = normalized.LastIndexOf('/');
+            if (split < 0) return "";
+            return split == 0 ? Path.DirectorySeparatorChar.ToString() : normalized.Substring(0, split).Replace('/', Path.DirectorySeparatorChar);
+        }
         protected override string GetChildName(string path) { string normalized = path.Replace('\\', '/').TrimEnd('/'); int split = normalized.LastIndexOf('/'); return normalized.Substring(split + 1); }
         private Entry MakeEntry(string path, string displayName, bool container, string kind, string server, string name, object metadata) {
             PSObject value = new PSObject(); string child = GetChildName(path);
@@ -296,7 +301,7 @@ ${commonSource}${providerSource}
     $driveMounted = $false
     try {
         $providerModule = Import-Module -Assembly ([DshMcpPwsh.McpProvider].Assembly) -PassThru
-        New-PSDrive -Name mcp -PSProvider DshMcp -Root '/' -Connection $connection -Scope Global | Out-Null
+        New-PSDrive -Name mcp -PSProvider DshMcp -Root ([IO.Path]::DirectorySeparatorChar.ToString()) -Connection $connection -Scope Global | Out-Null
         $driveMounted = $true
         $commandsModule = New-Module -Name DshMcpPwshCommands -ScriptBlock {
 ${providerCommands}

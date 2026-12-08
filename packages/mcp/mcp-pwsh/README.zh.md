@@ -67,7 +67,7 @@ kind: "package-reference"
 
 [MCP 客户端目录](../mcp-client/README.zh.md)为每个当前连接世代发布独立的元数据副本。PowerShell 桥通过[持久化命令生命周期](../../shell/tool-pwsh-persistent/README.zh.md)，在 Host 侧绑定 agent（智能体）、父执行、模型步骤、取消与审计。Shell 只提供选择条件、关联 ID 和 JSON 参数。
 
-受管的 Host 侧 PowerShell 中继拥有一个随机命名管道和一个已验证的终端进程。原生创建请求首实例并拒绝远程客户端。DACL 仅向登录 SID 授予精确的数据权限，不授予管道实例创建权限；Low 完整性标签用于允许预期的受限令牌客户端访问。两端均验证操作系统进程身份，保留的进程句柄防止 PID 复用为替换进程授予权限。中继不会收到 MCP 客户端、传输 headers、OAuth token 或配置环境。其标准输入输出封装在配置的管道帧预算之外最多增加 256 字节。
+受管的 Host 侧 PowerShell 中继拥有一个随机命名管道和一个已验证的终端进程。原生创建请求首实例并拒绝远程客户端。中继在创建管道前从 Windows 令牌读取登录 SID。DACL 仅向该 SID 授予精确的数据权限，不授予管道实例创建权限；Low 完整性标签用于允许预期的受限令牌客户端访问。两端均验证操作系统进程身份，保留的进程句柄防止 PID 复用为替换进程授予权限。中继不会收到 MCP 客户端、传输 headers、OAuth token 或配置环境。其标准输入输出封装在配置的管道帧预算之外最多增加 256 字节。
 
 Provider 通过 `Add-Type` 在内存中编译。动态类型无法从 PowerShell 进程卸载，因此替换时会关闭其拥有的 Shell。它是 PowerShell 命名空间，不是操作系统文件系统；`rg` 等原生工具无法打开 `mcp:` 路径。
 

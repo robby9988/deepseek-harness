@@ -145,6 +145,7 @@ namespace DshMcpPwsh {
 /** Trusted relay program; its stdin begins with a bounded configure frame after the bootstrap. */
 export const relayScript = String.raw`
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 Set-StrictMode -Version 2.0
 if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { throw 'MCP_PWSH_LANGUAGE_MODE: the relay requires FullLanguage.' }
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'MCP_PWSH_UNSUPPORTED_PLATFORM: the relay requires Windows.' }

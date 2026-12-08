@@ -267,8 +267,16 @@ namespace DshMcpPwsh {
         // Data rights deliberately omit FILE_APPEND_DATA / FILE_CREATE_PIPE_INSTANCE (0x4).
         public const uint ClientRights = 0x00120083;
         private const uint Overlapped = 0x40000000;
+        private const int TokenLogonSid = 28;
+        private const int ErrorInsufficientBuffer = 122;
         [StructLayout(LayoutKind.Sequential)]
         private struct SecurityAttributes { public int Length; public IntPtr Descriptor; [MarshalAs(UnmanagedType.Bool)] public bool Inherit; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SidAndAttributes { public IntPtr Sid; public uint Attributes; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct TokenGroups { public uint Count; public SidAndAttributes Group; }
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool GetTokenInformation(SafeAccessTokenHandle token, int kind, IntPtr information, uint length, out uint needed);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, out uint size);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr LocalFree(IntPtr value);
@@ -290,14 +298,23 @@ namespace DshMcpPwsh {
             new SecurityIdentifier(logonSid);
             return "D:P(A;;0x00120083;;;" + logonSid + ")S:(ML;;NW;;;LW)";
         }
+        private static string ReadLogonSid(SafeAccessTokenHandle token) {
+            uint needed;
+            if (!GetTokenInformation(token, TokenLogonSid, IntPtr.Zero, 0, out needed)
+                && Marshal.GetLastWin32Error() != ErrorInsufficientBuffer) throw Failure("GetTokenInformation(TokenLogonSid)");
+            if (needed < (uint)Marshal.SizeOf(typeof(TokenGroups))) return null;
+            IntPtr buffer = Marshal.AllocHGlobal(checked((int)needed));
+            try {
+                if (!GetTokenInformation(token, TokenLogonSid, buffer, needed, out needed)) throw Failure("GetTokenInformation(TokenLogonSid)");
+                TokenGroups groups = (TokenGroups)Marshal.PtrToStructure(buffer, typeof(TokenGroups));
+                return groups.Count == 1 && groups.Group.Sid != IntPtr.Zero ? new SecurityIdentifier(groups.Group.Sid).Value : null;
+            } finally { Marshal.FreeHGlobal(buffer); }
+        }
         public static NamedPipeServerStream CreateServer(string name, int maxFrameBytes) {
             string path = ValidateName(name);
-            string logonSid = null;
+            string logonSid;
             using (WindowsIdentity identity = WindowsIdentity.GetCurrent()) {
-                foreach (IdentityReference group in identity.Groups) {
-                    SecurityIdentifier sid = group as SecurityIdentifier;
-                    if (sid != null && sid.IsWellKnown(WellKnownSidType.LogonIdsSid)) { logonSid = sid.Value; break; }
-                }
+                logonSid = ReadLogonSid(identity.AccessToken);
             }
             IntPtr descriptor;
             uint size;

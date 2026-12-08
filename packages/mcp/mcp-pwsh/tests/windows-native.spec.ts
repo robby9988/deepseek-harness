@@ -10,7 +10,7 @@ import { relayScript } from '../src/scripts/relay.ts'
 const windows = process.platform === 'win32'
 const executable = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const fixture = fileURLToPath(new URL('./fixtures/native-pipe.ps1', import.meta.url))
-const bootstrap = '$i=[Console]::OpenStandardInput(); $b=New-Object IO.MemoryStream; while (($c=$i.ReadByte()) -ne 10) { if ($c -lt 0 -or $b.Length -ge 262144) { throw "Invalid relay source" }; $b.WriteByte([byte]$c) }; $s=[Text.Encoding]::ASCII.GetString($b.ToArray()); $b.Dispose(); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))))'
+const bootstrap = '$i=[Console]::OpenStandardInput(); $b=[IO.MemoryStream]::new(); while (($c=$i.ReadByte()) -ne 10) { if ($c -lt 0 -or $b.Length -ge 262144) { throw "Invalid relay source" }; $b.WriteByte([byte]$c) }; $s=[Text.Encoding]::ASCII.GetString($b.ToArray()); $b.Dispose(); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))))'
 
 function object(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`Expected a JSON object, received ${JSON.stringify(value)}`)

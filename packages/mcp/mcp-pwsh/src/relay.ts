@@ -105,7 +105,7 @@ export async function startRelay(ctx: Context, options: RelayOptions): Promise<M
   const lifecycle = new AbortController()
   const ready = Promise.withResolvers<number>()
   // The first stdin line is trusted source; client frames never enter this loader.
-  const loader = '$i=[Console]::OpenStandardInput(); $b=New-Object IO.MemoryStream; while (($c=$i.ReadByte()) -ne 10) { if ($c -lt 0 -or $b.Length -ge 262144) { throw "Invalid relay source" }; $b.WriteByte([byte]$c) }; $s=[Text.Encoding]::ASCII.GetString($b.ToArray()); $b.Dispose(); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))))'
+  const loader = '$i=[Console]::OpenStandardInput(); $b=[IO.MemoryStream]::new(); while (($c=$i.ReadByte()) -ne 10) { if ($c -lt 0 -or $b.Length -ge 262144) { throw "Invalid relay source" }; $b.WriteByte([byte]$c) }; $s=[Text.Encoding]::ASCII.GetString($b.ToArray()); $b.Dispose(); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s))))'
   const child = ctx.subprocess.spawn({
     argv: [options.executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(loader, 'utf16le').toString('base64')],
     cwd: options.cwd,

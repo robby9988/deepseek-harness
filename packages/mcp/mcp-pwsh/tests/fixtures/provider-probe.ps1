@@ -193,7 +193,7 @@ $stream = [DshMcpPwsh.Tests.MockStream]::new()
 $client = New-ProbeClient $stream
 $commandsModule = $null
 try {
-    New-PSDrive -Name mcp -PSProvider DshMcp -Root '/' -Connection $client -Scope Global | Out-Null
+    New-PSDrive -Name mcp -PSProvider DshMcp -Root ([IO.Path]::DirectorySeparatorChar.ToString()) -Connection $client -Scope Global | Out-Null
     $commandsModule = New-Module -Name DshMcpPwshProbeCommands -ScriptBlock ([scriptblock]::Create($payload.providerCommands))
     Import-Module $commandsModule -Global
     Run-Case 'provider exposes tool and resource roots' {
