@@ -39,7 +39,6 @@ body {
   --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
   font-optical-sizing: auto;
   text-rendering: optimizeLegibility;
-  transition: background-color 280ms var(--ds-ease-out-expo), color 220ms var(--ds-ease-out-expo);
 }
 
 /* Halation compensation on dark cold-forged graphite surfaces. */
@@ -83,7 +82,6 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body,
   [data-dsh-accordion] {
     transition: none;
   }

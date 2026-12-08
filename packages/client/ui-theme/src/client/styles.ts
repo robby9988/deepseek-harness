@@ -9,7 +9,6 @@ import '../styles/scrollbar.css'
 import '../styles/gradient-shadow-text.css'
 import '../styles/shiki.css'
 import '../styles/dual-theme-workbench.css'
-import { installThemeWavefront } from './theme-wavefront.ts'
 
 const HAIRLINE_WIDTH = '--dsh-hairline-width'
 
@@ -19,7 +18,6 @@ const HAIRLINE_WIDTH = '--dsh-hairline-width'
  */
 export function installThemeStyles(ctx: Context): void {
   if (typeof document === 'undefined') return
-  installThemeWavefront(ctx)
   const view = document.defaultView
   if (view !== null) ctx.effect(() => {
     const root = document.documentElement

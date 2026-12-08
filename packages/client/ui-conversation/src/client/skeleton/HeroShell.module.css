@@ -95,7 +95,7 @@
   display: block;
   overflow: visible;
   transform-origin: 50% 60%;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-brand-primary);
 }
 
 /* Hover swim: a slow continuous sway about the body center — the head
