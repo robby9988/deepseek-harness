@@ -29,6 +29,21 @@ describe.each([
   { executionMode: 'vm-script', scriptPersistence: true, format: 'script' },
 ] as const)('retained Node $format', ({ format, ...mode }) => {
   const setup = (config: Config = {}) => setupRuntime({ ...mode, ...config })
+  it('prevents filesystem effects when release cancels an admitted first program', async () => {
+    const { ctx, run, runtime, owner, cwd } = await setup()
+    const marker = join(cwd, 'released-program-marker')
+    const pending = run('const fs = await import("node:fs/promises"); await fs.writeFile("released-program-marker", "executed")')
+    const closing = runtime.release(owner)
+    try {
+      const [result] = await Promise.all([pending, closing])
+      await expect(readFile(marker, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(result.error?.kind).toBe('abort')
+    } finally {
+      await ctx.fiber.dispose()
+      await Promise.allSettled([pending, closing])
+    }
+  })
+
   it('releases a synchronous infinite loop from the host and recreates empty state', async () => {
     const { run, runtime, owner, cwd } = await setup()
     expect((await run('var fs = await import("node:fs"); var retained = { saved: 7 }; retained.saved')).value).toBe(7)
