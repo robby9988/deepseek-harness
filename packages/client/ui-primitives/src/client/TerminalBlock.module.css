@@ -20,6 +20,7 @@
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-markdown-code-block);
   border-radius: var(--dsl-terminal-radius);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l2);
   /* Clip the banner to the card's own radius: when a consumer adds a border,
      the banner's equal corner radius no longer nests inside it and leaves a
      notch at the corner. Nothing inside renders out of the box. */

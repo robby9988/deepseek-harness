@@ -313,6 +313,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--dsw-alias-brand-primary);
 }
 
 .brandName {
@@ -415,6 +416,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--dsw-alias-brand-primary);
 }
 
 /* Rail icons ride the primary ink (figma rail spec); expanded keeps the

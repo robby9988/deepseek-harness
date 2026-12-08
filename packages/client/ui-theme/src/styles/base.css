@@ -8,14 +8,19 @@
     'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --dsw-font-family: var(--dsh-font-family-text-default);
   --dsw-font-family-brand: 'Montserrat', var(--dsh-font-family-text-default);
+  --dsh-font-family-display: 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif;
   --dsh-font-family-code-default: 'JetBrains Mono', 'SF Mono', 'Fira Code', Consolas,
     'Liberation Mono', Menlo, Courier, 'PingFang SC', 'Microsoft YaHei';
   --ds-font-family-code: var(--dsh-font-family-code-default);
   --ds-ease-in-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ds-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ds-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ds-transition-duration: 0.2s;
   --ds-transition-duration-fast: 0.1s;
   --ds-transition-duration-slow: 0.3s;
+  --ds-dur-instant: 0ms;
+  --ds-dur-detent: 120ms;
+  --ds-dur-sheet: 240ms;
   --dsw-radius-xs: 4px;
   --dsw-radius-sm: 6px;
   --dsw-radius-md: 10px;
@@ -32,6 +37,18 @@ body {
   --ds-font-family-code: var(--dsh-font-family-code, var(--dsh-font-family-code-default)), var(--dsh-font-family-code-default);
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
   --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
+}
+
+/* Halation compensation on dark cold-forged graphite surfaces. */
+body[data-ds-dark-theme] {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 18%, transparent);
 }
 
 [data-dsh-automatic-focus]:focus,
