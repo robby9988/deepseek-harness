@@ -14,6 +14,7 @@ use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Win32::Foundation::{
     E_ACCESSDENIED, HMODULE, HWND, RO_E_CLOSED, STG_E_MEDIUMFULL, WINCODEC_ERR_INSUFFICIENTBUFFER,
+    WINCODEC_ERR_STREAMWRITE,
 };
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{
@@ -491,7 +492,10 @@ fn read_pixels(
 }
 
 fn encode_failure(operation: &str, error: windows::core::Error) -> CaptureFailure {
-    if error.code() == STG_E_MEDIUMFULL || error.code() == WINCODEC_ERR_INSUFFICIENTBUFFER {
+    if matches!(
+        error.code(),
+        STG_E_MEDIUMFULL | WINCODEC_ERR_INSUFFICIENTBUFFER | WINCODEC_ERR_STREAMWRITE
+    ) {
         failure(
             "RESULT_LIMIT",
             "The PNG exceeds the configured encoded image byte limit.",

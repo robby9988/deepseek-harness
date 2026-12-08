@@ -19,7 +19,7 @@ Every call supplies explicit limits:
 | `maxFramePixels` | Maximum pixels in the complete source window, before allocating a frame pool. |
 | `maxDimension` | Maximum width or height of the source and returned region. |
 | `maxImagePixels` | Maximum pixels in the returned region. |
-| `maxImageBytes` | Maximum bytes of the encoded PNG. |
+| `maxImageBytes` | Maximum bytes of the encoded PNG. Exhausting the bounded encoder stream returns `CAPTURE_RESULT_LIMIT`. |
 | `timeoutMs` | Maximum wait for the first capture notification; not a hard process deadline. |
 
 The frame pool still allocates the whole window for a crop. The implementation reads only the frame's valid content area, checks that the region fits it, copies rows according to D3D's row pitch, and bounds the WIC PNG stream. A size change that cannot be represented by the allocated frame fails instead of returning a clipped image as complete. See Microsoft's [frame processing rules](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture#process-capture-frames).
