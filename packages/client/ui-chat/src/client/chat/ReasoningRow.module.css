@@ -71,7 +71,9 @@
 }
 
 .thinkBody {
-  /* Indent under the title, which starts at leading (16 + delta) + gap 6. */
-  padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px));
+  /* Editorial marginalia rail: anchors multi-paragraph reasoning beneath the leading glyph. */
+  margin-left: calc(7px + var(--dsh-content-font-delta, 0px) / 2);
+  padding: 4px 0 6px calc(14px + var(--dsh-content-font-delta, 0px) / 2);
+  border-left: 1px solid var(--dsw-alias-border-l2);
   min-width: 0;
 }
