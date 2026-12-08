@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { win32 } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { WINDOWS_DESKTOP_SCRIPT } from '../src/script.ts'
+import { desktopWorkerBootstrap } from '../src/worker-client.ts'
 
 const systemPowerShell = process.platform === 'win32'
   ? win32.join(process.env.SystemRoot ?? '', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -26,7 +27,7 @@ const available = executables.flatMap((executable) => {
   return parsers.map(parser => ({ executable, parser }))
 })
 const limits = { maxItems: 10, maxCells: 100, maxTextChars: 10_000, maxResultBytes: 65_536 }
-const bootstrap = '[Console]::InputEncoding=New-Object Text.UTF8Encoding($false); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))'
+const bootstrap = desktopWorkerBootstrap(false)
 const mockRegistry = `
 function Get-OfficeClsid($application) {
     if ($application -eq 'outlook') { return $null }

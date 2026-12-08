@@ -97,7 +97,7 @@ Office、剪贴板和系统查询工作进程默认使用内置的 `powershell.e
 
 ### 只读桌面目录
 
-配合 `uia.enabled` 和持久 PowerShell 工具设置 `desktopDrive: true`，可将最后一次接受的 UIA 结果映射至 `desktop:\windows\<decimal HWND>\tree.json`。这是 agent 拥有的只读缓存，内容均已记录。目录导航不会额外读取设备，也不持有凭证。使用 `windows_uia_snapshot` 刷新；后续快照或动作尝试、失败、过期或拥有者释放均会使缓存失效。写文件无法调用控件：Invoke 和 SetValue 仍经过现有已审批工具。
+配合 `uia.enabled` 和持久 PowerShell 工具设置 `desktopDrive: true`，可将最后一次接受的 UIA 结果映射至 `desktop:\windows\<decimal HWND>\tree.json`。这是 Agent 拥有的只读缓存，内容均已记录。Windows PowerShell 5.1 支持列出 `desktop:\` 并读取快照路径。目录导航不会额外读取设备，也不持有凭证。使用 `windows_uia_snapshot` 刷新；后续快照或动作尝试、失败、过期或拥有者释放均会使缓存失效。Invoke 和 SetValue 仍需通过现有的审批工具。
 
 ### 新通知事件
 

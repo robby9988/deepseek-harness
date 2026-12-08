@@ -14,8 +14,14 @@ import { captureFrameLimit, WINDOWS_CAPTURE_SCRIPT } from './capture-script.ts'
 import type { DesktopConfig, DesktopOperation } from './types.ts'
 
 // The script travels over stdin so it cannot exceed Windows' command-line limit.
-const BOOTSTRAP = "$ErrorActionPreference='Stop'; [Console]::InputEncoding=New-Object Text.UTF8Encoding($false); [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))"
-const UIA_BOOTSTRAP = BOOTSTRAP.replace('InputEncoding=New-Object Text.UTF8Encoding($false)', 'InputEncoding=New-Object Text.UTF8Encoding($false,$true)')
+/**
+ * Start the JSONL worker with UTF-8 streams and no PowerShell progress records.
+ * @param strictInput - Whether to reject malformed UTF-8 in the UIA protocol.
+ * @returns The bootstrap program passed to PowerShell.
+ */
+export function desktopWorkerBootstrap(strictInput: boolean): string {
+  return `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::InputEncoding=[Text.UTF8Encoding]::new($false,${strictInput ? '$true' : '$false'}); [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))`
+}
 
 interface PendingReply {
   id: string
@@ -180,7 +186,7 @@ export class DesktopWorker {
       ? [executable, '--input-type=module', '--eval', this.kind === 'capture' ? WINDOWS_CAPTURE_SCRIPT : this.kind === 'ocr' || this.kind === 'notifications' ? WINDOWS_NATIVE_READ_SCRIPT : WINDOWS_UIA_SCRIPT,
         this.kind === 'capture' ? import.meta.resolve('@deepseek-ai/node-addon-system/capture') : this.kind === 'ocr' ? import.meta.resolve('@deepseek-ai/node-addon-system/ocr') : this.kind === 'notifications' ? import.meta.resolve('@deepseek-ai/node-addon-system/notifications') : import.meta.resolve('@deepseek-ai/node-addon-system/uia'), JSON.stringify(settings)]
       : [executable, '-NoLogo', '-NoProfile', '-NonInteractive', this.kind === 'office' ? '-STA' : '-MTA',
-        '-EncodedCommand', Buffer.from(this.kind === 'office' ? BOOTSTRAP : UIA_BOOTSTRAP, 'utf16le').toString('base64')]
+        '-EncodedCommand', Buffer.from(desktopWorkerBootstrap(this.kind !== 'office'), 'utf16le').toString('base64')]
     const process = this.subprocess.spawn({
       argv,
       cwd: globalThis.process.cwd(),

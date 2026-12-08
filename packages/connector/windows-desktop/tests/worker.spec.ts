@@ -174,7 +174,7 @@ describe('desktop worker', () => {
     expect(launch?.argv.slice(0, 6)).toEqual(['powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-MTA', '-EncodedCommand'])
     expect(launch?.env).toEqual({})
     const bootstrap = Buffer.from(launch?.argv[6] ?? '', 'base64').toString('utf16le')
-    expect(bootstrap).toContain('InputEncoding=New-Object Text.UTF8Encoding($false,$true)')
+    expect(bootstrap).toContain('InputEncoding=[Text.UTF8Encoding]::new($false,$true)')
     const source = mock.programs[0] ?? ''
     const encodedSettings = /FromBase64String\('([A-Za-z0-9+/=]+)'\)/u.exec(source)?.[1]
     expect(encodedSettings).toBeDefined()

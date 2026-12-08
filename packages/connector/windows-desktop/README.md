@@ -97,7 +97,7 @@ The [native reads reference](../../../native/system/docs/desktop-reads/README.md
 
 ### Read-only desktop directory
 
-Set `desktopDrive: true` alongside `uia.enabled` and the persistent PowerShell tool to mirror the last accepted UIA result at `desktop:\windows\<decimal HWND>\tree.json`. This is an Agent-owned read-only cache of already logged data. Directory navigation performs no extra device reads and holds no credentials. Refresh with `windows_uia_snapshot`; a subsequent snapshot or action attempt, failure, expiry, or owner disposal invalidates the cache. Writing a file cannot invoke a control: Invoke and SetValue continue through their existing approved tools.
+Set `desktopDrive: true` alongside `uia.enabled` and the persistent PowerShell tool to mirror the last accepted UIA result at `desktop:\windows\<decimal HWND>\tree.json`. This is an Agent-owned read-only cache of already logged data. Windows PowerShell 5.1 supports listing `desktop:\` and reading the snapshot path. Directory navigation performs no extra device reads and holds no credentials. Refresh with `windows_uia_snapshot`; a subsequent snapshot or action attempt, failure, expiry, or owner disposal invalidates the cache. Invoke and SetValue require their existing approved tools.
 
 ### New notification events
 

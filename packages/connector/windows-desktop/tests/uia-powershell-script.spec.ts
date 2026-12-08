@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { win32 } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { WINDOWS_UIA_POWERSHELL_SCRIPT } from '../src/uia-powershell-script.ts'
+import { desktopWorkerBootstrap } from '../src/worker-client.ts'
 
 const systemPowerShell = process.platform === 'win32'
   ? win32.join(process.env.SystemRoot ?? '', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -25,7 +26,7 @@ const available = candidates.filter((executable) => {
   throw new Error('Cannot run UIA PowerShell tests: ' + probe.stderr, { cause: probe.error })
 })
 const fixture = readFileSync(new URL('./fixtures/uia-powershell/desktop.ps1', import.meta.url), 'utf8')
-const bootstrap = "$ErrorActionPreference='Stop'; [Console]::InputEncoding=New-Object Text.UTF8Encoding($false,$true); & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadLine()))))"
+const bootstrap = desktopWorkerBootstrap(true)
 const defaults = {
   uia: { maxNodes: 32, maxScanNodes: 64, maxDepth: 8, snapshotTtlMs: 60_000 },
   maxTextChars: 64, maxRequestBytes: 4096, maxResultBytes: 16_384, enableMutations: true,

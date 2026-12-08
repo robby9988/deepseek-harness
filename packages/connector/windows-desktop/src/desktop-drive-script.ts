@@ -45,8 +45,12 @@ namespace DshDesktopTree {
             return value == "" || value == "windows" || (WindowPath != null && (value == WindowPath || value == WindowPath + "/tree.json"));
         }
         protected override bool IsItemContainer(string path) { return ItemExists(path) && !Normalize(path).EndsWith("/tree.json", StringComparison.Ordinal); }
-        protected override string MakePath(string parent, string child) { return (parent ?? "").TrimEnd('/', '\\') + "/" + (child ?? "").TrimStart('/', '\\'); }
-        protected override string GetParentPath(string path, string root) { string value = Normalize(path); int split = value.LastIndexOf('/'); return split < 0 ? "/" : value.Substring(0, split); }
+        protected override string MakePath(string parent, string child) { return (parent ?? "").TrimEnd('/', '\\') + Path.DirectorySeparatorChar + (child ?? "").TrimStart('/', '\\'); }
+        protected override string GetParentPath(string path, string root) {
+            string value = Normalize(path);
+            int split = value.LastIndexOf('/');
+            return split < 0 ? "" : value.Substring(0, split).Replace('/', Path.DirectorySeparatorChar);
+        }
         protected override string GetChildName(string path) { string value = Normalize(path); return value.Substring(value.LastIndexOf('/') + 1); }
         private void WriteEntry(string path, bool namesOnly) {
             string child = GetChildName(path);
@@ -111,7 +115,7 @@ export function desktopDriveInstallScript(): string {
     + 'try { if (-not ("DshDesktopTree.DesktopProvider" -as [type])) { Add-Type -TypeDefinition $dshDesktopSource -ErrorAction Stop }; '
     + 'Import-Module -Assembly ([DshDesktopTree.DesktopProvider].Assembly) -ErrorAction Stop; '
     + 'if (Get-PSDrive desktop -ErrorAction SilentlyContinue) { throw "desktop: is already mounted" }; '
-    + 'New-PSDrive -Name desktop -PSProvider DshDesktopTree -Root / -Scope Global -ErrorAction Stop | Out-Null; '
+    + 'New-PSDrive -Name desktop -PSProvider DshDesktopTree -Root ([IO.Path]::DirectorySeparatorChar.ToString()) -Scope Global -ErrorAction Stop | Out-Null; '
     + 'Write-Output "DSH_DESKTOP_DRIVE_READY" } finally { Remove-Variable dshDesktopSource -ErrorAction SilentlyContinue }'
 }
 
