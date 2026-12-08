@@ -22,17 +22,63 @@ it.each([false, true])('preserves binding error identity and imported realm sema
 })
 
 it.each([
-  'setImmediate(() => { throw new Error("uncaught callback") }); await new Promise(() => {})',
-  'void Promise.reject(new Error("unhandled rejection")); await new Promise(() => {})',
-])('discards retained Script state after an asynchronous process failure: %s', async (program) => {
+  ['setImmediate(() => { throw new Error("uncaught callback") }); await new Promise(() => {})', 'uncaught callback'],
+  ['void Promise.reject(new Error("unhandled rejection")); await new Promise(() => {})', 'unhandled rejection'],
+])('reports asynchronous Script failure %s as exception and preserves retained state', async (program, expectedText) => {
   const { runtime } = await mountRuntime(new Context(), { executionMode: 'vm-script', scriptPersistence: true })
   const stateOwner = {}
   const run = (source: string) => runtime.run(runtime.resolve({ program: source, bindings: [], stateOwner }))
   expect((await run('let retained = 17; retained')).value).toBe(17)
   const failure = await run(program)
-  expect(failure.error?.kind).toBe('worker-exit')
-  expect(failure.error?.message).toContain('retained variables were cleared')
-  expect((await run('typeof retained')).value).toBe('undefined')
+  expect(failure.error?.kind).toBe('exception')
+  expect(failure.error?.message).toContain(expectedText)
+  expect((await run('retained')).value).toBe(17)
+})
+
+it('reports a previous Script evaluation’s async failure on a later call without interrupting the active evaluation', async () => {
+  const { runtime } = await mountRuntime(new Context(), { executionMode: 'vm-script', scriptPersistence: true })
+  const stateOwner = {}
+  const run = (source: string) => runtime.run(runtime.resolve({ program: source, bindings: [], stateOwner }))
+  expect((await run('let retained = 17; retained')).value).toBe(17)
+  expect((await run(`
+    let finishLater;
+    void new Promise(resolve => { finishLater = resolve }).then(() => { throw new Error("previous evaluation") });
+    1
+  `)).value).toBe(1)
+  const active = await run('finishLater(); await new Promise(resolve => setImmediate(resolve)); retained')
+  expect(active.error).toBeUndefined()
+  expect(active).toMatchObject({ value: 17, output: [] })
+  const next = await run('retained')
+  expect(next.value).toBe(17)
+  expect(next.output.map(block => block.type === 'text' ? block.text : '').join('')).toContain('[background async error]')
+  expect(next.output.map(block => block.type === 'text' ? block.text : '').join('')).toContain('previous evaluation')
+})
+
+it('settles cancellation and owner release before starting a fresh Script environment', async () => {
+  const { runtime } = await mountRuntime(new Context(), { executionMode: 'vm-script', scriptPersistence: true })
+  const stateOwner = {}
+  const entered = Promise.withResolvers<undefined>()
+  const finishBinding = Promise.withResolvers<null>()
+  const controller = new AbortController()
+  const pending = runtime.run(runtime.resolve({
+    program: 'let retained = 17; void tools.wait({}); await new Promise(() => {})',
+    bindings: [{ global: 'tools', functions: { wait: () => { entered.resolve(undefined); return finishBinding.promise } } }],
+    signal: controller.signal, stateOwner,
+  }))
+  try {
+    await entered.promise
+    controller.abort()
+    const releasing = runtime.release(stateOwner)
+    finishBinding.resolve(null)
+    const [canceled] = await Promise.all([pending, releasing])
+    expect(canceled.error?.kind).toBe('abort')
+    const fresh = await runtime.run(runtime.resolve({ program: 'typeof retained', bindings: [], stateOwner }))
+    expect(fresh).toMatchObject({ value: 'undefined', output: [] })
+  } finally {
+    controller.abort()
+    finishBinding.resolve(null)
+    await pending
+  }
 })
 
 it('cancels a temporary Script after a binding handshake and starts the next call fresh', async () => {
