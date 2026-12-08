@@ -83,6 +83,11 @@
      (see ui-theme styles/scrollbar.css for the rebinding contract). */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  transition: box-shadow var(--ds-dur-detent, 120ms) var(--ds-ease-in-out);
+}
+
+.card:focus-within:not(.cardWorkspaceTrigger) {
+  --dsw-elevation-stroke-color: var(--dsw-alias-state-business-primary);
 }
 
 @media (pointer: coarse) {
@@ -404,7 +409,24 @@
      fill in both themes (design 34:10465). */
   color: var(--dsw-alias-label-on-color);
   cursor: pointer;
-  transition: background-color 100ms ease;
+  transition: background-color var(--ds-dur-detent, 120ms) var(--ds-ease-in-out), transform var(--ds-dur-detent, 120ms) var(--ds-ease-in-out);
+}
+
+.primary:active:not(:disabled),
+.add:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .primary,
+  .add {
+    transition: none;
+  }
+  .primary:active:not(:disabled),
+  .add:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 /* Solid artwork uses a smaller footprint than the thin send arrow. */
@@ -461,3 +483,11 @@
 .activity { display: flex; align-items: center; flex: none; }
 .activity:empty { display: none; }
 .activityExpanded { flex: 1; min-width: 0; }
+
+/* Prevent iOS Safari auto-zoom on narrow touch viewports. */
+@media (max-width: 767px) {
+  .input,
+  textarea {
+    font-size: 16px;
+  }
+}
