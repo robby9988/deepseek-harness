@@ -1,3 +1,5 @@
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -354,7 +356,9 @@ describe('WorkspaceController follow', () => {
           pinnedSessionIds: [],
         },
       })
-    }).toThrow('references missing Workspace "missing"')
+    }).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('references missing Workspace "missing"') })]),
+    }))
   })
 
   it('starts a fresh feed with existing pins and follows their removal', async () => {
