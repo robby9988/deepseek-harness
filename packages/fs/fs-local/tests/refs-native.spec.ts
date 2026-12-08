@@ -24,7 +24,7 @@ async function daclString(path: string): Promise<string> {
   if (converted === 0) throw new Error(`native descriptor conversion failed: ${error()}`)
   const pointer = address.length === 8 ? address.readBigUInt64LE() : BigInt(address.readUInt32LE())
   try {
-    const sddl: unknown = koffi.decode(pointer, 'str16')
+    const sddl = koffi.decode.string16(pointer)
     if (typeof sddl !== 'string') throw new Error('native descriptor conversion did not return a string')
     return sddl
   } finally {

@@ -69,10 +69,7 @@ async function loadSecurity(): Promise<NativeSecurity> {
     openToken: security.func('int __stdcall OpenProcessToken(void *process, uint32_t access, void *output)') as NativeSecurity['openToken'],
     tokenInformation: security.func('int __stdcall GetTokenInformation(void *token, int kind, void *buffer, uint32_t length, void *needed)') as TokenInformation,
     sidString: security.func('int __stdcall ConvertSidToStringSidW(void *sid, void *output)') as NativeSecurity['sidString'],
-    decodeWide: (pointer) => {
-      const decoded: unknown = koffi.decode(pointer, 'str16')
-      return decoded
-    },
+    decodeWide: pointer => koffi.decode.string16(pointer),
     descriptor: security.func('int __stdcall ConvertStringSecurityDescriptorToSecurityDescriptorW(const char16_t *sddl, uint32_t revision, void *output, void *length)') as NativeSecurity['descriptor'],
     dacl: security.func('int __stdcall GetSecurityDescriptorDacl(const void *descriptor, void *present, void *dacl, void *defaulted)') as DescriptorDacl,
     createFile: kernel.func('void * __stdcall CreateFileW(const char16_t *path, uint32_t access, uint32_t share, void *security, uint32_t disposition, uint32_t flags, void *templateFile)') as CreateFile,
@@ -141,7 +138,9 @@ function privateDescriptor(api: NativeSecurity, cleanup: (() => void)[]): Pointe
 
 function openTarget(api: NativeSecurity, path: string, directory: boolean, write: boolean, cleanup: (() => void)[]): Pointer {
   // A non-delete-shared handle prevents replacement while the DACL is installed.
-  const handle = api.createFile(toNamespacedPath(path), write ? 0x00040080 : 0x00020080, write ? 3 : 1, null, 3, 0x02200000, null)
+  const readAccess = 0x00020080 // READ_CONTROL | FILE_READ_ATTRIBUTES
+  const access = write ? readAccess | 0x00040000 : readAccess // WRITE_DAC
+  const handle = api.createFile(toNamespacedPath(path), access, write ? 3 : 1, null, 3, 0x02200000, null)
   if (handle === null || handle === 0n || handle === -1n || handle === 0xffffffffn || handle === 0xffffffffffffffffn) {
     throw securityFailure('CreateFileW', api.lastError())
   }

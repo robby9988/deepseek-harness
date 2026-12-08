@@ -140,15 +140,17 @@ function securityFixture(pointerBytes = 8) {
   return { state, api, load, view: vi.fn((address: bigint, length: number) => {
     expect([address, length]).toEqual([8n, state.descriptorBytes.length])
     return state.descriptorBytes.buffer
-  }), decode: vi.fn((address: bigint, type: string) => {
-    expect([address, type]).toEqual([4n, 'str16'])
+  }), decode: vi.fn((address: bigint) => {
+    expect(address).toBe(4n)
     return state.sid
   }) }
 }
 
 async function backend(fixture = securityFixture()) {
   vi.resetModules()
-  vi.doMock('koffi', () => ({ default: { load: fixture.load, sizeof: () => fixture.state.pointerBytes, decode: fixture.decode, view: fixture.view } }))
+  vi.doMock('koffi', () => ({
+    default: { load: fixture.load, sizeof: () => fixture.state.pointerBytes, decode: { string16: fixture.decode }, view: fixture.view },
+  }))
   const { createReFsSecurityBackend } = await import('../src/refs-security.ts')
   return { ...fixture, factory: createReFsSecurityBackend, backend: createReFsSecurityBackend() }
 }
@@ -207,7 +209,7 @@ describe('Windows private snapshot security', () => {
     expect(f.load).not.toHaveBeenCalled()
     await f.backend.protectDirectory('private')
     expect(f.state.sddl).toEqual(['D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;S-1-5-21-100-200-300-1001)'])
-    expect(f.state.opened).toEqual([{ path: toNamespacedPath('private'), access: 0x40080, share: 3, flags: 0x2200000 }])
+    expect(f.state.opened).toEqual([{ path: toNamespacedPath('private'), access: 0x60080, share: 3, flags: 0x2200000 }])
     expect(f.state.applied).toEqual([{ handle: 7n, flags: 0x80000004, dacl: 6n }])
     expect(f.state.inspected).toEqual([5n])
     expect(f.state.closed).toEqual([7n, 2n])

@@ -115,7 +115,7 @@ Chokidar 通过 OS 事件观察单个文件或目录的直接子项，不使用�
 | [`src/win32.ts`](src/win32.ts) | 原子替换的 Windows 专属 DACL 保留 |
 | [`src/checkpoints.ts`](src/checkpoints.ts) | 按所有者捕获、保留上限、冲突检查与顺序恢复 |
 | [`src/refs-clone.ts`](src/refs-clone.ts) | 延迟加载的 Win32 块克隆后端与不支持文件系统的回退决策 |
-| [`src/refs-security.ts`](src/refs-security.ts) | Windows 私有检查点目录保护与恢复 DACL |
+| [`src/refs-security.ts`](src/refs-security.ts) | 通过具有 `READ_CONTROL` 权限的文件句柄捕获 Windows 检查点 DACL，应用时还需 `WRITE_DAC` |
 
 ### 写入路径
 

@@ -115,7 +115,7 @@ The backend builds on three ideas:
 | [`src/win32.ts`](src/win32.ts) | Windows-specific DACL preservation for atomic replacement |
 | [`src/checkpoints.ts`](src/checkpoints.ts) | Owner-scoped capture, retention limits, conflict checks, and sequential restoration |
 | [`src/refs-clone.ts`](src/refs-clone.ts) | Lazy Win32 block-clone backend and unsupported-filesystem fallback decision |
-| [`src/refs-security.ts`](src/refs-security.ts) | Windows protection of private checkpoint directories and restoration DACLs |
+| [`src/refs-security.ts`](src/refs-security.ts) | Windows checkpoint DACL capture and application through file handles with `READ_CONTROL` and, for application, `WRITE_DAC` |
 
 ### Write path
 
