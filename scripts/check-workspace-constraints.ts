@@ -66,6 +66,8 @@ const publicNativePackages = new Set([
   '@deepseek-ai/node-addon-system-darwin-x64',
   '@deepseek-ai/node-addon-system-linux-arm64',
   '@deepseek-ai/node-addon-system-linux-x64',
+  '@deepseek-ai/node-addon-system-win32-arm64',
+  '@deepseek-ai/node-addon-system-win32-x64',
 ])
 /** Public source home recorded in maintained package manifests. */
 const publishedRepositoryUrl = 'git+https://github.com/deepseek-ai/deepseek-harness.git'
@@ -236,11 +238,11 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
     'lib/helper.js', 'lib/protocol.js', 'lib/schemas.js',
     'lib/protocol-*.js', 'lib/schemas-*.js', 'lib/stream-security-*.js',
   ],
-  // Ordinary native containment ships a path-loaded runner and its shared
-  // runner chunk beside the existing node-pty permission repair.
+  // Native containment ships a path-loaded runner and all shared runtime
+  // chunks beside the existing node-pty permission repair.
   '@deepseek-ai/dsh-subprocess-local': [
     'lib/runner.js',
-    'lib/runner-*.js',
+    'lib/*.js',
     'lib/output.js',
     'scripts/ensure-spawn-helper.mjs',
   ],

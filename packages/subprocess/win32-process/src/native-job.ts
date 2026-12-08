@@ -23,6 +23,16 @@ export interface NativeWindowsJob {
   readonly closeJob: () => void
 }
 
+/** Optional Job-wide quotas applied before the suspended target can execute. */
+export interface WindowsJobLimits {
+  /** Total live Job members, including a terminal relay and inherited helpers. */
+  activeProcessLimit?: number
+  /** Total committed virtual-memory bytes across all Job members. */
+  jobMemoryLimitBytes?: number
+  /** CPU hard cap in hundredths of one percent; range 1 through 10,000. */
+  cpuRate?: number
+}
+
 interface NativeSpawnOptions {
   application: Buffer
   commandLine: Buffer
@@ -32,6 +42,7 @@ interface NativeSpawnOptions {
   stdout: number
   stderr: number
   control?: number
+  limits?: WindowsJobLimits
 }
 
 interface NativeJobBinding extends Omit<NativeWindowsJob, 'pollProcessExit'> {
@@ -64,8 +75,8 @@ function callNative<T>(operation: () => T): T {
   try {
     return operation()
   } catch (error) {
-    const match = error instanceof Error ? /^DSH_WIN32:([A-Za-z0-9_]+):(\d+)$/u.exec(error.message) : null
-    if (match !== null) throw new Win32Error(match[1] as string, Number(match[2]))
+    const match = error instanceof Error ? /^DSH_WIN32:([A-Za-z0-9_]+):(\d+)(?::([\s\S]*))?$/u.exec(error.message) : null
+    if (match !== null) throw new Win32Error(match[1] as string, Number(match[2]), match[3])
     throw error
   }
 }
@@ -83,7 +94,7 @@ export function probeNativeWindowsJobSupport(): void {
  * @param options - resolved executable, complete target environment, and runner-owned carriers.
  * @returns the owned native process/Job pair after successful resume.
  */
-export function spawnNativeWindowsJob(options: CurrentTokenProcessSpawnOptions): NativeWindowsJob {
+export function spawnNativeWindowsJob(options: CurrentTokenProcessSpawnOptions & { limits?: WindowsJobLimits }): NativeWindowsJob {
   const entries = Object.entries(options.env).sort(([left], [right]) => {
     const a = left.toUpperCase()
     const b = right.toUpperCase()
@@ -96,6 +107,7 @@ export function spawnNativeWindowsJob(options: CurrentTokenProcessSpawnOptions):
     cwd: wide(options.cwd),
     environment: Buffer.from(`${entries.map(([key, value]) => `${key}=${value}`).join('\0')}\0\0`, 'utf16le'),
     ...options.stdio,
+    ...options.limits === undefined ? {} : { limits: options.limits },
   }))
   return {
     pid: native.pid,

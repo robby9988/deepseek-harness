@@ -6,8 +6,14 @@
   en: 7f7941ec6f70a8b8
   zh: 450937984b6a8748
 /filesystem/target-identity-and-metadata-provider-contract:
-  en: 1e55f1c74f0ade3f
-  zh: faecf389a2fb0a93
+  en: 49b796b746dcebea
+  zh: aa45032a226ba54b
+/filesystem/optional-companion-metadata:
+  en: 4eab0071822a8bec
+  zh: dbd21a707eb704f6
+/filesystem/optional-file-checkpoints:
+  en: 2ec7eee87f819fa9
+  zh: 7cbd5d96ebb97574
 /filesystem/patch-syntax-records:
   en: 3ab3a02918d41178
   zh: 78ff80be8599ba43

@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { tmpdir } from 'node:os'
 import koffi from 'koffi'
+import { createLocalMemory } from './local-memory.ts'
 
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
 import { AclWriteGrant } from '../src/index.ts'
@@ -17,7 +18,7 @@ const PVOID = koffi.pointer('void')
 
 /** Stub binding table: only the members a test drives, so the rest are never called. */
 function stubBindings(overrides: Partial<Win32Bindings>): Win32Bindings {
-  return overrides as Win32Bindings
+  return { ...createLocalMemory(), ...overrides } as Win32Bindings
 }
 
 /** The stub the grant-then-fail-revoke sequence needs: every call succeeds until the DACL read is flipped off. */
@@ -31,7 +32,6 @@ function grantThenFailApi(): { api: Win32Bindings; failReads: () => void } {
     createWellKnownSid: vi.fn(() => 1),
     isValidSid: vi.fn(() => 1),
     getLengthSid: vi.fn(() => 12),
-    localAlloc: vi.fn(() => 11n as NativePtr),
     initializeAcl: vi.fn(() => 1),
     addMandatoryAce: vi.fn(() => 1),
     getTempPathW: vi.fn((_length: number, buffer: Buffer) => {
@@ -143,7 +143,7 @@ describe('AclWriteGrant failure paths', () => {
       formatMessageW: vi.fn(() => 0),
     })
     expect(() => AclWriteGrant.create('S-1-4-42-42', api)).toThrow(/CreateWellKnownSid/)
-    expect(localFree).toHaveBeenCalledTimes(2)
+    expect(localFree).toHaveBeenCalledTimes(3)
     expect(localFree).toHaveBeenCalledWith(42n)
   })
 })

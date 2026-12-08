@@ -97,6 +97,14 @@ interface McpResourceProvider {
 
 -----
 
+## PowerShell discovery adapters
+
+The optional `McpToolDirectory` service exposes `servers(agent)`, bounded `search(agent, server, options)`, and complete `schema(agent, server, rawName)` metadata. `McpCatalogServer` carries the server name, loading mode, and visible tool count; `McpCatalogSearch` carries a literal query and generation-bound cursor; `McpCatalogToolSchema` carries raw/public names, description, and input/output schemas. `McpCatalogConfig.maxSchemaBytes` bounds the complete schema response. Deferred entries follow their exact search/load definition; eager entries follow individual tool visibility. Connection publication and scope disposal revoke old views. `loadedToolName` checks exact definition identity without granting execution. `McpResourceRuntime.servers(agent)` lists resource server identities without fetching remote content.
+
+`McpCatalogSource` is the connection-owned publication contract: it supplies the current generation and search budgets to the directory, never to its consumers. `McpToolSearchPage` is the bounded metadata page returned by search; its continuation retains the caller's visible generation and literal query. The [MCP client reference](../../packages/mcp/mcp-client/README.md) owns the loading and pagination behavior.
+
+The [PowerShell adapter](../../packages/mcp/mcp-pwsh/README.md) projects those metadata into a read-only Provider. It uses the persistent command's Agent and model step for nested tool/resource execution, retains the ordinary policy pipeline, and additionally requires one-shot approval. Native tool admission remains authoritative: loading becomes callable on the next model step, and PTC-hidden definitions stay hidden. Its pipe, command lease, and fallback are owned by the adapter.
+
 <a id="limits"></a>
 ## Limits
 
@@ -288,6 +296,13 @@ Scoped resource access plus three tools shared by configured MCP servers.
 
 ```ts cordis-catalog
 /**
+ * List registered resource server names in one caller's scope without contacting them.
+ * @param scope - Calling Agent or preset scope, as used by resource tool execution.
+ * @returns A detached, sorted list matching the server-name prompt; tool restrictions still govern every operation.
+ */
+servers(scope: ScopeKey): string[]
+
+/**
  * Register one server and expose resource tools while that scope has providers.
  * @param server - configured server name, unique in this scope.
  * @param provider - connection-owned resource operations.
@@ -296,7 +311,68 @@ Scoped resource access plus three tools shared by configured MCP servers.
 register(server: string, provider: McpResourceProvider): () => void
 ```
 
+Types: [ScopeKey](scope.md)
+
 Source: [`packages/mcp/mcp-resources/src/index.ts`](../../packages/mcp/mcp-resources/src/index.ts)
+
+<a id="ctxmcptooldirectory--mcptooldirectory"></a>
+
+### `ctx.mcpToolDirectory` — `McpToolDirectory`
+
+Optional metadata service. Deferred catalogs follow their exact discovery entry's visibility; eager catalogs contain only the Agent's current entries. A PTC root exposes no MCP entries, so this service reveals none of its bindings.
+
+```ts cordis-catalog
+/**
+ * Contribute a client's producer state for that client's scope and lifetime.
+ * @param server - Configured server identity.
+ * @param source - Connection-owned definitions, never returned to consumers.
+ * @returns The exact registration disposer.
+ * @internal MCP clients own publication; consumers use the read methods below.
+ */
+register(server: string, source: McpCatalogSource): () => void
+
+/**
+ * List server identities without transport settings or network requests.
+ * @param agent - Exact caller whose tool scope determines visibility.
+ * @returns Servers in name order; disconnected or hidden catalogs are absent.
+ * @throws McpCatalogError after this service is disposed.
+ */
+servers(agent: Agent): McpCatalogServer[]
+
+/**
+ * Search the caller-visible generation using the server's existing page budgets.
+ * @param agent - Exact calling Agent.
+ * @param server - Configured server identity.
+ * @param options - Literal query and optional continuation; omission lists tools.
+ * @returns A detached, bounded search page without schemas or loaded tools.
+ * @throws McpCatalogError for an unavailable catalog; McpToolSearchError for an invalid cursor or oversized item.
+ */
+search(agent: Agent, server: string, options: McpCatalogSearch = {}): McpToolSearchPage
+
+/**
+ * Read one full schema without adding it to the model's tool list.
+ * @param agent - Exact calling Agent.
+ * @param server - Configured server identity.
+ * @param rawName - Literal name from a catalog page.
+ * @returns Detached metadata including the canonical public name and result schema.
+ * @throws McpCatalogError for an unavailable tool or a complete response exceeding maxSchemaBytes.
+ */
+schema(agent: Agent, server: string, rawName: string): McpCatalogToolSchema
+
+/**
+ * Resolve a loaded tool by exact current definition identity, without granting execution.
+ * @param agent - Exact calling Agent.
+ * @param server - Configured server identity.
+ * @param rawName - Original MCP tool name.
+ * @returns Its public name only while this Agent's registry resolves that same definition; otherwise undefined.
+ * @throws McpCatalogError after this service is disposed. Callers must re-resolve through the original execution pipeline.
+ */
+loadedToolName(agent: Agent, server: string, rawName: string): string | undefined
+```
+
+Types: [Agent](core.md)
+
+Source: [`packages/mcp/mcp-client/src/catalog.ts`](../../packages/mcp/mcp-client/src/catalog.ts)
 
 <a id="mcp-manager-events"></a>
 

@@ -53,11 +53,14 @@ import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 import * as ToolPwsh from '@deepseek-ai/dsh-tool-pwsh'
 import * as ToolBashPersistent from '@deepseek-ai/dsh-tool-bash-persistent'
 import * as ToolPwshPersistent from '@deepseek-ai/dsh-tool-pwsh-persistent'
+import { createWindowsSudoTool } from '../packages/shell/tool-pwsh-persistent/src/windows-sudo.ts'
 import CordisHostRunner from '@deepseek-ai/dsh-cordis-host-runner'
 import * as ToolCordis from '@deepseek-ai/dsh-tool-cordis'
 import * as ToolPresent from '@deepseek-ai/dsh-tool-present'
 import * as ToolDocument from '@deepseek-ai/dsh-tool-document'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
+import { applyFileMetadataTool } from '../packages/fs/tool-fs/src/metadata.ts'
+import { FsSandboxController } from '../packages/fs/tool-fs/src/sandbox.ts'
 import * as ToolFsSearch from '@deepseek-ai/dsh-tool-fs-search'
 import * as ToolStrReplaceEditor from '@deepseek-ai/dsh-tool-str-replace-editor'
 import TerminalSessionService from '@deepseek-ai/dsh-terminal'
@@ -67,6 +70,10 @@ import * as ToolGoal from '@deepseek-ai/dsh-tool-goal'
 import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
 import type { ImToolHost } from '@deepseek-ai/dsh-im/src/tools.ts'
 import { applyTools as applyImTools } from '@deepseek-ai/dsh-im/src/tools.ts'
+import { resolveDesktopConfig } from '@deepseek-ai/dsh-windows-desktop/src/config.ts'
+import { registerDesktopTools } from '@deepseek-ai/dsh-windows-desktop/src/tools.ts'
+import { registerCaptureTools } from '@deepseek-ai/dsh-windows-desktop/src/capture-tools.ts'
+import { registerOcrTools } from '@deepseek-ai/dsh-windows-desktop/src/ocr-tools.ts'
 import * as ToolSchedule from '@deepseek-ai/dsh-tool-schedule'
 import ScheduleService from '@deepseek-ai/dsh-schedule'
 import Lsp from '@deepseek-ai/dsh-lsp'
@@ -85,6 +92,8 @@ import type PluginMarket from '@deepseek-ai/dsh-plugin-market'
 import * as PluginMarketTools from '@deepseek-ai/dsh-plugin-market/tools'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import McpResources from '@deepseek-ai/dsh-mcp-resources'
+import { Config as McpClientConfig, createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client'
+import { McpToolLoader } from '@deepseek-ai/dsh-mcp-client/src/tool-loading.ts'
 import * as ToolSubagent from '@deepseek-ai/dsh-tool-subagent'
 import * as ToolSubagentOar from '@deepseek-ai/dsh-experimental-tool-subagent-oar'
 import * as ToolWeb from '@deepseek-ai/dsh-tool-web'
@@ -96,7 +105,7 @@ import * as ToolWorkspaceDependencies from '@deepseek-ai/dsh-tool-workspace-depe
 import { githubSlug } from './verify-md-links.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-/** Attachment seam marker that makes the attachments-conditional `read_image` schema harvestable. */
+/** Attachment service for image schemas; catalog collection never performs attachment I/O. */
 class CatalogAttachmentStore extends AttachmentStore {
   readonly imageLimits: ImageAttachmentLimits = Object.freeze({
     maxImageBytes: 1,
@@ -271,6 +280,27 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
   },
   {
+    pkg: '@deepseek-ai/dsh-mcp-client',
+    dir: 'mcp-client',
+    source: 'packages/mcp/mcp-client/src/tool-loading.ts',
+    requires: ['ctx.tools', 'a calling Agent (load_tools)'],
+    writes: ['tool/call', 'tool/result', 'calling Agent tool registrations (load_tools)'],
+    mount(ctx) {
+      const config = McpClientConfig({ transport: 'stdio', serverName: 'example', command: 'catalog-only', toolLoading: 'search' })
+      const loader = new McpToolLoader(ctx, 'example', config.catalogDescriptionMaxLength, {
+        register: (scope, definition) => scope.tools.register(definition),
+      }, { pageSize: config.toolSearchPageSize, maxBytes: config.toolSearchMaxBytes })
+      const definition = createMcpToolDefinition(ctx, {
+        name: 'mcp__example__example_tool', rawName: 'example_tool', description: 'Example remote tool.',
+        inputSchema: { type: 'object' },
+        call: () => Promise.reject(new Error('gen-tool-catalog: MCP execution is unreachable during schema harvest')),
+      })
+      ctx.effect(() => loader.publish(new Map([['example_tool', definition]])))
+      return Promise.resolve()
+    },
+    note: 'The example server name represents the configured serverName; these tools use that server\'s namespace. `toolLoading: search` exposes search_tools and load_tools with fixed discovery guidance. `on-demand` exposes only load_tools and a prompt catalog; `eager` exposes the remote tools directly. Search returns bounded metadata pages without invoking a remote tool, and loading adds selected definitions only to the calling Agent\'s next model step.',
+  },
+  {
     pkg: '@deepseek-ai/dsh-mcp-resources',
     dir: 'mcp-resources',
     source: 'packages/mcp/mcp-resources/src/tools.ts',
@@ -418,15 +448,19 @@ const TOOL_PACKAGES: ToolPackage[] = [
   {
     pkg: '@deepseek-ai/dsh-tool-pwsh-persistent',
     dir: 'tool-pwsh-persistent',
-    source: 'packages/shell/tool-pwsh-persistent/src/index.ts',
+    source: { pwsh: 'packages/shell/tool-pwsh-persistent/src/index.ts', pwsh_sudo: 'packages/shell/tool-pwsh-persistent/src/windows-sudo.ts' },
     requires: ['ctx.workingDirectory', 'ctx.tools', 'ctx.terminals', 'an owning Agent at execution time'],
     writes: ['tool/call', 'PTY shell state', 'tool/result'],
     async mount(ctx) {
       await ctx.plugin(TerminalSessionService)
       await ctx.plugin(ToolPwshPersistent)
+      ctx.tools.register(createWindowsSudoTool(
+        ctx, () => Promise.reject(new Error('Catalog sudo execution is unavailable')),
+        (_owner, operation) => operation(), new AbortController().signal,
+      ))
     },
     note:
-      'One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description.',
+      'One owner-isolated persistent pwsh tool, the Windows counterpart of the persistent bash tool; deployment composition supplies a pwsh-dialect PTY backend and may override the model-facing environment description. Optional pwsh_sudo is harvested here without a native probe; real registration requires Windows, enableSudo and live approval, subprocess and policy services. Every elevated call requires full-access session policy, native inline mode and one-shot approval; UAC remains active.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-str-replace-editor',
@@ -450,10 +484,12 @@ const TOOL_PACKAGES: ToolPackage[] = [
       // The catalog seam marker opts into
       // the attachments-conditional image schema without attachment I/O.
       await ctx.plugin(CatalogAttachmentStore)
-      await ctx.plugin(ToolFs)
+      await ctx.plugin(ToolFs, { checkpoints: true })
+      // Harvest the optional schema without opening native NTFS streams on the build host.
+      applyFileMetadataTool(ctx, new FsSandboxController(ctx))
     },
     note:
-      'The read-before-write/edit policy is added by `@deepseek-ai/dsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers when `applyPatch` resolves to true; unset, it follows `edit`, so every shipped composition that keeps `edit` offers it, including the Web `standard`, `ptc`, and `cordis` presets.',
+      'The read-before-write/edit policy is added by `@deepseek-ai/dsh-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers when `applyPatch` resolves to true; unset, it follows `edit`, so every shipped composition that keeps `edit` offers it, including the Web `standard`, `ptc`, and `cordis` presets. The catalog enables optional `file_history`; deployments must enable provider checkpoints and the tool switch explicitly, and restoration remains owner-scoped, version-checked, and sequential.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-fs-search',
@@ -781,6 +817,44 @@ const TOOL_PACKAGES: ToolPackage[] = [
     note:
       'web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.',
   },
+  {
+    pkg: '@deepseek-ai/dsh-windows-desktop',
+    dir: 'windows-desktop',
+    source: {
+      windows_capture_window: 'packages/connector/windows-desktop/src/capture-tools.ts',
+      windows_ocr_window: 'packages/connector/windows-desktop/src/ocr-tools.ts',
+      ...Object.fromEntries([
+        'windows_clipboard_write', 'windows_desktop_query', 'windows_excel_read', 'windows_excel_write',
+        'windows_office_list', 'windows_outlook_draft', 'windows_word_outline',
+        'windows_uia_invoke', 'windows_uia_set_value', 'windows_uia_snapshot',
+      ].map(name => [name, 'packages/connector/windows-desktop/src/tools.ts'])),
+    },
+    requires: ['ctx.tools', 'ctx.subprocess', 'a calling Agent', 'ctx.approval (writes)', 'ctx.attachments + ctx.llm (capture)'],
+    writes: ['tool/call', 'tool/result', 'approval/asked + approval/decided (writes)', 'attached Excel cells, Outlook drafts, Windows clipboard, or UIA application state (approved writes)', 'durable attachment (capture)'],
+    async mount(ctx) {
+      // Harvest every capability without probing Windows, attaching Office, or spawning a worker.
+      await ctx.plugin(CatalogAttachmentStore)
+      await ctx.plugin(LlmRuntime)
+      const config = resolveDesktopConfig({
+        enableMutations: true, uia: { enabled: true }, capture: { enabled: true }, ocr: { enabled: true },
+      })
+      const invoke = () => {
+        throw new Error('gen-tool-catalog: desktop execution is unavailable during schema harvest')
+      }
+      const lifecycle = new AbortController().signal
+      registerDesktopTools(ctx, config, {
+        excel: true,
+        word: true,
+        outlook: true,
+      }, invoke, lifecycle)
+      registerOcrTools(ctx, config, invoke, lifecycle)
+      await ctx.plugin({
+        name: 'capture-catalog', inject: ['tools'],
+        apply(inner: Context) { registerCaptureTools(inner, config, invoke, lifecycle) },
+      })
+    },
+    note: 'Optional Windows connector. This catalog includes Office, UIA, and window capture with mutations enabled. UIA, capture, and mutations are disabled by default; installed COM registrations determine available Office tools. Capture requires an explicitly identified window and an image-capable model route; it returns a stored attachment without activating the target. Each write requires host approval. UIA Invoke can submit, delete, or otherwise change application state. Office adapters do not send email or explicitly save attached documents; AutoSave, add-ins, or draft synchronization may persist changes.',
+  },
 ]
 
 /** One package's contribution to the catalog: its schemas plus attribution. */
@@ -864,7 +938,7 @@ export async function collectToolCatalog(packages: ToolPackage[] = TOOL_PACKAGES
     try {
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
-      await ctx.plugin(LocalFileSystem)
+      await ctx.plugin(LocalFileSystem, entry.pkg === '@deepseek-ai/dsh-tool-fs' ? { checkpoints: { enabled: true } } : {})
       await ctx.plugin(WorkingDirectory)
       await ctx.plugin(ToolRuntime)
       const root = entry.root === 'ptc' ? new PtcToolRegistry(ctx, { name: RUN_CODE_NAME }) : new NativeToolRegistry()
@@ -936,7 +1010,7 @@ export function render(catalog: ToolCatalog): string {
     '',
     'This file is GENERATED and verified fresh by `pnpm run verify-tool-catalog` (part of `doc-sync`) — do not edit it by hand. Unlike the cordis catalog (a pure source-AST pass), this generator BOOTS each tool plugin on a real context and reads `ctx.tools.getAll()`, because a tool schema is not statically knowable (runtime-spread enums, concatenated descriptions, config-driven names, raw-JSON-Schema MCP tools). A completeness guard globs `packages/*/tool-*` and fails if any package is missing from the generator\'s boot manifest, so a new tool cannot be silently undocumented.',
     '',
-    'Scope: shipped product tools under `packages/*/tool-*`, each booted with its DEFAULT config, except where a Config field is REQUIRED with no default — there the generator must choose, and the per-package note records which branch this page shows. The registered tool NAME can be a load-time config (e.g. `tool-subagent`\'s `toolName`), so a deployment may expose a package under a different or additional name — a per-package note records those shipped aliases where they exist. The `examples/` demo tools (e.g. `echo`) are excluded, matching the cordis catalog\'s packages-only scope.',
+    'Scope: shipped product tools, including `packages/*/tool-*`, booted with default configuration unless a per-package note identifies a required or opt-in configuration choice. The registered tool NAME can be a load-time config (e.g. `tool-subagent`\'s `toolName`), so a deployment may expose a package under a different or additional name — a per-package note records those shipped aliases where they exist. The `examples/` demo tools (e.g. `echo`) are excluded, matching the cordis catalog\'s packages-only scope.',
     '',
     '## Tool Package Map',
     '',

@@ -1,0 +1,13 @@
+# Only this opt-in group's Windows pipe endpoint is deterministic. The shipped
+# profile's other subprocess consumers retain their ordinary local provider.
+- insert:
+    - id: windows-desktop-fixture-group
+      name: cordis:group
+      group: true
+      isolate:
+        subprocess: true
+      config:
+        - id: windows-desktop-pipe-fixture
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/loader/subprocess.ts'
+        - id: windows-desktop
+          name: '@deepseek-ai/dsh-windows-desktop'

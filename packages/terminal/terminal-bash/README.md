@@ -33,6 +33,8 @@ Mount this backend when a composition needs persistent shell sessions — state 
 
 Choose this backend when work needs an interactive shell or REPL whose state persists: stepping a debugger, exploring in a Python or Node REPL, or returning to a shell after interrupting a foreground command. Choose the one-shot bash tool for bounded commands that should start and end in one call. The bash dialect targets POSIX; the pwsh dialect targets Windows hosts where `dsh-pwsh-local` can resolve a pwsh executable.
 
+With `shellDialect: pwsh`, the local provider uses its Job-contained ConPTY relay and bundled OpenConsole. Configure Windows resource quotas on [subprocess-local](../../subprocess/subprocess-local/README.md). The existing terminal backend remains the single implementation; no second rename-only `terminal-pwsh` package is needed. Explicit one-shot fallback and approval-gated inline sudo belong to the [persistent PowerShell tool](../../shell/tool-pwsh-persistent/README.md).
+
 ### Composition
 
 Mount the terminal service, a subprocess provider, the sandbox and policy services, this backend, and a tool package:

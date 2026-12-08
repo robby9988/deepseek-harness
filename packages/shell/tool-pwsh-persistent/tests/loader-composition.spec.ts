@@ -199,7 +199,10 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       return handle
     })
     const settleReasons: TerminalWaitReason[] = []
+    let submissions = 0
     vi.spyOn(terminals, 'startSend').mockImplementation((owner, id, request) => {
+      if (request.submit) submissions += 1
+      else expect(request.text).toBe('')
       const operation = startSend(owner, id, request)
       timeline.track(operation, request)
       void operation.done.then(
@@ -260,16 +263,14 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
     expect(exited).toContain('next pwsh call starts from the workspace')
     expect(text(await execute('after-exit', 'Write-Output "$PWD"'))).toBe(root)
 
-    // Each ordinary command must settle on the prompt, including the next command on the
-    // scrolled shell and the first command after restart. Extra sends can conceal a timeout.
-    // Formatting probes host versions, so only a failed sequence pays that cost.
-    const expected: TerminalWaitReason[] = [
-      'stdin_read', 'stdin_read', 'stdin_read', 'stdin_read',
-      'stdin_read', 'stdin_read', 'session_exit', 'stdin_read',
-    ]
-    const degraded = settleReasons.length !== expected.length
-      || settleReasons.some((reason, index) => reason !== expected[index])
+    // PSReadLine can reach a kernel stdin wait before executing a submitted
+    // line. Empty polling reads are allowed; command replay, silence-tier
+    // readiness, and timeout settlements are not.
+    const degraded = settleReasons.some(reason => reason !== 'stdin_read' && reason !== 'session_exit')
     const failure = degraded ? `${JSON.stringify(settleReasons)}\n${timeline.format()}` : ''
-    expect(settleReasons, failure).toEqual(expected)
+    expect(submissions).toBe(8)
+    expect(settleReasons.length).toBeGreaterThanOrEqual(8)
+    expect(settleReasons.filter(reason => reason === 'session_exit')).toHaveLength(1)
+    expect(degraded, failure).toBe(false)
   }, 120_000)
 })

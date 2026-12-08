@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-06-mcp-discovery-prompt-cost.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-12-06-mcp-discovery-prompt-cost.md
+/agent-note-mcp-discovery-prompt-cost-measurement:
+  en: b191e02fb037e3d2
+  zh: 37ff59c5c1181e8d
+/agent-note-mcp-discovery-prompt-cost-measurement/problem:
+  en: 818e882e27374d8a
+  zh: e7bc8d03e4c6250a
+/agent-note-mcp-discovery-prompt-cost-measurement/decision:
+  en: 9d04bd7ef9746648
+  zh: 4daaa38fe1fd6419
+/agent-note-mcp-discovery-prompt-cost-measurement/decision/measurement-and-budget:
+  en: 78c5e465dfd97aa9
+  zh: 6cca26633d96be3b
+/agent-note-mcp-discovery-prompt-cost-measurement/alternatives-considered:
+  en: 0944c8955133504c
+  zh: 02ae368093bd551a
+/agent-note-mcp-discovery-prompt-cost-measurement/consequences:
+  en: 2274e4a39d3fc80f
+  zh: 784296d88ee2ada0

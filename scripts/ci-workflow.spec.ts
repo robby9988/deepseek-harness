@@ -139,6 +139,41 @@ describe('CI workflow', () => {
     ])
   })
 
+  it('gates desktop PowerShell protocol and native smoke failures in the required Windows verdict', () => {
+    const workflow = loadWorkflow('.github/workflows/ci-windows.yml')
+    const native = workflowJob(workflow, 'windows-native-tests')
+    if (!Array.isArray(native.steps)) throw new TypeError('Windows native tests must define steps')
+    const testSteps = native.steps.filter(isRecord).filter(step => typeof step.run === 'string'
+      && step.run.startsWith('pnpm exec vitest run '))
+    expect(testSteps).toHaveLength(1)
+    const step = testSteps[0]
+    if (step === undefined || typeof step.run !== 'string') throw new TypeError('Windows native test command is missing')
+    const args = step.run.trim().split(/\s+/)
+    for (const path of [
+      'packages/connector/windows-desktop/tests/windows.spec.ts',
+      'packages/connector/windows-desktop/tests/scripts.spec.ts',
+      'packages/connector/windows-desktop/tests/uia-powershell-script.spec.ts',
+    ]) {
+      expect(args.filter(arg => arg === path), `blocking Windows test selection for ${path}`).toHaveLength(1)
+    }
+    expect(step.shell).toBe('pwsh')
+    expect(step).not.toHaveProperty('if')
+    expect(step).not.toHaveProperty('continue-on-error')
+    expect(native).not.toHaveProperty('continue-on-error')
+    const verdict = workflowJob(workflow, 'windows-checks-passed')
+    expect(verdict.needs).toContain('windows-native-tests')
+    expect(verdict).not.toHaveProperty('continue-on-error')
+    expect(verdict.if).toContain('!cancelled()')
+    if (!Array.isArray(verdict.steps)) throw new TypeError('Windows verdict must define steps')
+    const failure = verdict.steps.filter(isRecord).find(step => typeof step.run === 'string'
+      && /^\s*exit 1\s*$/m.test(step.run))
+    expect(failure).toBeDefined()
+    for (const result of ['failure', 'cancelled', 'skipped']) {
+      expect(failure?.if).toContain(`contains(needs.*.result, '${result}')`)
+    }
+    expect(failure).not.toHaveProperty('continue-on-error')
+  })
+
   it('retains aggregate diagnostics in required builds and protected publication', () => {
     for (const [file, name, command] of [
       ['ci.yml', 'node-24-build', 'pnpm run check:ci:build'],

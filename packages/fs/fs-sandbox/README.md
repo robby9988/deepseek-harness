@@ -41,13 +41,19 @@ Load the shared policy service, then this backend, then the tools; the read-befo
 - name: '@deepseek-ai/dsh-tool-fs'
 ```
 
-The backend's config is unchanged from the local backend's (`cwd` resolution default and `diffBasisMaxBytes` overwrite bound); the [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-fs-sandbox) is the exhaustive source.
+The backend accepts the local backend's `cwd`, `diffBasisMaxBytes`, and optional `checkpoints` limits; the [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-fs-sandbox) is the exhaustive source.
 
 ### How the fence behaves
 
 The effective mode comes from the calling session's override or escalation grant, falling back to the deployment default when neither is in force. `read-only` denies every mutation with the structured `FS_SANDBOX_DENIED`. `workspace-write` allows a mutation only when the target canonicalizes under the workspace root, an explicit additional writable root, or a platform temp area (`/tmp`, `os.tmpdir()`) — the same writable set the Seatbelt profile grants. `danger-full-access` delegates unfenced.
 
+### Companion metadata policy
+
+The inherited `metadataEnabled`, `metadataMaxBytes`, `metadataMaxFileBytes`, and `metadataMaxStreams` settings opt into the [local provider's NTFS companion cache](../fs-local/README.md#optional-ntfs-companion-metadata). Every metadata write and clear passes the same current-policy target check as ordinary mutations, including direct service calls. Read-only mode and targets outside the writable roots are denied before native stream access. Read behavior remains the provider's ordinary readable-file policy.
+
 ### Observable success and failures
+
+Optional checkpoint restoration rechecks every retained target under the current call's policy before changing any file. A previous approved mutation grants no restoration authority. The [local backend reference](../fs-local/README.md) owns retention, version checks, sequential partial restoration, and the capture-scope requirement.
 
 Reads, listings, metadata, and read-only watches work exactly as with `fs-local`; the mutation fence does not restrict observation. A denied mutation returns an `FS_SANDBOX_DENIED` error carrying the effective mode; through the tools the model sees `[sandbox: file access denied under <mode> mode]` plus the one-approved-wider retry hint, identical to bash's denials. A session with an approved escalation may retry the same operation at a strictly wider mode for that one call.
 

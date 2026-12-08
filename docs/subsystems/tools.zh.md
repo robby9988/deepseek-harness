@@ -420,7 +420,7 @@ PTC 绑定在构造时冻结 ToolSchema，经由调度器传入 `ToolExecution.s
 
 ```ts type-equiv
 /**
- * One settled `run_code` sub-dispatch about to be logged, as seen by the
+ * One settled program sub-dispatch about to be logged, as seen by the
  * `tools/ptc-dispatch-log` waterfall: the parent execution (session owner,
  * outer call identity), the sub-call identity, and the outcome whose durable
  * copy a listener may reshape. `content` is the RENDERED result projection
@@ -429,11 +429,11 @@ PTC 绑定在构造时冻结 ToolSchema，经由调度器传入 `ToolExecution.s
  * `tool/ptc-dispatch` event's copy changes.
  */
 interface PtcDispatchLog {
-  /** The outer `run_code` execution. */
+  /** The outer program tool execution. */
   readonly exec: ToolExecution
   /** The calling agent (the scope routing key and the spill owner), when the outer call has one. */
   readonly agent?: Agent
-  /** Opaque sub-call id; new calls use `<parent>:ptc:<n>`. */
+  /** Opaque sub-call id allocated by the owning program dispatcher. */
   readonly subCallId: ToolCallId
   /** The dispatched sub-tool name. */
   readonly name: string
@@ -912,12 +912,12 @@ Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/even
 
 #### `tools/ptc-dispatch-log` — waterfall
 
-Allow a listener to replace content in the DURABLE LOG COPY of one `run_code` sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event. `next()` keeps the content unchanged; a listener may return replacement blocks (e.g. the spill policy's preview + locator for an oversized text result). Only the logged copy is affected — the program already received the complete value, and the model sees neither. A throwing listener is contained: the bridge falls back to logging the original settled content. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's dispatches.
+Allow a listener to replace content in the DURABLE LOG COPY of one program sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event. `next()` keeps the content unchanged; a listener may return replacement blocks (e.g. the spill policy's preview + locator for an oversized text result). Only the logged copy is affected — the program already received the complete value, and the model sees neither. A throwing listener is contained: the bridge falls back to logging the original settled content. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's dispatches.
 
 ```ts cordis-catalog
 /**
  * Allow a listener to replace content in the DURABLE LOG COPY of one
- * `run_code` sub-dispatch outcome before the bridge appends its
+ * program sub-dispatch outcome before the bridge appends its
  * `tool/ptc-dispatch` event. `next()` keeps the
  * content unchanged; a listener may return replacement blocks (e.g. the
  * spill policy's preview + locator for an oversized text result). Only the
@@ -955,4 +955,42 @@ Observe the frozen, lossless-JSON final outcome. Listener failures are contained
 Types: [Scoped](scope.zh.md)
 
 Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
+<a id="windows-desktop-events"></a>
+
+### `windows-desktop/*` events
+
+<a id="windows-desktopnotification--emit"></a>
+
+#### `windows-desktop/notification` — emit
+
+A newly added toast was read under current OS permission.
+
+```ts cordis-catalog
+/**
+ * A newly added toast was read under current OS permission.
+ * @param event - bounded untrusted notification metadata and text.
+ * @mode emit
+ */
+'windows-desktop/notification'(event: Readonly<DesktopNotification>): void
+```
+
+Source: [`packages/connector/windows-desktop/src/notifications.ts`](../../packages/connector/windows-desktop/src/notifications.ts)
+
+<a id="windows-desktopnotification-stopped--emit"></a>
+
+#### `windows-desktop/notification-stopped` — emit
+
+Notification listening stopped after a permission, protocol, queue, or worker failure.
+
+```ts cordis-catalog
+/**
+ * Notification listening stopped after a permission, protocol, queue, or worker failure.
+ * @param error - the failure that stopped this listener; no automatic replay occurs.
+ * @mode emit
+ */
+'windows-desktop/notification-stopped'(error: Error): void
+```
+
+Source: [`packages/connector/windows-desktop/src/notifications.ts`](../../packages/connector/windows-desktop/src/notifications.ts)
 <!-- END GENERATED cordis-surface -->

@@ -6,8 +6,11 @@
   en: c69213d20e09877f
   zh: d4a53675e93774d3
 /subprocess/executable-lookup:
-  en: be4ddc71906d893d
-  zh: 49823ef13713dea0
+  en: 39d9651bf5834b87
+  zh: 3e0b105477419d93
+/subprocess/host-node-workers:
+  en: cdf72b09c14fb229
+  zh: 22a44fb86922a044
 /subprocess/managed-environment-namespace-and-captured-output:
   en: 379561c465f061a2
   zh: 69f62888c5070a91

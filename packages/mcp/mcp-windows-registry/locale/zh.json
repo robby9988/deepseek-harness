@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Windows MCP 注册表",
+    "description": "发现经过审阅的 Windows Agent 连接器，通过 MCP 管理器挂载固定的启动命令。"
+  }
+}

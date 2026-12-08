@@ -58,6 +58,16 @@ function spec(command: string, overrides: Partial<SubprocessSpawnSpec> = {}): Su
 }
 
 describe('LocalSubprocessRuntime', () => {
+  it('advertises compatibility with this host Node executable and absolute module paths', async () => {
+    const ctx = new Context()
+    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    try {
+      expect(ctx.subprocess.supportsHostNodeWorkers).toBe(true)
+    } finally {
+      await fiber.dispose()
+    }
+  })
+
   it('discovers the platform shell without inventing a missing default and honors cancellation', async () => {
     let loginShell: string | null = '/account/shell'
     const userInfo = vi.spyOn(os, 'userInfo').mockImplementation(() => ({
@@ -519,7 +529,7 @@ describe('LocalSubprocessRuntime', () => {
     }
   })
 
-  it('allocates Windows terminals through the console host node-pty ships', async () => {
+  it('uses the shipped console host when the explicit Windows Job fallback is selected', async () => {
     const exitListeners: ((event: { exitCode: number; signal?: number }) => void)[] = []
     const terminal = {
       pid: 123,
@@ -544,6 +554,10 @@ describe('LocalSubprocessRuntime', () => {
     }
     vi.resetModules()
     mockWin32ForIsolatedRuntime()
+    vi.doMock('../src/windows-job.ts', async importOriginal => ({
+      ...await importOriginal<typeof import('../src/windows-job.ts')>(),
+      probeWindowsJob: () => false,
+    }))
     mockNodePtyForIsolatedRuntime(nodePtySpawn)
     vi.doMock('../src/process-inspector.ts', async importOriginal => ({
       ...await importOriginal<typeof import('../src/process-inspector.ts')>(),
@@ -574,6 +588,7 @@ describe('LocalSubprocessRuntime', () => {
       await fiber?.dispose()
       unmockLazyRequireForIsolatedRuntime()
       vi.doUnmock('../src/process-inspector.ts')
+      vi.doUnmock('../src/windows-job.ts')
       unmockWin32ForIsolatedRuntime()
       vi.resetModules()
     }
@@ -972,7 +987,7 @@ describe('LocalSubprocessRuntime', () => {
       ['darwin', 'ordinary', 'macOS has no supported persistent process-range owner', undefined],
       ['linux', 'ordinary', 'the private Linux subprocess runner is unavailable', 'the private Linux subprocess runner is unavailable'],
       ['win32', 'ordinary', 'the Win32 Job runner is unavailable', undefined],
-      ['win32', 'terminal', 'Windows ConPTY remains outside Job containment', undefined],
+      ['win32', 'terminal', 'the Win32 Job runner is unavailable', undefined],
       ['freebsd', 'ordinary', 'platform freebsd has no native managed range', undefined],
     ] as const) {
       const ctx = new Context()

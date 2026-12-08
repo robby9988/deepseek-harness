@@ -269,8 +269,16 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Scoped MCP resource access',
     mode: 'seam',
     implementations: ['mcp-client'],
-    consumers: ['mcp-resources'],
+    consumers: ['mcp-resources', 'mcp-pwsh'],
     note: 'Connection-owned providers serve shared resource tools in the calling agent scope.',
+  },
+  {
+    key: 'mcpToolDirectory',
+    pkg: 'mcp-client',
+    title: 'Scoped MCP tool directory',
+    mode: 'service',
+    consumers: ['mcp-pwsh'],
+    note: 'Connection-owned generations expose bounded metadata and complete schemas in the caller Agent scope; exact loaded definition checks never grant execution authority.',
   },
   {
     key: 'browserUse',
@@ -1622,6 +1630,8 @@ function renderEventRelations(pkgs: Pkg[], events: readonly EventEntry[]): strin
     'This matrix shows which packages dispatch each harness-owned event and which packages listen to it. Events are many-to-many, so the dense relation data is presented as a table rather than one large graph. Receiver and event-name types also cover contained dispatch sites that deliberately bypass `ctx.emit`, such as subagent lifecycle containment.',
     '',
     'Application listeners are outside this package matrix. Desktop Host subscribes to `plugin-manager/operation` through [`installOperationDiagnostics`](../apps/desktop-host/src/operation-diagnostics.ts) and forwards bounded records to the shell.',
+    '',
+    'The optional [Windows desktop connector](../packages/connector/windows-desktop/README.md) produces `windows-desktop/notification` only under existing OS permission. Its consumer forwards exact allowlisted application ids to one explicitly configured live Session within a rolling-minute limit. The ordinary Agent inbox persists the `windows-notification` source, OS notification id, application id, timestamp and untrusted text before model consumption; notices cannot grant approval. Revocation, queue overflow or worker failure stops the producer, and unloading drains its pending read. Foreground user consent remains with the separately packaged permission application.',
     '',
   )
   const rows = ['| Event | Mode | Declared in | Dispatchers | Listeners |', '| --- | --- | --- | --- | --- |']

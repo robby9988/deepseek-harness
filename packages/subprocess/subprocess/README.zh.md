@@ -31,6 +31,8 @@ kind: "package-reference"
 
 每个组合由唯一一个提供方注册 `ctx.subprocess`；把它与经由它 spawn 的消费方放在一起加载——bash 执行器、LSP 主机、PTY shell 后端或进程外 subagent 后端。加载第二个提供方会快速失败（每个上下文只有一个服务，这是 Cordis 的标准行为）。
 
+使用当前 Node 宿主的可执行文件与绝对模块路径启动 worker 的消费方必须要求 `supportsHostNodeWorkers`。[宿主 worker 保证](../../../docs/subsystems/subprocess.zh.md#host-node-workers)与提供方的终端平台信息相互独立。
+
 ```yaml
 - name: '@deepseek-ai/dsh-subprocess-local'
 - name: '@deepseek-ai/dsh-bash-local'

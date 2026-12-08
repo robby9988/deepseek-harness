@@ -268,16 +268,18 @@ function win32Bindings(): Win32Bindings {
 }
 
 /**
- * Allocate koffi memory as a branded {@link NativePtr}; koffi's TS types are
- * `any`, so the cast goes through `unknown` to keep the unsafe surface here.
+ * Allocate koffi memory and retain its pointer for observation-local cleanup.
  * @param type - the koffi type to allocate.
  * @param count - element count.
+ * @param allocations - pointers released when the observation finishes.
  * @returns the branded allocation pointer.
  */
-function allocNative(type: Parameters<Koffi['alloc']>[0], count: number): NativePtr {
+function allocNative(type: Parameters<Koffi['alloc']>[0], count: number, allocations: NativePtr[]): NativePtr {
   const koffi = requireKoffi()
   const value: unknown = koffi.alloc(type, count)
-  return value as NativePtr
+  const pointer = value as NativePtr
+  allocations.push(pointer)
+  return pointer
 }
 
 /** Enumerate the current process table through Toolhelp32. */
@@ -285,12 +287,11 @@ function snapshotWindowsProcesses(bindings: Win32Bindings): ProcessEntry[] {
   const koffi = requireKoffi()
   const { PROCESSENTRY32W } = win32Structs()
   const snapshot = bindings.createToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-  /* v8 ignore next -- an invalid snapshot for the process flag is not producible through the public API;
-     the guard mirrors POSIX's unreadable-proc tolerance and isInvalidHandle is unit-tested. */
   if (isInvalidHandle(snapshot)) return []
   const entries: ProcessEntry[] = []
+  const allocations: NativePtr[] = []
   try {
-    const entry = allocNative(PROCESSENTRY32W, 1)
+    const entry = allocNative(PROCESSENTRY32W, 1, allocations)
     koffi.encode(entry, 'uint32', PROCESSENTRY32W.size)
     let ok = bindings.process32FirstW(snapshot, entry)
     while (ok !== 0) {
@@ -302,6 +303,7 @@ function snapshotWindowsProcesses(bindings: Win32Bindings): ProcessEntry[] {
       ok = bindings.process32NextW(snapshot, entry)
     }
   } finally {
+    for (const pointer of allocations) koffi.free(pointer)
     bindings.closeHandle(snapshot)
   }
   return entries
@@ -313,25 +315,22 @@ function windowsProcessState(bindings: Win32Bindings, pid: number): WindowsProce
   const { FILETIME } = win32Structs()
   const handle = bindings.openProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, pid)
   if (isInvalidHandle(handle)) return undefined
+  const allocations: NativePtr[] = []
   try {
-    const creation = allocNative(FILETIME, 1)
-    const exit = allocNative(FILETIME, 1)
-    const kernel = allocNative(FILETIME, 1)
-    const user = allocNative(FILETIME, 1)
-    /* v8 ignore next -- a GetProcessTimes failure after a successful open races process exit and
-       cannot be staged deterministically; the absent-process path is covered and the caller
-       treats undefined as a detector miss. */
+    const creation = allocNative(FILETIME, 1, allocations)
+    const exit = allocNative(FILETIME, 1, allocations)
+    const kernel = allocNative(FILETIME, 1, allocations)
+    const user = allocNative(FILETIME, 1, allocations)
     if (bindings.getProcessTimes(handle, creation, exit, kernel, user) === 0) return undefined
     const record = koffi.decode(creation, FILETIME) as { dwLowDateTime: number; dwHighDateTime: number }
     const wait = bindings.waitForSingleObject(handle, 0)
-    /* v8 ignore next -- an opened process handle has exactly one of these two
-       zero-time wait states; an unexpected Win32 failure is an unreadable process. */
     if (wait !== WAIT_OBJECT_0 && wait !== WAIT_TIMEOUT) return undefined
     return {
       started: `${record.dwHighDateTime}:${record.dwLowDateTime}`,
       active: wait === WAIT_TIMEOUT,
     }
   } finally {
+    for (const pointer of allocations) koffi.free(pointer)
     bindings.closeHandle(handle)
   }
 }

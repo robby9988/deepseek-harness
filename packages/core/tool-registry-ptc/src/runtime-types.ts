@@ -1,11 +1,11 @@
-/** Host PTC dispatch policy declarations with live Agent and tool execution types. @module */
+/** Host nested program dispatch policy declarations with live Agent and tool execution types. @module */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ContentBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { ToolExecution, ToolsService } from '@deepseek-ai/dsh-tools'
 
 /**
- * One settled `run_code` sub-dispatch about to be logged, as seen by the
+ * One settled program sub-dispatch about to be logged, as seen by the
  * `tools/ptc-dispatch-log` waterfall: the parent execution (session owner,
  * outer call identity), the sub-call identity, and the outcome whose durable
  * copy a listener may reshape. `content` is the RENDERED result projection
@@ -14,11 +14,11 @@ import type { ToolExecution, ToolsService } from '@deepseek-ai/dsh-tools'
  * `tool/ptc-dispatch` event's copy changes.
  */
 export interface PtcDispatchLog {
-  /** The outer `run_code` execution. */
+  /** The outer program tool execution. */
   readonly exec: ToolExecution
   /** The calling agent (the scope routing key and the spill owner), when the outer call has one. */
   readonly agent?: Agent
-  /** Opaque sub-call id; new calls use `<parent>:ptc:<n>`. */
+  /** Opaque sub-call id allocated by the owning program dispatcher. */
   readonly subCallId: ToolCallId
   /** The dispatched sub-tool name. */
   readonly name: string
@@ -32,7 +32,7 @@ declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
      * Allow a listener to replace content in the DURABLE LOG COPY of one
-     * `run_code` sub-dispatch outcome before the bridge appends its
+     * program sub-dispatch outcome before the bridge appends its
      * `tool/ptc-dispatch` event. `next()` keeps the
      * content unchanged; a listener may return replacement blocks (e.g. the
      * spill policy's preview + locator for an oversized text result). Only the

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MCP in PowerShell",
+    "description": "Browse MCP tools and resources from a read-only PowerShell drive with approved, command-scoped calls."
+  }
+}

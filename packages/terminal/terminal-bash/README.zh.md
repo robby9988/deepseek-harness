@@ -33,6 +33,8 @@ kind: "package-reference"
 
 当工作需要状态持续存在的交互式 shell 或 REPL 时选择此后端：在调试器中单步执行、在 Python 或 Node REPL 中探索，或中断前台命令后回到 shell。对于应当一次调用即开始并结束的有界命令，请选择单次 bash 工具。bash 方言面向 POSIX；pwsh 方言面向 `dsh-pwsh-local` 能解析出 pwsh 可执行文件的 Windows 主机。
 
+配置 `shellDialect: pwsh` 时，本地提供方使用 Job 约束内的 ConPTY relay 和自带 OpenConsole。Windows 资源配额在 [subprocess-local](../../subprocess/subprocess-local/README.zh.md) 配置。现有终端后端继续作为唯一实现，无需新增仅改名的 `terminal-pwsh` 包。显式单次回退和经审批的 inline sudo 由[持久 PowerShell 工具](../../shell/tool-pwsh-persistent/README.zh.md)提供。
+
 ### 组合方式
 
 挂载终端服务、子进程提供方、沙箱与策略服务、此后端以及一个工具包：

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-fs-local` to read, list, watch, write, edit, patch, delete, and move files on the host. Relative paths use a configurable base; absolute paths and parent traversal remain unrestricted. Aliases share one identity. Optional guards reject stale versions, and text publication preserves permissions. Moves can also apply hunks and report a published destination separately from source removal. Use `fs-sandbox` when mutations need confinement.
+Use `dsh-fs-local` to read, list, watch, write, edit, patch, delete, and move files on the host. Relative paths use a configurable base; absolute paths and parent traversal remain unrestricted. Aliases share one identity. Optional guards reject stale versions, and text publication preserves permissions. Opt-in checkpoints retain bounded originals for explicit recovery. Moves report destination publication separately from source removal. Use `fs-sandbox` when mutations need confinement.
 
 ## Table of Contents
 
@@ -45,6 +45,12 @@ Load the backend with a base directory; relative paths resolve against it, and a
 |---|---|---|
 | `cwd` | `process.cwd()` | Base directory for relative paths |
 | `diffBasisMaxBytes` | `10 MiB` | UTF-8 byte limit per overwrite-diff side; larger overwrites return `before: null` |
+| `checkpoints.enabled` | `false` | Require owner-scoped captures and retain recovery history |
+| `checkpoints.maxFileBytes` | `16 MiB` | Maximum original bytes per file when block cloning is unavailable |
+| `checkpoints.maxTotalBytes` | `64 MiB` | Maximum logical original bytes in one checkpoint, including cloned files |
+| `checkpoints.maxFiles` | `64` | Maximum distinct paths in one checkpoint |
+| `checkpoints.maxCheckpoints` | `8` | Maximum retained checkpoints across this provider's owners |
+| `checkpoints.ttlMs` | `1800000` | Retention lifetime; expired records are removed on history access or a new capture |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-fs-local) is the exhaustive source for every accepted field and its JSDoc.
 
@@ -58,9 +64,33 @@ Read, listing, and mutation failures are typed `FsError`s with stable codes — 
 
 Chokidar observes one file or a directory's direct entries through OS events, without polling or recursive watching. Files use a filtered parent-directory watch, so readiness also covers creation of an initially missing file. File watches cover in-place writes, atomic replacement, deletion, and same-path recreation while the parent directory remains.
 
+<a id="optional-file-recovery"></a>
+### Optional file recovery
+
+Enable `checkpoints.enabled` on the provider and `checkpoints` on `dsh-tool-fs` to expose `file_history`. For a shipped profile, patch the existing `fs-sandbox` and `tool-fs` entries; `fs-sandbox` inherits these limits and rechecks current write permissions before restoration. Existing compositions remain unchanged when checkpoints are disabled. When enabled, every mutation through this provider requires a live `captureChanges(owner, action)` scope; uncaptured writes reject with `FS_CHECKPOINT_REQUIRED`.
+
+The current automatic capture consumers are `dsh-tool-fs`'s `write`, `edit`, and `apply_patch`. Other direct `ctx.fs` consumers, including `tool-str-replace-editor`, SSH helpers, and experimental connectors, must wrap their mutations in `captureChanges` before enabling checkpoints on their provider. Their existing writes otherwise reject with `FS_CHECKPOINT_REQUIRED`; switching the provider does not automatically adapt those consumers.
+
+Plugin callers pass a stable owner object, normally the current Agent, to `captureChanges`. The callback's return value remains under `value`; a changed group also returns a checkpoint summary. The provider captures original bytes or original absence inside the mutation locks for `writeText`, `writeBytes`, `editText`, `patchText`, `deleteFile`, and both ends of `moveFile`. Repeated changes to one path retain its first original. Nested captures with the same owner join the group. The entire capture is serialized with other captures through this provider, including different owners.
+
+`listCheckpoints(owner)` returns only that owner's retained records. If a callback fails after changing a file, its original error still propagates and the completed changes remain in history. `rollbackCheckpoint(owner, id, signal, sandboxPolicy)` first checks every recorded post-change version and backup; a conflict rejects before restoration begins. It then restores original bytes and permissions or removes newly created files. A completed restore consumes its record. A failure or cancellation after restoration starts returns `status: partial`, `restoredPaths`, and the failed path; remaining entries stay available for a later attempt. A multi-file restore is sequential and is not an atomic transaction.
+
+On supported Windows ReFS volumes, the provider attempts block cloning into a private directory beside each original, keeping source and backup on the same volume. Unsupported filesystems use bounded byte copies. A copy above `maxFileBytes`, a group above its total-byte or path-count limit, or a backup failure rejects the affected mutation before it writes. Clone I/O failures propagate instead of silently copying. These limits bound logical original bytes, not physical disk allocation, and no fixed latency or zero-space guarantee is implied.
+
 -----
 
+<a id="optional-ntfs-companion-metadata"></a>
+
+## Optional NTFS companion metadata
+
+Set `metadataEnabled: true` to expose companion records on Windows. Defaults are `metadataMaxBytes: 65536` for the complete UTF-8 record, `metadataMaxFileBytes: 16777216` for the primary content hashed per operation, and `metadataMaxStreams: 128` for stream enumeration. All bounds must be positive safe integers. The consumer additionally requires `metadata: true` on `tool-fs`; unsupported hosts omit that tool. A non-NTFS target returns `FS_METADATA_UNAVAILABLE`.
+
+The provider writes only `:deepseek-harness.metadata:$DATA`, using handle-bound `BackupRead`/`BackupWrite` through Koffi. It opens an existing primary file with no write/delete sharing, rejects reparse points and non-files, validates the opened identity/version and NTFS capability, and never creates a missing primary file. A SHA-256 digest detects changed primary bytes before returning a summary; stale records return no old content. A clear replaces the stream with a bounded null record. Primary content and unrelated streams, including `Zone.Identifier`, are preserved. Native context cleanup and handle close are both attempted on every path.
+
+This opt-in cache is not a multi-stream transaction or a checkpointed document edit. Incompatible open-file sharing fails safely. Copying to another filesystem or replacing a file may discard its streams; applications must tolerate absent metadata. The fixed-name stream is not a secret store. `tests/metadata-native.spec.ts` verifies native round trips on a Windows NTFS temporary directory; other hosts explicitly skip it.
+
 <a id="understand-the-implementation"></a>
+
 ## Understand the implementation
 
 <details>
@@ -83,6 +113,9 @@ The backend builds on three ideas:
 | [`src/index.ts`](src/index.ts) | Service wiring: `LocalFileSystem`, `Config`, per-target mutation lock |
 | [`src/fsio.ts`](src/fsio.ts) | Cordis-free raw I/O: probe, reads, atomic write, literal edit, line-ending handling |
 | [`src/win32.ts`](src/win32.ts) | Windows-specific DACL preservation for atomic replacement |
+| [`src/checkpoints.ts`](src/checkpoints.ts) | Owner-scoped capture, retention limits, conflict checks, and sequential restoration |
+| [`src/refs-clone.ts`](src/refs-clone.ts) | Lazy Win32 block-clone backend and unsupported-filesystem fallback decision |
+| [`src/refs-security.ts`](src/refs-security.ts) | Windows protection of private checkpoint directories and restoration DACLs |
 
 ### Write path
 
@@ -139,6 +172,8 @@ These limits define when the local backend is a poor fit or needs special operat
 - **The per-target mutation lock is in-process only** — guarded creation still uses an atomic no-replace publication across processes, but replacement writers in another process are caught only when the optional version guard observes their metadata change; they are never serialized.
 - **Guarded creation requires hard-link support** — filesystems or mounts that reject hard-link publication cannot serve `createIfAbsent`; the backend preserves the missing target and reports `FS_IO_ERROR`.
 - **Post-commit cleanup is best effort** — a successful publication remains successful if removal of its owner-only staging directory fails, leaving private residue for later operator cleanup.
+- **Checkpoints last only for the provider lifetime** — history is held in memory, expires on access, and is removed on disposal. It is not crash recovery or a durable backup. Shell commands and external applications are outside its capture scope.
+- **Recovery has a deliberately narrow scope** — original regular-file bytes, absence, mode, and Windows DACLs are retained; directory trees, timestamps, ownership, extended attributes, alternate data streams, and already-open application state are not restored. Concurrent external writers can still race the final filesystem operation; metadata checks do not provide an OS-wide transaction.
 
 <a id="dev-note"></a>
 ### Dev Note

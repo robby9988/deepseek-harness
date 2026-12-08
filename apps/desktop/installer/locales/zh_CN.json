@@ -14,6 +14,7 @@
     "INSTALLER_LAUNCH": "立即启动",
     "INSTALLER_LAUNCH_FAILED": "无法启动 DeepSeek Harness。请重试，或取消勾选立即启动后关闭安装程序。",
     "INSTALLER_UI_ERROR": "无法初始化安装窗口，请关闭后重试。",
+    "INSTALLER_IDENTITY_ERROR": "Windows 无法更新此应用的包标识。请查看安装详情后再重试。",
     "INSTALLER_THEME_ERROR": "主题参数须为 /THEME=auto、/THEME=light 或 /THEME=dark。",
     "INSTALLER_FAILED": "安装未完成，请关闭安装程序后重试。如仍然失败，请重新下载安装包。",
     "INSTALLER_RUNNING": "DeepSeek Harness 正在运行，请先在系统托盘中退出应用后重试。",

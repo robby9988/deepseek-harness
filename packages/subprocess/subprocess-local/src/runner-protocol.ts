@@ -12,6 +12,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
+import type { WindowsJobLimits } from '@deepseek-ai/dsh-win32-process'
 
 /** Target state restored by the Linux bootstrap after systemd establishes the scope. */
 export interface LinuxLaunchRequest {
@@ -41,6 +42,7 @@ export interface WindowsStartRequest {
   cwd: string
   env: Record<string, string>
   control?: 'pipe'
+  limits?: WindowsJobLimits
 }
 
 /** The only parent-to-runner control message on Windows. */
@@ -182,12 +184,37 @@ export function readLinuxStartupError(path: string): LinuxStartupError | undefin
  * @returns validated target start request.
  */
 export function parseWindowsStartRequest(value: unknown): WindowsStartRequest {
-  if (!isRecord(value) || !hasExactKeys(value, ['type', 'cwd', 'env'], ['control'])
+  if (!isRecord(value) || !hasExactKeys(value, ['type', 'cwd', 'env'], ['control', 'limits'])
     || value.type !== 'start' || typeof value.cwd !== 'string' || !isStringRecord(value.env)
     || (value.control !== undefined && value.control !== 'pipe')) {
     throw new Error('subprocess runner received an invalid Windows start request')
   }
-  return { type: 'start', cwd: value.cwd, env: value.env, ...value.control === 'pipe' ? { control: 'pipe' as const } : {} }
+  return {
+    type: 'start', cwd: value.cwd, env: value.env,
+    ...value.control === 'pipe' ? { control: 'pipe' as const } : {},
+    ...value.limits === undefined ? {} : { limits: parseWindowsJobLimits(value.limits) },
+  }
+}
+
+/**
+ * Validate optional Job quotas at configuration and private IPC entry.
+ * @param value - untrusted complete limits object.
+ * @returns finite positive native limits, rejecting unknown fields.
+ */
+export function parseWindowsJobLimits(value: unknown): WindowsJobLimits {
+  if (!isRecord(value) || !hasExactKeys(value, [], ['activeProcessLimit', 'jobMemoryLimitBytes', 'cpuRate'])) {
+    throw new Error('Windows Job limits are malformed')
+  }
+  const limits: WindowsJobLimits = {}
+  for (const [key, maximum] of [['activeProcessLimit', 0xffffffff], ['jobMemoryLimitBytes', Number.MAX_SAFE_INTEGER], ['cpuRate', 10_000]] as const) {
+    const number = value[key]
+    if (number === undefined) continue
+    if (typeof number !== 'number' || !Number.isSafeInteger(number) || number <= 0 || number > maximum) {
+      throw new Error(`Windows Job ${key} must be a positive safe integer no greater than ${maximum}`)
+    }
+    limits[key] = number
+  }
+  return limits
 }
 
 /**

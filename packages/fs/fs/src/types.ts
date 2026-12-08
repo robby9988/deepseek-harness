@@ -34,6 +34,28 @@ export function FsTargetKey(key: string): FsTargetKey {
  */
 export type FsVersion = Branded<'FsVersion'>
 
+/** Opaque identity of one provider-owned, owner-scoped file checkpoint. */
+export type FsCheckpointId = Branded<'FsCheckpointId'>
+
+/** Retained file changes available to the same live owner that captured them. */
+export interface FsCheckpointSummary {
+  /** Provider-issued checkpoint identity; possession alone grants no access. */
+  id: FsCheckpointId
+  /** Capture time as Unix milliseconds. */
+  createdAt: number
+  /** Display paths whose original states remain available. */
+  paths: string[]
+  /** Logical bytes retained from originally present files. */
+  bytes: number
+  /** Unknown mutation outcomes cannot be restored automatically. */
+  state: 'ready' | 'unknown'
+}
+
+/** Sequential restoration result; completed entries remain restored after a later failure. */
+export type FsCheckpointRollbackReport =
+  | { status: 'completed'; restoredPaths: string[] }
+  | { status: 'partial'; restoredPaths: string[]; failure: { path: string; code: FsErrorCode; message: string } }
+
 /**
  * Brand a string as an {@link FsVersion}. For backend use only — a consumer
  * never manufactures a version, it receives one from `stat`/write/edit outcomes.
@@ -216,6 +238,12 @@ export const FS_ERROR_CODES = [
   'FS_PATCH_MISMATCH',
   'FS_SAME_TARGET',
   'FS_ALREADY_EXISTS',
+  'FS_CHECKPOINT_REQUIRED',
+  'FS_CHECKPOINT_UNAVAILABLE',
+  'FS_CHECKPOINT_NOT_FOUND',
+  'FS_CHECKPOINT_LIMIT',
+  'FS_CHECKPOINT_CONFLICT',
+  'FS_METADATA_UNAVAILABLE',
 ] as const
 
 /** One machine-routable filesystem failure code from FS_ERROR_CODES. */

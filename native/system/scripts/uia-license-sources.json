@@ -1,0 +1,37 @@
+{
+  "napi@3.16.3": {
+    "repository": "https://github.com/napi-rs/napi-rs",
+    "revision": "7c3a64925749715400e29d51c36395a9d4ed3783",
+    "file": "licenses/napi-rs.txt",
+    "upstreamFile": "LICENSE",
+    "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215"
+  },
+  "napi-build@2.7.0": {
+    "repository": "https://github.com/napi-rs/napi-rs",
+    "revision": "7c3a64925749715400e29d51c36395a9d4ed3783",
+    "file": "licenses/napi-rs.txt",
+    "upstreamFile": "LICENSE",
+    "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215"
+  },
+  "napi-derive@3.7.2": {
+    "repository": "https://github.com/napi-rs/napi-rs",
+    "revision": "7c3a64925749715400e29d51c36395a9d4ed3783",
+    "file": "licenses/napi-rs.txt",
+    "upstreamFile": "LICENSE",
+    "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215"
+  },
+  "napi-derive-backend@8.0.0": {
+    "repository": "https://github.com/napi-rs/napi-rs",
+    "revision": "7c3a64925749715400e29d51c36395a9d4ed3783",
+    "file": "licenses/napi-rs.txt",
+    "upstreamFile": "LICENSE",
+    "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215"
+  },
+  "napi-sys@3.4.1": {
+    "repository": "https://github.com/napi-rs/napi-rs",
+    "revision": "d9cb526c15e63ba30e06b4d169068c9854180595",
+    "file": "licenses/napi-rs.txt",
+    "upstreamFile": "LICENSE",
+    "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215"
+  }
+}

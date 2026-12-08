@@ -7,38 +7,68 @@
  * @module @deepseek-ai/dsh-sandbox-windows-acl/token
  */
 
-import { allocBytes, allocPtrSlot, allocUint32, decodePtr, decodePtrAt, decodeUint32, encodeUint32, isNullPtr, ptrAddress, throwLastError, throwWin32 } from './ffi.ts'
+import { allocPtrSlot, allocUint32, decodePtr, decodePtrAt, decodeUint32, encodeUint32, freeNative, isNullPtr, ptrAddress, throwLastError, throwWin32 } from './ffi.ts'
 import type { NativePtr, Win32Bindings } from './ffi.ts'
 import { buildExplicitAccess } from './acl.ts'
 import * as abi from './win32-abi.ts'
+
+/** Attempt each independent release without replacing an operation's primary error. */
+function attemptCleanup(failures: unknown[], release: () => void): void {
+  try {
+    release()
+  } catch (error) {
+    failures.push(error)
+  }
+}
+
+/** Close one owned handle and capture its failure before another native call. */
+function closeHandle(api: Win32Bindings, handle: NativePtr, detail: string): void {
+  if (api.closeHandle(handle) === 0) throwLastError(api, 'CloseHandle', detail)
+}
 
 /**
  * Open the current process's access token with the rights
  * CreateRestrictedToken requires (the POC's OpenProcessToken call; the token
  * handle is obtained through a real OpenProcess handle because the
  * GetCurrentProcess() pseudo-handle is not addressable through koffi).
+ * Transfer requires successful process-handle and temporary-storage cleanup;
+ * failure attempts to close a decoded, unreturned token. The primary
+ * operation error takes precedence over cleanup failures.
  * @param api - the binding table.
- * @returns the opened token handle.
+ * @returns the opened token handle, which the caller closes with CloseHandle.
  */
 export function openCurrentProcessToken(api: Win32Bindings): NativePtr {
   const processHandle = api.openProcess(abi.PROCESS_QUERY_INFORMATION, 0, process.pid)
   if (isNullPtr(processHandle)) throwLastError(api, 'OpenProcess', `pid ${process.pid}`)
 
-  const tokenSlot = allocPtrSlot()
-  const opened = api.openProcessToken(
-    processHandle,
-    abi.TOKEN_QUERY | abi.TOKEN_DUPLICATE | abi.TOKEN_ADJUST_DEFAULT | abi.TOKEN_ASSIGN_PRIMARY,
-    tokenSlot,
-  )
-  if (opened === 0) {
-    const win32Code = api.getLastError()
-    api.closeHandle(processHandle) // best-effort on the error path
-    throwWin32(api, 'OpenProcessToken', win32Code, `pid ${process.pid}`)
+  let tokenSlot: NativePtr | undefined
+  let token: NativePtr | null = null
+  let completed = false
+  try {
+    tokenSlot = allocPtrSlot()
+    const opened = api.openProcessToken(
+      processHandle,
+      abi.TOKEN_QUERY | abi.TOKEN_DUPLICATE | abi.TOKEN_ADJUST_DEFAULT | abi.TOKEN_ASSIGN_PRIMARY,
+      tokenSlot,
+    )
+    if (opened === 0) throwLastError(api, 'OpenProcessToken', `pid ${process.pid}`)
+    token = decodePtr(tokenSlot)
+    if (token === null) throwLastError(api, 'OpenProcessToken', 'null token handle')
+    completed = true
+    return token
+  } finally {
+    const failures: unknown[] = []
+    attemptCleanup(failures, () => { closeHandle(api, processHandle, 'OpenProcess process handle') })
+    if (tokenSlot !== undefined) {
+      const slot = tokenSlot
+      attemptCleanup(failures, () => { freeNative(slot) })
+    }
+    if ((!completed || failures.length > 0) && token !== null) {
+      const unreturnedToken = token
+      attemptCleanup(failures, () => { closeHandle(api, unreturnedToken, 'unreturned process token') })
+    }
+    if (completed && failures.length > 0) throw failures[0]
   }
-  if (api.closeHandle(processHandle) === 0) throwLastError(api, 'CloseHandle', 'OpenProcess process handle')
-  const token = decodePtr(tokenSlot)
-  if (token === null) throwWin32(api, 'OpenProcessToken', api.getLastError(), 'null token handle')
-  return token
 }
 
 /**
@@ -47,7 +77,7 @@ export function openCurrentProcessToken(api: Win32Bindings): NativePtr {
  * other per-logon objects; the POC extracts it the same way.
  * @param api - the binding table.
  * @param token - the token whose groups are scanned.
- * @returns a copied logon SID (thrown when the token carries none).
+ * @returns a copied logon SID owned by the caller, who must release it with LocalFree; throws when the token carries none.
  */
 export function findLogonSid(api: Win32Bindings, token: NativePtr): NativePtr {
   const neededSlot = allocUint32()
@@ -69,9 +99,15 @@ export function findLogonSid(api: Win32Bindings, token: NativePtr): NativePtr {
     if (sidPtr === null || !isLogonId) continue
     const sidLength = api.getLengthSid(sidPtr)
     if (sidLength === 0) throwLastError(api, 'GetLengthSid', `logon SID group ${index}`)
-    const copy = allocBytes(sidLength)
-    if (api.copySid(sidLength, copy, sidPtr) === 0) throwLastError(api, 'CopySid', `logon SID group ${index}`)
-    return copy
+    const copy = api.localAlloc(abi.LPTR, sidLength)
+    if (isNullPtr(copy)) throwLastError(api, 'LocalAlloc', 'logon SID copy')
+    try {
+      if (api.copySid(sidLength, copy, sidPtr) === 0) throwLastError(api, 'CopySid', `logon SID group ${index}`)
+      return copy
+    } catch (error) {
+      api.localFree(copy)
+      throw error
+    }
   }
   throw new Error(`CreateRestrictedToken prerequisite failed: no logon SID found among ${groupCount} token groups`)
 }
@@ -80,17 +116,23 @@ export function findLogonSid(api: Win32Bindings, token: NativePtr): NativePtr {
  * Create one well-known SID (68-byte buffer) and assert its validity.
  * @param api - the binding table.
  * @param type - the WELL_KNOWN_SID_TYPE to create.
- * @returns the created SID pointer.
+ * @returns the created SID pointer owned by the caller, who must release it with LocalFree.
  */
 export function makeWellKnownSid(api: Win32Bindings, type: number): NativePtr {
-  const sid = allocBytes(abi.SECURITY_MAX_SID_SIZE)
-  const sizeSlot = allocUint32()
-  encodeUint32(sizeSlot, abi.SECURITY_MAX_SID_SIZE)
-  if (api.createWellKnownSid(type, null, sid, sizeSlot) === 0) {
-    throwLastError(api, 'CreateWellKnownSid', `type ${type}`)
+  const sid = api.localAlloc(abi.LPTR, abi.SECURITY_MAX_SID_SIZE)
+  if (isNullPtr(sid)) throwLastError(api, 'LocalAlloc', `well-known SID type ${type}`)
+  try {
+    const sizeSlot = allocUint32()
+    encodeUint32(sizeSlot, abi.SECURITY_MAX_SID_SIZE)
+    if (api.createWellKnownSid(type, null, sid, sizeSlot) === 0) {
+      throwLastError(api, 'CreateWellKnownSid', `type ${type}`)
+    }
+    if (api.isValidSid(sid) === 0) throwLastError(api, 'IsValidSid', `CreateWellKnownSid type ${type}`)
+    return sid
+  } catch (error) {
+    api.localFree(sid)
+    throw error
   }
-  if (api.isValidSid(sid) === 0) throwLastError(api, 'IsValidSid', `CreateWellKnownSid type ${type}`)
-  return sid
 }
 
 /**
@@ -105,43 +147,65 @@ export function makeWellKnownSid(api: Win32Bindings, type: number): NativePtr {
  * object's own DACL passes pass-2 while object creation itself stays gated by
  * the parent container's DACL (files outside the granted trees remain
  * uncreatable). Fails closed: any Win32 failure throws before the spawn.
+ * The borrowed input ACL stays with its token-information buffer; the decoded
+ * merged ACL and temporary slots receive a release attempt even when
+ * preparation or apply throws. A successful apply reports its first cleanup
+ * failure; an apply failure keeps its original error. The input token remains
+ * caller-owned.
  * @param api - the binding table.
  * @param token - the restricted token to adjust (requires TOKEN_ADJUST_DEFAULT).
  * @param sidPtr - the restricting SID whose full-access ACE joins the default DACL.
  */
 export function setTokenDefaultDaclGrant(api: Win32Bindings, token: NativePtr, sidPtr: NativePtr): void {
   const neededSlot = allocUint32()
-  api.getTokenInformation(token, abi.TokenDefaultDacl, null, 0, neededSlot) // expected to fail with ERROR_INSUFFICIENT_BUFFER
-  const needed = decodeUint32(neededSlot)
-  if (needed === 0) throwLastError(api, 'GetTokenInformation', 'TokenDefaultDacl size query')
-  const buffer = Buffer.alloc(needed)
-  if (api.getTokenInformation(token, abi.TokenDefaultDacl, buffer, buffer.length, neededSlot) === 0) {
-    throwLastError(api, 'GetTokenInformation', 'TokenDefaultDacl')
+  let newDaclSlot: NativePtr | undefined
+  let newDacl: NativePtr | null = null
+  let completed = false
+  try {
+    api.getTokenInformation(token, abi.TokenDefaultDacl, null, 0, neededSlot) // expected to fail with ERROR_INSUFFICIENT_BUFFER
+    const needed = decodeUint32(neededSlot)
+    if (needed === 0) throwLastError(api, 'GetTokenInformation', 'TokenDefaultDacl size query')
+    const buffer = Buffer.alloc(needed)
+    if (api.getTokenInformation(token, abi.TokenDefaultDacl, buffer, buffer.length, neededSlot) === 0) {
+      throwLastError(api, 'GetTokenInformation', 'TokenDefaultDacl')
+    }
+    const currentDacl = decodePtrAt(buffer, 0)
+    if (currentDacl === null) {
+      throw new Error('setTokenDefaultDaclGrant: the token carries no default DACL to extend')
+    }
+    newDaclSlot = allocPtrSlot()
+    const result = api.setEntriesInAclW(
+      1,
+      buildExplicitAccess(sidPtr, abi.GRANT_ACCESS, abi.FILE_ALL_ACCESS),
+      currentDacl,
+      newDaclSlot,
+    )
+    if (result !== abi.ERROR_SUCCESS) throwWin32(api, 'SetEntriesInAclW', result, 'default DACL merge')
+    newDacl = decodePtr(newDaclSlot)
+    if (newDacl === null) throwWin32(api, 'SetEntriesInAclW', result, 'null merged default DACL')
+    // TOKEN_DEFAULT_DACL { PACL DefaultDacl; } — the struct is exactly the
+    // pointer; SetTokenInformation copies the ACL before returning.
+    const info = Buffer.alloc(8)
+    info.writeBigUInt64LE(newDacl, 0)
+    if (api.setTokenInformation(token, abi.TokenDefaultDacl, info, info.length) === 0) {
+      throwLastError(api, 'SetTokenInformation', 'TokenDefaultDacl')
+    }
+    completed = true
+  } finally {
+    const failures: unknown[] = []
+    if (newDacl !== null) {
+      const ownedDacl = newDacl
+      attemptCleanup(failures, () => {
+        if (!isNullPtr(api.localFree(ownedDacl))) throwLastError(api, 'LocalFree', 'merged default DACL')
+      })
+    }
+    if (newDaclSlot !== undefined) {
+      const slot = newDaclSlot
+      attemptCleanup(failures, () => { freeNative(slot) })
+    }
+    attemptCleanup(failures, () => { freeNative(neededSlot) })
+    if (completed && failures.length > 0) throw failures[0]
   }
-  const currentDacl = decodePtrAt(buffer, 0)
-  if (currentDacl === null) {
-    throw new Error('setTokenDefaultDaclGrant: the token carries no default DACL to extend')
-  }
-  const newDaclSlot = allocPtrSlot()
-  const result = api.setEntriesInAclW(
-    1,
-    buildExplicitAccess(sidPtr, abi.GRANT_ACCESS, abi.FILE_ALL_ACCESS),
-    currentDacl,
-    newDaclSlot,
-  )
-  if (result !== abi.ERROR_SUCCESS) throwWin32(api, 'SetEntriesInAclW', result, 'default DACL merge')
-  const newDacl = decodePtr(newDaclSlot)
-  if (newDacl === null) throwWin32(api, 'SetEntriesInAclW', result, 'null merged default DACL')
-  // TOKEN_DEFAULT_DACL { PACL DefaultDacl; } — the struct is exactly the
-  // pointer; SetTokenInformation copies the ACL before returning.
-  const info = Buffer.alloc(8)
-  info.writeBigUInt64LE(newDacl, 0)
-  if (api.setTokenInformation(token, abi.TokenDefaultDacl, info, info.length) === 0) {
-    const win32Code = api.getLastError()
-    api.localFree(newDacl)
-    throwWin32(api, 'SetTokenInformation', win32Code, 'TokenDefaultDacl')
-  }
-  api.localFree(newDacl)
 }
 
 /**
@@ -204,6 +268,9 @@ export interface RestrictingSidSet {
  * README's "Console isolation is unavailable" entry records the verified
  * failure modes. FAILS CLOSED: any failure throws — never
  * spawn unrestricted.
+ * Successful transfer requires temporary-storage release. Cleanup failure
+ * attempts to close the decoded output token instead of transferring it.
+ * The current token and all input SIDs remain caller-owned.
  * @param api - the binding table.
  * @param currentToken - the process token to restrict.
  * @param logonSid - the copied logon session SID.
@@ -211,7 +278,7 @@ export interface RestrictingSidSet {
  * optional temp allowlists (workspace-write only; empty under read-only).
  * @param known - the well-known SIDs entering the restricting list.
  * @param mode - selects the restricting list (workspace-write adds the capability SIDs).
- * @returns the restricted token handle.
+ * @returns the restricted token handle, which the caller closes with CloseHandle.
  */
 export function createRestrictedToken(
   api: Win32Bindings,
@@ -227,17 +294,30 @@ export function createRestrictedToken(
       ? (() => { throw new Error('createRestrictedToken: workspace-write restricting list requires at least one write SID') })()
       : [logonSid, known.world, ...writeSids])
   const tokenSlot = allocPtrSlot()
-  const created = api.createRestrictedToken(
-    currentToken,
-    abi.DISABLE_MAX_PRIVILEGE | abi.WRITE_RESTRICTED,
-    0, null, // no SIDs disabled
-    0, null, // no privileges deleted
-    restrictingSids.length / abi.SID_AND_ATTRIBUTES_SIZE,
-    restrictingSids,
-    tokenSlot,
-  )
-  if (created === 0) throwLastError(api, 'CreateRestrictedToken', `restricting SIDs: ${restrictingSids.length / abi.SID_AND_ATTRIBUTES_SIZE}`)
-  const token = decodePtr(tokenSlot)
-  if (token === null) throwWin32(api, 'CreateRestrictedToken', api.getLastError(), 'null token handle')
-  return token
+  let token: NativePtr | null = null
+  let completed = false
+  try {
+    const created = api.createRestrictedToken(
+      currentToken,
+      abi.DISABLE_MAX_PRIVILEGE | abi.WRITE_RESTRICTED,
+      0, null, // no SIDs disabled
+      0, null, // no privileges deleted
+      restrictingSids.length / abi.SID_AND_ATTRIBUTES_SIZE,
+      restrictingSids,
+      tokenSlot,
+    )
+    if (created === 0) throwLastError(api, 'CreateRestrictedToken', `restricting SIDs: ${restrictingSids.length / abi.SID_AND_ATTRIBUTES_SIZE}`)
+    token = decodePtr(tokenSlot)
+    if (token === null) throwLastError(api, 'CreateRestrictedToken', 'null token handle')
+    completed = true
+    return token
+  } finally {
+    const failures: unknown[] = []
+    attemptCleanup(failures, () => { freeNative(tokenSlot) })
+    if ((!completed || failures.length > 0) && token !== null) {
+      const unreturnedToken = token
+      attemptCleanup(failures, () => { closeHandle(api, unreturnedToken, 'unreturned restricted token') })
+    }
+    if (completed && failures.length > 0) throw failures[0]
+  }
 }

@@ -104,6 +104,59 @@ it('keeps Notion tools hidden from an agent until it loads them, unless loading 
   expect(b.ctx.tools.get('mcp__notion__ping', other)).toBeDefined()
 })
 
+it('discovers Notion tools through bounded search before loading them for one agent', async () => {
+  const b = await fixture()
+  const agent = await b.agent()
+  const other = await b.agent()
+  const registration = vi.spyOn(b.ctx.mcpManager, 'register')
+  const plugin = b.mount({ toolLoading: 'search', toolSearchPageSize: 1, toolSearchMaxBytes: 256 })
+  await plugin.await()
+  expect(registration.mock.calls).toMatchObject([[
+    'notion', { toolLoading: 'search', toolSearchPageSize: 1, toolSearchMaxBytes: 256 },
+  ]])
+  registration.mockRestore()
+  await b.authorize()
+
+  for (const name of ['search_tools', 'load_tools']) {
+    expect(b.ctx.tools.get(`mcp__notion__${name}`, agent)).toBeDefined()
+  }
+  expect(b.ctx.tools.get('mcp__notion__ping', agent)).toBeUndefined()
+  let sequence = 0
+  const call = (name: string, args: Record<string, string | string[]> = {}) => executeToolFixture(b.ctx, {
+    callId: ToolCallId(`notion-search-${++sequence}`), name: `mcp__notion__${name}`, arguments: args,
+    signal: new AbortController().signal, agent,
+  })
+  const first = await call('search_tools')
+  expect(first).toMatchObject({
+    isError: false, value: { tools: [{ name: 'ping', description: 'Replies pong.' }], total: 2 },
+  })
+  if (first.isError || first.value === null || typeof first.value !== 'object' || Array.isArray(first.value)
+    || typeof first.value.nextCursor !== 'string') throw new Error('Expected a successful search page with a continuation')
+  expect(Buffer.byteLength(JSON.stringify(first.value), 'utf8')).toBeLessThanOrEqual(256)
+  const last = await call('search_tools', { cursor: first.value.nextCursor })
+  if (last.isError) throw new Error('Expected the final search page')
+  expect(last.value).toEqual({
+    tools: [{ name: 'reject', description: 'Echoes the request authorization in an error.' }], total: 2,
+  })
+  expect(Buffer.byteLength(JSON.stringify(last.value), 'utf8')).toBeLessThanOrEqual(256)
+  expect(b.ctx.tools.get('mcp__notion__ping', agent)).toBeUndefined()
+
+  expect(await call('load_tools', { tools: ['ping'] })).toMatchObject({
+    isError: false, value: 'Loaded: mcp__notion__ping.',
+  })
+  expect(b.ctx.tools.get('mcp__notion__ping', other)).toBeUndefined()
+  expect(await call('ping')).toMatchObject({
+    isError: false, value: { content: [{ type: 'text', text: 'pong' }] },
+  })
+
+  await plugin.dispose()
+  expect(b.view()).toBeUndefined()
+  for (const name of ['search_tools', 'load_tools', 'ping']) {
+    expect(b.ctx.tools.get(`mcp__notion__${name}`, agent)).toBeUndefined()
+  }
+  expect(await call('search_tools')).toMatchObject({ isError: true, error: { info: { code: 'UNKNOWN_TOOL' } } })
+})
+
 /** Read the account stream until a view satisfies the predicate. */
 async function until(
   stream: AsyncIterator<ConnectorAccountsView>, predicate: (view: ConnectorAccountsView) => boolean,

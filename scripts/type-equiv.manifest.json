@@ -1325,6 +1325,21 @@
     },
     {
       "doc": "docs/subsystems/filesystem.md",
+      "symbol": "FsCheckpointId",
+      "source": "packages/fs/fs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/filesystem.md",
+      "symbol": "FsCheckpointSummary",
+      "source": "packages/fs/fs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/filesystem.md",
+      "symbol": "FsCheckpointRollbackReport",
+      "source": "packages/fs/fs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/filesystem.md",
       "symbol": "FsObservation",
       "source": "packages/fs/fs/src/types.ts"
     },

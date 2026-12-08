@@ -30,6 +30,8 @@ import type { McpOAuthConfig } from './oauth-options.ts'
 import type {} from '@deepseek-ai/dsh-tools'
 
 export { createMcpToolDefinition } from './tools.ts'
+export { McpToolDirectory, McpCatalogError } from './catalog.ts'
+export type { McpCatalogConfig, McpCatalogServer, McpCatalogSearch, McpCatalogToolSchema, McpCatalogErrorCode, McpToolSearchPage } from './catalog.ts'
 export { McpLocalError, McpToolError } from './diagnostic.ts'
 export type { McpLocalErrorCode, McpToolErrorCode } from './diagnostic.ts'
 export type { McpResult, McpToolDefinitionOptions } from './tools.ts'
@@ -90,10 +92,14 @@ export interface StdioConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
-  /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
+  /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
   catalogDescriptionMaxLength: number
+  /** Maximum tools returned by one search page (default 20). */
+  toolSearchPageSize: number
+  /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
+  toolSearchMaxBytes: number
 }
 
 /** Config for connecting to an MCP server over Streamable HTTP (SSE). */
@@ -126,10 +132,14 @@ export interface StreamableHttpConfig {
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
-  /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
+  /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
   catalogDescriptionMaxLength: number
+  /** Maximum tools returned by one search page (default 20). */
+  toolSearchPageSize: number
+  /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
+  toolSearchMaxBytes: number
 }
 
 /** Configuration for one stdio or Streamable HTTP MCP server. */

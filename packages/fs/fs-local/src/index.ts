@@ -16,6 +16,11 @@ import z from '@deepseek-ai/schemastery'
 import { FileSystem, FsError, type FsVersion } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {
+  FsCheckpointId,
+  FsCheckpointRollbackReport,
+  FsCheckpointSummary,
+  FsCompanionMetadata,
+  FsCompanionMetadataRead,
   FsDeleteOutcome,
   FsMoveOutcome,
   FsDirEntry,
@@ -48,9 +53,23 @@ import {
   writeFileAtomic,
 } from './fsio.ts'
 import type { FsIoInternals, PathInfo } from './fsio.ts'
+import { CheckpointStore, resolveCheckpointConfig } from './checkpoints.ts'
+import type { CheckpointConfig, CheckpointInternals, ResolvedCheckpointConfig } from './checkpoints.ts'
+import { createWindowsMetadataBackend } from './metadata-win32.ts'
+import type { WindowsMetadataBackend } from './metadata-win32.ts'
+
+export type { CheckpointConfig, CheckpointInternals } from './checkpoints.ts'
 
 /** Configuration for the local filesystem backend. */
 export interface Config {
+  /** Enable optional NTFS companion metadata on Windows; defaults to false. */
+  metadataEnabled?: boolean
+  /** Maximum complete metadata record bytes, including its content digest; defaults to 65536. */
+  metadataMaxBytes?: number
+  /** Maximum primary-file bytes hashed for one metadata operation; defaults to 16 MiB. */
+  metadataMaxFileBytes?: number
+  /** Maximum named/unnamed streams inspected by one metadata read; defaults to 128. */
+  metadataMaxStreams?: number
   /** Base directory for relative paths. Defaults to `process.cwd()`. */
   cwd?: string
   /**
@@ -58,9 +77,11 @@ export interface Config {
    * runtime's safe allocation/decode maximum. Defaults to 10 MiB.
    */
   diffBasisMaxBytes?: number
+  /** Optional owner-scoped file checkpoints; disabled by default. */
+  checkpoints?: CheckpointConfig
 }
 
-type ResolvedConfig = Required<Config>
+type ResolvedConfig = Omit<Required<Config>, 'checkpoints'> & { checkpoints: ResolvedCheckpointConfig }
 const DEFAULT_DIFF_BASIS_MAX_BYTES = 10 * 1024 * 1024
 const MAX_DIFF_BASIS_BYTES = Math.min(
   bufferConstants.MAX_LENGTH,
@@ -98,14 +119,32 @@ export class LocalFileSystem extends FileSystem {
   }
 
   static Config: z<Config> = z.object({
+    metadataEnabled: z.boolean().default(false),
+    metadataMaxBytes: z.number().default(65536),
+    metadataMaxFileBytes: z.number().default(16 * 1024 * 1024),
+    metadataMaxStreams: z.number().default(128),
     cwd: z.string().default(process.cwd()),
     diffBasisMaxBytes: z.number().default(DEFAULT_DIFF_BASIS_MAX_BYTES),
+    checkpoints: z.object({
+      enabled: z.boolean().default(false),
+      maxFileBytes: z.number().default(16 * 1024 * 1024),
+      maxTotalBytes: z.number().default(64 * 1024 * 1024),
+      maxFiles: z.number().default(64),
+      maxCheckpoints: z.number().default(8),
+      ttlMs: z.number().default(30 * 60 * 1000),
+    }).default({}),
   })
 
   /** Validated config (schemastery applied the defaults before construction). */
   readonly config: ResolvedConfig
   /** Test hook forwarded to fsio for atomic-publication boundaries. */
   internals: FsIoInternals = {}
+  /** Native and deterministic boundaries used by checkpoint tests and recorded fixtures. */
+  checkpointInternals: CheckpointInternals = {}
+  /** Native-boundary overrides for cross-platform metadata verification; never populated by configuration. */
+  metadataInternals: { platform?: NodeJS.Platform; backend?: WindowsMetadataBackend } = {}
+  private readonly checkpointStore: CheckpointStore
+  private readonly metadataBackend: WindowsMetadataBackend = createWindowsMetadataBackend()
   /** Per-targetKey tail promise: serializes mutating ops so the read→guard→write
    * window can't interleave, making concurrent writes/edits deterministically
    * ordered (one wins, the rest see the new version and reject as stale). */
@@ -113,18 +152,90 @@ export class LocalFileSystem extends FileSystem {
 
   constructor(ctx: Context, config: Config) {
     super(ctx)
-    const resolved = config as ResolvedConfig
+    const resolved = { ...config, checkpoints: resolveCheckpointConfig(config.checkpoints),
+      metadataEnabled: config.metadataEnabled ?? false, metadataMaxBytes: config.metadataMaxBytes ?? 65536,
+      metadataMaxFileBytes: config.metadataMaxFileBytes ?? 16 * 1024 * 1024, metadataMaxStreams: config.metadataMaxStreams ?? 128,
+    } as ResolvedConfig
     if (!Number.isSafeInteger(resolved.diffBasisMaxBytes)
       || resolved.diffBasisMaxBytes <= 0
       || resolved.diffBasisMaxBytes > MAX_DIFF_BASIS_BYTES) {
       throw new Error(`fs-local: diffBasisMaxBytes must be a positive safe integer no greater than ${MAX_DIFF_BASIS_BYTES}`)
     }
     this.config = resolved
+    for (const field of ['metadataMaxBytes', 'metadataMaxFileBytes', 'metadataMaxStreams'] as const) {
+      if (!Number.isSafeInteger(resolved[field]) || resolved[field] <= 0) throw new Error(`fs-local: ${field} must be a positive safe integer`)
+    }
+    if (resolved.metadataMaxBytes > MAX_DIFF_BASIS_BYTES) throw new Error('fs-local: metadataMaxBytes exceeds the safe allocation limit')
+    this.checkpointStore = new CheckpointStore(resolved.checkpoints, () => this.checkpointInternals)
+    ctx.effect(() => () => this.checkpointStore.dispose())
   }
 
-  /** Run one mutation under the same lock ordering as multi-target operations. */
-  private withLock<T>(targetKey: string, op: () => Promise<T>): Promise<T> {
-    return this.withLocks([targetKey], op)
+  override get supportsCheckpoints(): boolean {
+    return this.config.checkpoints.enabled
+  }
+
+  override get supportsCompanionMetadata(): boolean {
+    return this.config.metadataEnabled && (this.metadataInternals.platform ?? process.platform) === 'win32'
+  }
+
+  override readCompanionMetadata(target: FsTarget, signal?: AbortSignal): Promise<FsCompanionMetadataRead> {
+    return this.withLocks([target.targetKey], async () => {
+      if (!this.supportsCompanionMetadata) throw new FsError('NTFS companion metadata is not enabled on this host', 'FS_METADATA_UNAVAILABLE')
+      if (signal?.aborted) throw new FsError('companion metadata read aborted', 'FS_ABORTED')
+      const info = await this.requireFile(target, undefined, 'read companion metadata from')
+      return (this.metadataInternals.backend ?? this.metadataBackend).read(target.targetKey, info.version, this.metadataLimits(), signal)
+    })
+  }
+
+  override writeCompanionMetadata(target: FsTarget, metadata: FsCompanionMetadata | null,
+    expected?: { version: FsVersion }, signal?: AbortSignal): Promise<{ version: FsVersion }> {
+    return this.withLocks([target.targetKey], async () => {
+      if (!this.supportsCompanionMetadata) throw new FsError('NTFS companion metadata is not enabled on this host', 'FS_METADATA_UNAVAILABLE')
+      if (signal?.aborted) throw new FsError('companion metadata write aborted', 'FS_ABORTED')
+      const info = await this.requireFile(target, expected, 'write companion metadata to')
+      await (this.metadataInternals.backend ?? this.metadataBackend)
+        .write(target.targetKey, info.version, metadata, this.metadataLimits(), signal)
+      return { version: this.versionAfterWrite(await probe(target.targetKey), target) }
+    })
+  }
+
+  private metadataLimits(): { maxBytes: number; maxFileBytes: number; maxStreams: number } {
+    return { maxBytes: this.config.metadataMaxBytes,
+      maxFileBytes: this.config.metadataMaxFileBytes, maxStreams: this.config.metadataMaxStreams }
+  }
+
+  override captureChanges<T>(owner: object, action: () => Promise<T>): Promise<{ value: T; checkpoint?: FsCheckpointSummary }> {
+    return this.checkpointStore.capture(owner, action)
+  }
+
+  override listCheckpoints(owner: object): Promise<FsCheckpointSummary[]> {
+    return this.checkpointStore.list(owner)
+  }
+
+  override rollbackCheckpoint(owner: object, id: FsCheckpointId, signal?: AbortSignal,
+    sandboxPolicy?: Parameters<FileSystem['rollbackCheckpoint']>[3]): Promise<FsCheckpointRollbackReport> {
+    return this.checkpointStore.rollback(owner, id,
+      (targets, action) => this.withLocks(targets.map(target => target.targetKey), action),
+      targets => this.authorizeCheckpointRestore(targets, sandboxPolicy), signal)
+  }
+
+  /**
+   * Reauthorize restoration immediately before the checkpoint's target locks are acquired.
+   * @param targets - exact original targets retained by the checkpoint.
+   * @param sandboxPolicy - current restore call's policy; the bare provider does not confine it.
+   */
+  protected authorizeCheckpointRestore(targets: readonly FsTarget[], sandboxPolicy: Parameters<FileSystem['rollbackCheckpoint']>[3]): Promise<void> {
+    void targets
+    void sandboxPolicy
+    return Promise.resolve()
+  }
+
+  private withMutation<T>(targets: readonly FsTarget[],
+    action: (captured: readonly (FsVersion | undefined)[] | undefined) => Promise<T>,
+    published: (value: T, before: readonly (FsVersion | undefined)[]) => readonly (FsVersion | undefined)[],
+    signal?: AbortSignal): Promise<T> {
+    return this.checkpointStore.mutation(targets,
+      run => this.withLocks(targets.map(target => target.targetKey), run), action, published, signal)
   }
 
   /** Acquire distinct keys in lexical order and release inner locks before outer locks. */
@@ -221,8 +332,8 @@ export class LocalFileSystem extends FileSystem {
     expected?: FsWriteIntent,
     signal?: AbortSignal,
   ): Promise<FsWriteOutcome> {
-    return this.withLock(target.targetKey, async () => {
-      const existing = await this.writeTarget(target, expected)
+    return this.withMutation([target], async (captured) => {
+      const existing = await this.writeTarget(target, expected, captured)
 
       // Capture an optional contextual-diff basis before the write. The bounded
       // reader checks the opened file itself, so an external replacement after
@@ -235,7 +346,7 @@ export class LocalFileSystem extends FileSystem {
         ? await readTextForDiff(target.targetKey, this.config.diffBasisMaxBytes, signal)
         : null
       await writeFileAtomic(target.targetKey, content, existing?.mode, signal, this.internals,
-        { displayPath: target.displayPath, createIfAbsent: expected?.kind === 'createIfAbsent' })
+        { displayPath: target.displayPath, createIfAbsent: expected?.kind === 'createIfAbsent' || (captured !== undefined && captured[0] === undefined) })
       const after = await probe(target.targetKey)
       return {
         operation: existing ? 'update' : 'create',
@@ -246,7 +357,7 @@ export class LocalFileSystem extends FileSystem {
         // is a storage detail the applied-hunk diff ignores.
         after: normalizeLineEndings(content),
       }
-    })
+    }, result => [result.version], signal)
   }
 
   override async writeBytes(
@@ -255,16 +366,16 @@ export class LocalFileSystem extends FileSystem {
     expected?: FsWriteIntent,
     signal?: AbortSignal,
   ): Promise<FsWriteBytesOutcome> {
-    return this.withLock(target.targetKey, async () => {
-      const existing = await this.writeTarget(target, expected)
+    return this.withMutation([target], async (captured) => {
+      const existing = await this.writeTarget(target, expected, captured)
       await writeFileAtomic(target.targetKey, data, existing?.mode, signal, this.internals,
-        { displayPath: target.displayPath, createIfAbsent: expected?.kind === 'createIfAbsent' })
+        { displayPath: target.displayPath, createIfAbsent: expected?.kind === 'createIfAbsent' || (captured !== undefined && captured[0] === undefined) })
       const after = await probe(target.targetKey)
       return {
         operation: existing ? 'update' : 'create',
         version: this.versionAfterWrite(after, target),
       }
-    })
+    }, result => [result.version], signal)
   }
 
   override async editText(
@@ -273,8 +384,9 @@ export class LocalFileSystem extends FileSystem {
     expected?: { version: FsVersion },
     signal?: AbortSignal,
   ): Promise<FsEditOutcome> {
-    return this.withLock(target.targetKey, async () => {
+    return this.withMutation([target], async (captured) => {
       const existing = await probe(target.targetKey)
+      this.checkCapturedVersion(target, existing, captured)
       // Stale guard before literal matching: an edit based on an old read reports
       // FS_STALE_VERSION, not FS_EDIT_NOT_FOUND/FS_AMBIGUOUS_EDIT against newer content.
       // Missing targets use the same stale code on guarded and unconditional edit paths.
@@ -300,31 +412,31 @@ export class LocalFileSystem extends FileSystem {
         before: original.content,
         after: edited.content,
       }
-    })
+    }, result => [result.version], signal)
   }
 
   override async patchText(
     target: FsTarget, hunks: readonly PatchHunk[], expected?: { version: FsVersion }, signal?: AbortSignal,
   ): Promise<FsEditOutcome> {
-    return this.withLock(target.targetKey, async () => {
-      const existing = await this.requireFile(target, expected, 'patch')
+    return this.withMutation([target], async (captured) => {
+      const existing = await this.requireFile(target, expected, 'patch', captured)
       const original = await readForEdit(target.targetKey, target.displayPath, signal)
       const after = this.patchContent(target, original.content, hunks)
       await writeFileAtomic(target.targetKey, restoreLineEndings(after, original.lineEndings), existing.mode, signal, this.internals,
         { displayPath: target.displayPath })
       return { version: this.versionAfterWrite(await probe(target.targetKey), target), before: original.content, after }
-    })
+    }, result => [result.version], signal)
   }
 
   override async deleteFile(target: FsTarget, expected?: { version: FsVersion }, signal?: AbortSignal): Promise<FsDeleteOutcome> {
-    return this.withLock(target.targetKey, async () => {
-      await this.requireFile(target, expected, 'delete')
+    return this.withMutation([target], async (captured) => {
+      await this.requireFile(target, expected, 'delete', captured)
       const before = await readTextForDiff(target.targetKey, this.config.diffBasisMaxBytes, signal)
       await this.internals.inspectBeforeMutation?.(target)
       if (signal?.aborted) throw new FsError('delete aborted', 'FS_ABORTED')
       await removeFile(target.targetKey, target.displayPath, this.internals)
       return { before }
-    })
+    }, () => [undefined], signal)
   }
 
   override async moveFile(
@@ -333,9 +445,9 @@ export class LocalFileSystem extends FileSystem {
     if (source.targetKey === destination.targetKey) {
       throw new FsError(`cannot move "${source.displayPath}" to itself`, 'FS_SAME_TARGET')
     }
-    return this.withLocks([source.targetKey, destination.targetKey], async () => {
-      const sourceInfo = await this.requireFile(source, options.expectedSource, 'move')
-      const existing = await this.writeTarget(destination, options.expectedDestination)
+    return this.withMutation([source, destination], async (captured) => {
+      const sourceInfo = await this.requireFile(source, options.expectedSource, 'move', captured)
+      const existing = await this.writeTarget(destination, options.expectedDestination, captured, 1)
       const original = await readForEdit(source.targetKey, source.displayPath, signal)
       const after = options.hunks === undefined ? original.content : this.patchContent(source, original.content, options.hunks)
       const content = restoreLineEndings(after, original.lineEndings)
@@ -346,7 +458,7 @@ export class LocalFileSystem extends FileSystem {
       // After this checkpoint, complete both effects and report them even if cancellation arrives.
       await writeFileAtomic(destination.targetKey, content, sourceInfo.mode, undefined, this.internals, {
         displayPath: destination.displayPath,
-        createIfAbsent: options.expectedDestination?.kind === 'createIfAbsent',
+        createIfAbsent: options.expectedDestination?.kind === 'createIfAbsent' || (captured !== undefined && captured[1] === undefined),
         existingDestination: existing !== null,
       })
       const outcome: FsWriteOutcome = {
@@ -362,11 +474,20 @@ export class LocalFileSystem extends FileSystem {
         return { sourceBefore, destination: outcome, sourceDeleted: false, sourceFailure: { code: error.code, message: error.message } }
       }
       return { sourceBefore, destination: outcome, sourceDeleted: true }
-    })
+    }, (result, before) => [result.sourceDeleted ? undefined : before[0], result.destination.version], signal)
   }
 
-  private async writeTarget(target: FsTarget, expected?: FsWriteIntent): Promise<PathInfo | null> {
+  private checkCapturedVersion(target: FsTarget, existing: PathInfo | null,
+    captured: readonly (FsVersion | undefined)[] | undefined, index = 0): void {
+    if (captured !== undefined && existing?.version !== captured[index]) {
+      throw new FsError(`cannot modify "${target.displayPath}": file changed after its checkpoint was captured`, 'FS_CHECKPOINT_CONFLICT')
+    }
+  }
+
+  private async writeTarget(target: FsTarget, expected?: FsWriteIntent,
+    captured?: readonly (FsVersion | undefined)[], index = 0): Promise<PathInfo | null> {
     const existing = await probe(target.targetKey)
+    this.checkCapturedVersion(target, existing, captured, index)
     if (existing && existing.type !== 'file') {
       throw new FsError(`cannot write "${target.displayPath}": not a regular file`, 'FS_NOT_REGULAR_FILE')
     }
@@ -386,8 +507,10 @@ export class LocalFileSystem extends FileSystem {
     return existing
   }
 
-  private async requireFile(target: FsTarget, expected: { version: FsVersion } | undefined, verb: string): Promise<PathInfo> {
+  private async requireFile(target: FsTarget, expected: { version: FsVersion } | undefined,
+    verb: string, captured?: readonly (FsVersion | undefined)[]): Promise<PathInfo> {
     const existing = await probe(target.targetKey)
+    this.checkCapturedVersion(target, existing, captured)
     if (!existing) throw new FsError(`cannot ${verb} "${target.displayPath}": file changed since it was read`, 'FS_STALE_VERSION')
     if (existing.type !== 'file') throw new FsError(`cannot ${verb} "${target.displayPath}": not a regular file`, 'FS_NOT_REGULAR_FILE')
     if (expected && existing.version !== expected.version) {

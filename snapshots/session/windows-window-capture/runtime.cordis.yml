@@ -1,0 +1,17 @@
+# Substitute only the external Windows processes, keeping the connector and attachment store real.
+- insert:
+    - id: windows-capture-fixture-group
+      name: cordis:group
+      group: true
+      isolate:
+        subprocess: true
+      config:
+        - id: windows-capture-process-fixture
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/uia/subprocess.ts'
+          config:
+            recordCaptures: true
+        - id: windows-desktop
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/uia/desktop.ts'
+          config:
+            capture:
+              enabled: true

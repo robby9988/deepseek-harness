@@ -262,6 +262,34 @@ describe('registration', () => {
     expect(glob?.description).toContain('sampled across top-level entries')
   })
 
+  it('keeps the default glob schema free of optional index controls', async () => {
+    const { ctx } = await setup()
+    const glob = ctx.tools.get('glob')!
+    expect(Object.keys(glob.parameters.properties!)).toEqual(['pattern', 'path'])
+    expect(glob.output.schema).toEqual({
+      type: 'object', additionalProperties: false,
+      properties: { root: { type: 'string' }, paths: { type: 'array', items: { type: 'string' } } },
+      required: ['root', 'paths'],
+    })
+    expect(glob.description).toBe('Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. '
+      + 'Returns up to 100 paths in modification-time order; a larger result is sampled across top-level entries '
+      + 'and reports where the complete list was saved.')
+  })
+
+  it('advertises index staleness and live enumeration only when Everything is configured', async () => {
+    const { ctx, subprocess } = await setup({ config: { everythingExecutable: 'C:\\tools\\es.exe' } })
+    const glob = ctx.tools.get('glob')!
+    expect(Object.keys(glob.parameters.properties!)).toEqual(['pattern', 'path', 'fresh'])
+    expect(glob.output.schema).toMatchObject({ properties: { indexed: { type: 'boolean' } } })
+    expect(glob.description).toContain('omits newly created files; use fresh=true for live enumeration')
+    subprocess.handler = () => runResult('a.ts\n')
+    const result = await call(ctx, 'glob', { pattern: '*.ts', fresh: true })
+    expect(result.isError).not.toBe(true)
+    expect(text(result)).toBe('a.ts')
+    expect(subprocess.spawns).toHaveLength(1)
+    expect(subprocess.spawns[0]?.argv[0]).toBe(await resolveRgPath())
+  })
+
   it('declares glob and grep parallel-safe', async () => {
     const { ctx } = await setup()
     expect(ctx.tools.get('glob')?.isConcurrencySafe?.({ pattern: '*.ts' })).toBe(true)
