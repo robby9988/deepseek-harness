@@ -8,6 +8,8 @@ mod notifications_binding;
 #[cfg(windows)]
 mod notifications_windows;
 mod ocr;
+#[cfg(windows)]
+mod package_identity;
 #[cfg(not(test))]
 pub use notifications_binding::{NativeNotificationSession, notifications_access};
 mod types;

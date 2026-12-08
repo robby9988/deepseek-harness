@@ -2,8 +2,8 @@
 
 use crate::capture::{CaptureDeadline, CaptureFailure, CaptureRequest};
 use crate::ocr::{OcrOptions, OcrValue, OcrWord, failure, push_word};
+use crate::package_identity::has_package_identity;
 use std::time::Instant;
-use windows::ApplicationModel::Package;
 use windows::Globalization::Language;
 use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapDecoder, BitmapPixelFormat};
 use windows::Media::Ocr::OcrEngine;
@@ -27,13 +27,15 @@ impl Drop for Apartment {
 }
 
 pub(crate) fn supported() -> bool {
+    if !has_package_identity() {
+        return false;
+    }
     let Ok(_apartment) = Apartment::new() else {
         return false;
     };
-    Package::Current().is_ok()
-        && OcrEngine::AvailableRecognizerLanguages()
-            .and_then(|languages| languages.Size())
-            .is_ok_and(|count| count > 0)
+    OcrEngine::AvailableRecognizerLanguages()
+        .and_then(|languages| languages.Size())
+        .is_ok_and(|count| count > 0)
 }
 
 fn native(error: windows::core::Error) -> CaptureFailure {
@@ -50,13 +52,13 @@ pub(crate) fn recognize(
     request: CaptureRequest,
     options: OcrOptions,
 ) -> Result<OcrValue, CaptureFailure> {
-    let _apartment = Apartment::new().map_err(native)?;
-    Package::Current().map_err(|_| {
-        failure(
+    if !has_package_identity() {
+        return Err(failure(
             "UNAVAILABLE",
             "Windows CPU OCR requires a packaged desktop process.",
-        )
-    })?;
+        ));
+    }
+    let _apartment = Apartment::new().map_err(native)?;
     let engine = match &options.language {
         Some(tag) => OcrEngine::TryCreateFromLanguage(
             &Language::CreateLanguage(&HSTRING::from(tag)).map_err(native)?,

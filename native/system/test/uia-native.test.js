@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
@@ -147,6 +147,24 @@ test('native UIA session construction and idempotent close never inspect the des
   assert.equal(reply.value, undefined);
   assert.equal(reply.error?.code, 'UIA_DISPOSED');
   actionFailed(api.invoke('expired', 'expired'), 'UIA_DISPOSED');
+});
+
+test('an unpackaged host can repeat OCR and notification availability probes', { skip: windowsOnly, timeout: 15_000 }, () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    import { ocrSupported } from '@deepseek-ai/node-addon-system/ocr';
+    import { notificationsAccess } from '@deepseek-ai/node-addon-system/notifications';
+    for (let count = 0; count < 2; count++) {
+      assert.equal(ocrSupported(), false);
+      assert.equal(notificationsAccess(), 'unavailable');
+    }
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
+    cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8', timeout: 10_000, windowsHide: true,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test('native UIA bounded tree and actions use only the owned Win32 fixture', { skip: fixtureOnly, timeout: 90_000 }, async (t) => {

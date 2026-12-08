@@ -18,4 +18,4 @@ kind: "package-library"
 
 C 与 Rust 源码随包分发以供审计。参见工作区[架构](../../docs/architecture.md)、[支持矩阵](../../docs/support-matrix.md)和 [CLI 约定](../../docs/cli-contract.md)。
 
-独立的 `./ocr` 入口提供对明确窗口或裁切区域的本地纯文本识别；`./notifications` 提供权限探测和由调用方拥有的有界新通知订阅。两者均要求包标识和受管进程截止时间。导入不会加载扩展或申请权限。[桌面读取参考](../../docs/desktop-reads/README.zh.md)定义其执行与授权要求。
+独立的 `./ocr` 入口提供对明确窗口或裁切区域的本地纯文本识别；`./notifications` 提供权限探测和由调用方拥有的有界新通知订阅。两者均要求包标识和受管进程截止时间。没有包标识时，`ocrSupported()` 返回 `false`，`notificationsAccess()` 返回 `unavailable`，两者均在激活 WinRT 前返回。导入不会加载扩展或申请权限。[桌面读取参考](../../docs/desktop-reads/README.zh.md)定义其执行与授权要求。

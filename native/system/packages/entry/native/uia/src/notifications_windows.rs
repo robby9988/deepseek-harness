@@ -1,9 +1,9 @@
 //! A persistent WinRT subscription on one MTA. Callbacks enqueue ids, never invoke JavaScript.
 use crate::notifications::{self, NotificationEvent, NotificationOptions};
+use crate::package_identity::has_package_identity;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
-use windows::ApplicationModel::Package;
 use windows::Foundation::TypedEventHandler;
 use windows::UI::Notifications::Management::{
     UserNotificationListener, UserNotificationListenerAccessStatus,
@@ -29,12 +29,12 @@ impl Drop for Apartment {
 }
 
 pub(crate) fn access() -> String {
+    if !has_package_identity() {
+        return "unavailable".into();
+    }
     let Ok(_apartment) = Apartment::new() else {
         return "unavailable".into();
     };
-    if Package::Current().is_err() {
-        return "unavailable".into();
-    }
     let Ok(listener) = UserNotificationListener::Current() else {
         return "unavailable".into();
     };
@@ -58,9 +58,11 @@ pub(crate) struct WindowsNotifications {
 
 impl WindowsNotifications {
     pub(crate) fn new(options: NotificationOptions) -> Result<Self, String> {
+        if !has_package_identity() {
+            return Err("Notifications require package identity.".into());
+        }
         let apartment =
             Apartment::new().map_err(|_| "Cannot initialize notification apartment.")?;
-        Package::Current().map_err(|_| "Notifications require package identity.")?;
         let listener = UserNotificationListener::Current()
             .map_err(|_| "Notification listener unavailable.")?;
         if listener
