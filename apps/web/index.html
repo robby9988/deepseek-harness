@@ -15,8 +15,8 @@
         position: fixed;
         inset: 0;
         z-index: 9999;
-        background: var(--dsh-boot-bg, #F6F4EF);
-        color: #171715;
+        background: var(--dsh-boot-bg, #F5F0E4);
+        color: #1A1D24;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
         display: flex;
         flex-direction: column;
@@ -26,7 +26,7 @@
         user-select: none;
       }
       body[data-ds-dark-theme] #dsh-boot-curtain {
-        color: #EFECE5;
+        color: #EDEAE4;
       }
       #dsh-boot-curtain.dsh-boot-done {
         opacity: 0;
@@ -61,7 +61,13 @@
       .dsh-boot-rail-fill {
         height: 100%;
         width: 0%;
-        background: #4D6BFE;
+        background: #1D3E7A;
+      }
+      body[data-ds-dark-theme] .dsh-boot-rail-fill {
+        background: #D1363A;
+        animation: dshBootSweep 1400ms cubic-bezier(0.22, 1, 0.36, 1) 120ms forwards;
+      }
+      .dsh-boot-rail-fill {
         animation: dshBootSweep 1400ms cubic-bezier(0.22, 1, 0.36, 1) 120ms forwards;
       }
       @keyframes dshBootSweep {
@@ -197,8 +203,8 @@
                     else ctx.lineTo(x, baseY + dy)
                   }
                   ctx.strokeStyle = row === 2
-                    ? (dark ? 'rgba(99,143,255,0.26)' : 'rgba(39,84,212,0.18)')
-                    : (dark ? 'rgba(239,236,229,0.09)' : 'rgba(23,23,21,0.08)')
+                    ? (dark ? 'rgba(239,83,88,0.28)' : 'rgba(29,62,122,0.20)')
+                    : (dark ? 'rgba(237,234,228,0.09)' : 'rgba(26,29,36,0.08)')
                   ctx.lineWidth = row === 2 ? 1.25 : 0.9
                   ctx.stroke()
                 }
@@ -209,7 +215,7 @@
                   if (rp.a < 0.02) { ripples.splice(i, 1); continue }
                   ctx.beginPath()
                   ctx.arc(rp.x * W, rp.y * H, rp.r * Math.max(W, H) * 0.55, 0, Math.PI * 2)
-                  ctx.strokeStyle = dark ? `rgba(99,143,255,${rp.a * 0.65})` : `rgba(39,84,212,${rp.a * 0.55})`
+                  ctx.strokeStyle = dark ? `rgba(239,83,88,${rp.a * 0.65})` : `rgba(29,62,122,${rp.a * 0.55})`
                   ctx.lineWidth = 1.2
                   ctx.stroke()
                 }
@@ -222,12 +228,12 @@
                 const wx = whale.x * W, wy = whale.y * H
                 ctx.beginPath()
                 ctx.arc(wx, wy, 12 + Math.sin(t * 2.2) * 2.2, 0, Math.PI * 2)
-                ctx.strokeStyle = 'rgba(77,107,254,0.25)'
+                ctx.strokeStyle = dark ? 'rgba(239,83,88,0.28)' : 'rgba(29,62,122,0.25)'
                 ctx.lineWidth = 1
                 ctx.stroke()
                 ctx.beginPath()
                 ctx.arc(wx, wy, 4.2, 0, Math.PI * 2)
-                ctx.fillStyle = '#4D6BFE'
+                ctx.fillStyle = dark ? '#D1363A' : '#1D3E7A'
                 ctx.fill()
               }
             }
