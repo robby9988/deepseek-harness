@@ -204,31 +204,15 @@ This is an automatically generated checkpoint condensing an earlier span of the 
 
 ```markdown
 Condense the conversation ABOVE into a structured checkpoint so another model can resume without losing essential context.
-Keep every Markdown heading below in exact order, using terse bullets (write "(none)" if empty):
 
-## Primary Request and Intent
-- [original and evolving goals; quote exact wording where critical]
-## Key Technical Concepts
-- [stack, patterns, conventions]
-## Files and Code
-- [exact path: role, key changes/snippets]
-## Errors and Fixes
-- [error -> fix and user feedback]
-## Pending Jobs
-- [uncompleted requested work]
-## Current Work
-- [exact work in progress]
-## Next Step
-- [single immediate next action, or "(none)"]
-## Critical Context
-- [decisions and rationale, constraints, preferences, open questions, required data]
+Use terse English bullets organized around the work at hand. Cover:
+- The user’s goals, constraints, preferences, and corrections. Quote exact wording where it matters.
+- Current work, key decisions and rationale, relevant files and code, and errors and fixes.
+- Pending requests, open questions, and the next action.
 
-Rules:
-- Write concise English engineering prose. Preserve exact file paths, commands, error strings, identifiers, numeric values, function signatures, and syntax fragments.
-- Capture user feedback and explicit instructions faithfully, especially corrections.
-- Do NOT mention this summarization request or that the context was compacted.
-- Output only the checkpoint text: do not call any tool or take any other action.
-- If the conversation already contains a <compacted-summary> block, it is a PRIOR checkpoint. Do not copy it forward verbatim: preserve still-true facts, drop stale ones, and merge newer information into a single consolidated summary under the same structure.
+Preserve exact paths, commands, error strings, identifiers, numeric values, function signatures, and syntax.
+Merge still-current facts from any earlier <compacted-summary> with newer information. Drop stale facts.
+Return only the checkpoint. Do not call tools, take other actions, or mention the compaction.
 ```
 
 #### Token 影响

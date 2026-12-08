@@ -1542,7 +1542,7 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         expect(continuationMessages[0]?.id).not.toBe(initialMessages[0]?.id)
         expect(summaryMessages.slice(0, -1)).toEqual(initialMessages)
         expect(summaryMessages.at(-1)).toMatchObject({ role: 'user', content: [{
-          type: 'text', text: expect.stringContaining('Condense the conversation ABOVE into a structured checkpoint'),
+          type: 'text', text: expect.stringContaining('Use terse English bullets organized around the work at hand.'),
         }] })
         const continuationBlocks = continuationMessages.flatMap(message => message.content as JsonObject[])
         expect(continuationBlocks).toEqual(expect.arrayContaining(summary.data.summary))
