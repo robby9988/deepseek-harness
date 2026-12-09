@@ -5,9 +5,9 @@ description: Use when reviewing a pull request in the deepseek-harness repo — 
 
 # Reviewing a DeepSeek-Harness PR
 
-**This skill is guidance, not a complete checklist.** Verify and fetch the PR's live base and exact head, then run `pnpm --silent run change-scope --base <verified-base-ref> --head <verified-head-ref>` before reading the diff and enough surrounding code to understand the design. The report identifies paths and dirty layers but does not replace semantic review. Re-establish the base and rerun it after a retarget or merge. Prioritize correctness, lifecycle, security, and broken required behavior over style; a short review with one substantiated blocker is better than a list of nits.
+**This skill is guidance, not a complete checklist.** Run deterministic gates before prose review: verify and fetch the PR's live base and exact head, run `pnpm --silent run change-scope --base <verified-base-ref> --head <verified-head-ref>`, and inspect the green/red status of applicable `verify-*`, typecheck, lint, and test/snapshot gates first. Never spend review tokens re-checking or reporting invariants a green gate already enforces. Re-establish the base and rerun `change-scope` after a retarget or merge. Prioritize correctness, lifecycle, security, and broken required behavior over style; a short review with one empirically substantiated blocker beats a list of speculative nits.
 
-**Read the requirements before judging the diff.** Map the changed paths to the artifacts below, open each owning page from [Sources of truth](#sources-of-truth), and only then read the diff against those requirements. Judging a diff against memory of the rules is how a violation passes review.
+**Load only the owning requirements for the dirty layers.** Map the paths reported by `change-scope` to the matching pages in [Sources of truth](#sources-of-truth) and read those owning pages before judging the diff—do not preload unrelated docs or judge from memory. Spend remaining review budget on empirical falsification (repros, boundary probes, and negative controls) rather than abstract style commentary.
 
 ## Sources of truth
 
@@ -39,6 +39,8 @@ description: Use when reviewing a pull request in the deepseek-harness repo — 
 6. **Client UI copy is locale-owned.** Reject product text embedded in JSX, templates, helper returns, accessibility attributes, or primitive defaults. Require typed dictionary keys, the standard `t` seat or explicit localized props, `verify-client-ui-i18n`, and behavior evidence in each affected locale; preserve user/model/wire data and code tokens verbatim.
 
 ## Manual checks
+
+- **Empirical falsification first:** before raising a speculative concern on lifecycle, concurrency, error containment, persistence compatibility, or bypass paths, try to construct a concrete reproduction, failing test case, or exact counterexample against the changed code. Drop unverified style or YAGNI nits; escalate only findings backed by executed evidence or a directly traced invariant break.
 
 - **UI review coverage:** apply the [UI change workflow](../dsh-client-ui-ux/SKILL.md#required-review-loop) to the cumulative visible diff. Verify its [minimum checks](../dsh-client-ui-ux/SKILL.md#minimum-checks-for-affected-ui) for the changed properties and consumers. Missing required inspection remains a gap; missing optional reports does not. Do not demand full-audit records for ordinary changes. Recheck only new interactions or invalidated evidence. Existing tests, GUI GIFs and designer/product approval remain required under their original triggers.
 - **Intent and interface contracts:** trace both sides of every changed interface. Confirm the implementation matches the PR and any Agent Note, including errors, cancellation, ownership, and disposal.
