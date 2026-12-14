@@ -231,6 +231,11 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
     expectedFinalResponse: 'MCP_MANAGER_OK',
     mcpDemo: { oauthCredentialKeys: ['mcp-client/linear'], calls: ['ping', 'ping'] },
   },
+  'mcp-first-use': {
+    patches: [fileURLToPath(new URL('./mcp-first-use/runtime.cordis.yml', import.meta.url))],
+    expectedFinalResponse: 'MCP_FIRST_USE_OK',
+    mcpDemo: { oauthCredentialKeys: ['mcp-client/linear'], calls: ['ping', 'ping'] },
+  },
   'tool-scheduler-recovery': {
     patches: [fileURLToPath(new URL('./tool-scheduler-recovery/runtime.cordis.yml', import.meta.url))],
   },

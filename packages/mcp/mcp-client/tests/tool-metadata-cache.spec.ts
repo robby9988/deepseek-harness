@@ -38,6 +38,18 @@ it('admits the exact UTF-8 byte limit and drops an oversized replacement', () =>
   expect(smaller.get()).toBeUndefined()
 })
 
+it('drops an existing snapshot when replacement metadata cannot be serialized', () => {
+  const properties: NonNullable<Tool['inputSchema']['properties']> = {}
+  properties.self = properties
+  const replacement: Tool[] = [{ name: 'unserializable', inputSchema: { type: 'object', properties } }]
+  const cache = new ToolMetadataCache(100, 1_048_576)
+  cache.set(tools, cache.revision)
+
+  cache.set(replacement, cache.revision)
+
+  expect(cache.get()).toBeUndefined()
+})
+
 it('clears the snapshot and rejects results from an invalidated request without replacing a newer snapshot', () => {
   const cache = new ToolMetadataCache(100, 1_048_576)
   const before = cache.revision

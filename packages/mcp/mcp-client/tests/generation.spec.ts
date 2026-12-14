@@ -6,7 +6,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { Client, InMemoryTransport, type Transport } from '@modelcontextprotocol/client'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -29,15 +29,21 @@ const config: Config = {
   toolMetadataCacheTtlMs: 0, toolMetadataCacheMaxBytes: 1_048_576,
 }
 
-async function onDemandConnection() {
+async function toolContext() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   ctx.tools.setRoot(new NativeToolRegistry())
+  return ctx
+}
+
+async function onDemandConnection() {
+  const ctx = await toolContext()
   const server = new McpServer({ name: 'fixture', version: '1' })
   server.registerTool('ping', { inputSchema: z.object({}) }, async () => ({ content: [] }))
+  server.registerTool('connect', { inputSchema: z.object({}) }, async () => ({ content: [] }))
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const serving = serveStdio(() => server, { transport: serverTransport })
   mockTransport.mockReturnValue(clientTransport)
@@ -57,7 +63,8 @@ it('defers transport startup until the explicit connect tool is called', async (
   const { ctx, status } = await onDemandConnection()
   expect(mockTransport).not.toHaveBeenCalled()
   expect(status.current()).toEqual({ state: 'idle' })
-  expect(ctx.tools.get('mcp__fixture__connect')).toBeDefined()
+  const control = ctx.tools.get('mcp__fixture__connect')
+  expect(control).toBeDefined()
   expect(ctx.tools.get('mcp__fixture__ping')).toBeUndefined()
 
   const result = await executeToolFixture(ctx, {
@@ -66,7 +73,8 @@ it('defers transport startup until the explicit connect tool is called', async (
   })
   expect(result).toMatchObject({ isError: false })
   expect(mockTransport).toHaveBeenCalledOnce()
-  expect(status.current()).toMatchObject({ state: 'connected' })
+  expect(status.current()).toMatchObject({ state: 'connected', toolCount: 1 })
+  expect(ctx.tools.get('mcp__fixture__connect')).toBe(control)
   expect(ctx.tools.get('mcp__fixture__ping')).toBeDefined()
 })
 
@@ -108,6 +116,31 @@ it('removes an idle connect control on supervisor disposal without starting a tr
   expect(ctx.tools.getAll()).toEqual([])
   expect(status.registers(control)).toBe(false)
   expect(status.current()).toEqual({ state: 'closed', result: { closeConfirmed: true } })
+  expect(mockTransport).not.toHaveBeenCalled()
+})
+
+it('reports closure to a captured connect control when disposal wins before idle publication', async () => {
+  const ctx = await toolContext()
+  const status = new McpStatusCell(() => {})
+  const onStatus = vi.fn()
+  status.onChange(onStatus)
+  mockTransport.mockClear()
+  const connection = startConnection(ctx, { ...config, connectionMode: 'on-demand' },
+    resolveReconnectPolicy({ enabled: false }, 'fixture'), status)
+  onTestFinished(() => connection.dispose())
+  const control = ctx.tools.get('mcp__fixture__connect')!
+
+  await connection.dispose()
+  await expect(connection.ready).resolves.toMatchObject({ error: { message: 'MCP client disposed' } })
+  expect(onStatus.mock.calls).toEqual([[{ state: 'closed', result: { closeConfirmed: true } }]])
+  const result = await executeDefinitionFixture(ctx, control, {
+    name: control.name, arguments: {}, callId: ToolCallId('closed-connect'), signal: new AbortController().signal,
+  })
+  expect(result).toMatchObject({
+    isError: true,
+    error: { info: { code: 'MCP_SERVER_UNAVAILABLE' } },
+    content: [{ type: 'text', text: 'Error: MCP server fixture is not connected: closed' }],
+  })
   expect(mockTransport).not.toHaveBeenCalled()
 })
 
