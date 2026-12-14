@@ -52,6 +52,46 @@ async function remountWithDiffLimit(diffBasisMaxBytes: number): Promise<void> {
 }
 
 describe('registration', () => {
+  it('applies cache and metadata defaults when instantiated without Loader configuration', async () => {
+    const bare = new Context()
+    const local = new LocalFileSystem(bare, { cwd: dir, diffBasisMaxBytes: 1024 })
+    try {
+      expect(local.config).toMatchObject({
+        metadataEnabled: false,
+        metadataMaxBytes: 65536,
+        metadataMaxFileBytes: 16 * 1024 * 1024,
+        metadataMaxStreams: 128,
+        readCache: false,
+        readCacheMaxBytes: 64 * 1024 * 1024,
+        readCacheMaxFileBytes: 2 * 1024 * 1024,
+        readCacheMaxEntries: 1024,
+      })
+    } finally {
+      await bare.fiber.dispose()
+    }
+  })
+
+  it.each(['metadataMaxBytes', 'metadataMaxFileBytes', 'metadataMaxStreams'] as const)('rejects zero %s', async (field) => {
+    const invalid = new Context()
+    try {
+      await expect(invalid.plugin(LocalFileSystem, { [field]: 0 })).rejects.toThrow(
+        `fs-local: ${field} must be a positive safe integer`,
+      )
+    } finally {
+      await invalid.fiber.dispose()
+    }
+  })
+
+  it('rejects a metadata record limit beyond the safe allocation size', async () => {
+    const invalid = new Context()
+    try {
+      await expect(invalid.plugin(LocalFileSystem, { metadataMaxBytes: Number.MAX_SAFE_INTEGER }))
+        .rejects.toThrow('fs-local: metadataMaxBytes exceeds the safe allocation limit')
+    } finally {
+      await invalid.fiber.dispose()
+    }
+  })
+
   it('registers LocalFileSystem as ctx.fs with a default cwd', async () => {
     const bare = new Context()
     const bareFiber = await bare.plugin(LocalFileSystem)
@@ -83,6 +123,25 @@ describe('registration', () => {
       )
       await invalid.fiber.dispose()
     }
+  })
+})
+
+describe('companion metadata admission', () => {
+  it('reports unavailable access when metadata is disabled', async () => {
+    const target = await fs.resolve('unavailable.txt')
+    await expect(fs.readCompanionMetadata(target)).rejects.toMatchObject({ code: 'FS_METADATA_UNAVAILABLE' })
+    await expect(fs.writeCompanionMetadata(target, null)).rejects.toMatchObject({ code: 'FS_METADATA_UNAVAILABLE' })
+  })
+
+  it('honors cancellation before inspecting the target or accessing its streams', async () => {
+    await fiber.dispose()
+    fiber = await ctx.plugin(LocalFileSystem, { cwd: dir, metadataEnabled: true, readCache: true })
+    fs = ctx.fs as LocalFileSystem
+    fs.metadataInternals = { platform: 'win32' }
+    const target = await fs.resolve('cancelled.txt')
+    const signal = AbortSignal.abort()
+    await expect(fs.readCompanionMetadata(target, signal)).rejects.toMatchObject({ code: 'FS_ABORTED' })
+    await expect(fs.writeCompanionMetadata(target, null, undefined, signal)).rejects.toMatchObject({ code: 'FS_ABORTED' })
   })
 })
 

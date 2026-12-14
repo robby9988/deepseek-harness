@@ -10,15 +10,17 @@ it.skipIf(process.platform !== 'win32')('replaces the fixed ADS without changing
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-ntfs-metadata-'))
   const ctx = new Context()
   try {
-    await ctx.plugin(LocalFileSystem, { cwd, metadataEnabled: true })
+    await ctx.plugin(LocalFileSystem, { cwd, metadataEnabled: true, readCache: true })
     const path = join(cwd, 'report.txt')
     await writeFile(path, 'primary bytes\r\n')
     await writeFile(`${path}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n')
     const target = await ctx.fs.resolve(path)
+    expect(await ctx.fs.readText(target)).toBe('primary bytes\r\n')
     expect(await ctx.fs.readCompanionMetadata(target)).toEqual({ state: 'absent' })
     await ctx.fs.writeCompanionMetadata(target, { summary: 'A'.repeat(4096), indexId: 'long-record' })
     await ctx.fs.writeCompanionMetadata(target, { summary: '短' })
     expect(await ctx.fs.readCompanionMetadata(target)).toEqual({ state: 'present', metadata: { summary: '短' } })
+    expect(await ctx.fs.readText(target)).toBe('primary bytes\r\n')
     expect(await readFile(path, 'utf8')).toBe('primary bytes\r\n')
     expect(await readFile(`${path}:Zone.Identifier`, 'utf8')).toBe('[ZoneTransfer]\r\nZoneId=3\r\n')
     // An in-place update leaves the companion stream available for digest checking.

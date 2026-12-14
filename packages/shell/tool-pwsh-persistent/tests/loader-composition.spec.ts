@@ -272,8 +272,8 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
     // readiness, and timeout settlements are not.
     const degraded = settleReasons.some(reason => reason !== 'stdin_read' && reason !== 'session_exit')
     const failure = degraded ? `${JSON.stringify(settleReasons)}\n${timeline.format()}` : ''
-    expect(submissions).toBe(8)
-    expect(settleReasons.length).toBeGreaterThanOrEqual(8)
+    expect(submissions).toBe(9)
+    expect(settleReasons.length).toBeGreaterThanOrEqual(submissions)
     expect(settleReasons.filter(reason => reason === 'session_exit')).toHaveLength(1)
     expect(degraded, failure).toBe(false)
   }, 120_000)

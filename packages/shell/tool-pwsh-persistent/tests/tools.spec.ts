@@ -539,7 +539,7 @@ describe('tool-pwsh-persistent', () => {
     let saved: ToolPwshPersistent.PersistentPwshCommand | undefined
     ctx.on('pwsh-persistent/command', async (run, next) => {
       if (saved !== undefined) expect(() => saved?.synchronize('stale sync')).toThrow('before command delegation')
-      expect(await run.synchronize('trusted current state')).toBe('hello from stub')
+      expect(await run.synchronize('trusted current state', new AbortController().signal)).toBe('hello from stub')
       saved = run
       const result = await next()
       expect(() => run.synchronize('late sync')).toThrow('before command delegation')
@@ -983,6 +983,27 @@ describe('tool-pwsh-persistent', () => {
     expect(text(await call(ctx, owner, 'torn status'))).toBe('hello from stub\n[exit code: 7]')
   })
 
+  it('treats a START fragment without a newline as an incomplete prefix', async () => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub' })
+    await call(ctx, owner, 'warm up')
+    const session = stub.sessions[0]!
+    session.startSend = (request) => {
+      const start = emittedMarker(request.text, START_PATTERN)
+      const end = emittedMarker(request.text, END_PATTERN)
+      session.scrollback = `${start}retained suffix\n${end}0\n`
+      return {
+        done: Promise.resolve({
+          viewport: '', waitReason: 'stdin_read', sessionStatus: session.status(), truncated: false,
+        }),
+        readOutput: () => ({ delta: '', truncated: false }),
+        cancel: () => false,
+      }
+    }
+    const result = text(await call(ctx, owner, 'torn start'))
+    expect(result).toContain('beginning of this command output was dropped')
+    expect(result).toContain('retained suffix')
+  })
+
   it('reports a shell exit when the backend has no code or signal', async () => {
     const { ctx, owner, stub } = await setup({ backendType: 'stub' })
     await call(ctx, owner, 'warm up')
@@ -1094,6 +1115,41 @@ describe('tool-pwsh-persistent', () => {
         '[exit code: 7]',
         'The persistent pwsh shell was reset; the next pwsh call starts from the workspace with a fresh current directory and environment.',
       ].join('\n'))
+      expect(session.closed).toContain('persistent pwsh command timed out')
+    } finally {
+      controller.abort(new Error('deadline test cleanup'))
+      await running
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([false, true])('keeps only owned fallback output when timeout follows an empty scrollback (END retained: %s)', async (hasEnd) => {
+    const { ctx, owner, stub } = await setup({ backendType: 'stub', timeoutMs: 1_000 })
+    await call(ctx, owner, 'warm up')
+    const session = stub.sessions[0]!
+    const submitted = Promise.withResolvers<undefined>()
+    session.read = () => ({ text: '', totalLines: 0, lineBegin: 0, lineEnd: 0, truncated: false })
+    vi.spyOn(session, 'startSend').mockImplementationOnce((request) => {
+      const start = emittedMarker(request.text, START_PATTERN)
+      const end = emittedMarker(request.text, END_PATTERN)
+      const delta = `${start}\nowned output\n${hasEnd ? `${end}7\n${session.motd}` : ''}`
+      const done = new Promise<TerminalSendResult>((resolve) => {
+        request.signal?.addEventListener('abort', () => {
+          resolve({ viewport: '', waitReason: 'stdin_read', sessionStatus: session.status(), truncated: false })
+        }, { once: true })
+      })
+      submitted.resolve(undefined)
+      return { done, readOutput: () => ({ delta, truncated: false }), cancel: () => false }
+    })
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    const running = call(ctx, owner, 'report partial output', controller.signal)
+    try {
+      await submitted.promise
+      await vi.advanceTimersByTimeAsync(1_000)
+      const result = text(await running)
+      expect(result).toContain('Below is partial output:\nowned output\n')
+      expect(result).not.toMatch(/DSH_PERSISTENT_PWSH|stub>/u)
       expect(session.closed).toContain('persistent pwsh command timed out')
     } finally {
       controller.abort(new Error('deadline test cleanup'))

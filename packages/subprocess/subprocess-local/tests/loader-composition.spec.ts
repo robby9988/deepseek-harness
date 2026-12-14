@@ -8,6 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { afterEach, describe, expect, it } from 'vitest'
+import { resolveConfig } from '../src/config.ts'
 import LocalSubprocessRuntime from '../src/index.ts'
 
 const contexts: Context[] = []
@@ -93,5 +94,18 @@ describe('local subprocess through cordis.yml', () => {
 
   it.each([0, -1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])('rejects an invalid asynchronous step %s', (asyncSpillBufferBytes) => {
     expect(() => LocalSubprocessRuntime.Config({ asyncSpill: true, asyncSpillBufferBytes })).toThrow()
+    expect(() => resolveConfig({ asyncSpill: true, asyncSpillBufferBytes })).toThrow('asyncSpillBufferBytes')
+  })
+
+  it('keeps direct spill configuration independent of Windows containment and startup limits', () => {
+    expect(resolveConfig({ asyncSpill: true })).toEqual({
+      asyncSpill: true,
+      asyncSpillBufferBytes: 65_536,
+      windowsJobRequired: false,
+      windowsJobLimits: undefined,
+      windowsTerminalStartupMs: 10_000,
+    })
+    expect(() => resolveConfig({ asyncSpill: true, windowsTerminalStartupMs: 2_147_483_648 }))
+      .toThrow('windowsTerminalStartupMs')
   })
 })

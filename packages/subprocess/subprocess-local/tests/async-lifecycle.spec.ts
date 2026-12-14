@@ -11,6 +11,7 @@ import LocalSubprocessRuntime from '../src/index.ts'
 import { bindManagedProcess } from '../src/spawn.ts'
 import type { LocalSubprocessHandle } from '../src/spawn.ts'
 import { launchWindowsJob } from '../src/windows-job.ts'
+import { terminalFrame } from '../src/windows-terminal-protocol.ts'
 import type { BoundProcessOwner, ManagedProcessLaunch } from '../src/managed-owner.ts'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -310,6 +311,32 @@ describe('asynchronous output lifecycle', () => {
     await value.handle.done
     expect(value.stderr.destroyed).toBe(false)
     expect(open).not.toHaveBeenCalled()
+  })
+
+  it('retains a failed terminal relay for disposal when its first Job cleanup fails with async spill enabled', async () => {
+    const fixture = launchFixture()
+    fixture.owner.waitForExit.mockRejectedValueOnce(new Error('Job observation failed'))
+    vi.mocked(launchWindowsJob).mockReturnValueOnce({ ...fixture.launch, stdin: new PassThrough() })
+    const ctx = new Context()
+    const fiber = await ctx.plugin(LocalSubprocessRuntime, { asyncSpill: true, windowsJobLimits: { activeProcessLimit: 4 } })
+    fibers.push(fiber)
+    const runtime = ctx.subprocess as LocalSubprocessRuntime
+    runtime.internals = { platform: 'win32', spillDir: root }
+    const allocating = runtime.spawnTerminal({
+      argv: ['pwsh.exe'], cwd: root, cols: 80, rows: 24, terminalType: 'dumb', graceMs: 100,
+      signal: new AbortController().signal,
+    })
+    fixture.stdout.write(terminalFrame({ type: 'ready', pid: 123 }))
+    const terminal = await allocating
+    expect(vi.mocked(launchWindowsJob).mock.calls.at(-1)?.[3]).toEqual({ activeProcessLimit: 4 })
+    fixture.stdout.write(terminalFrame({ type: 'error', message: 'relay failed' }))
+    await expect(terminal.done).rejects.toThrow('relay failed')
+    expect(fixture.owner.waitForExit).toHaveBeenCalledOnce()
+    fixture.direct.resolve({ exitCode: 1, signal: null })
+    fixture.exited.resolve(undefined)
+    await fiber.dispose()
+    expect(fixture.owner.waitForExit).toHaveBeenCalledTimes(2)
+    expect(fixture.stdout.destroyed).toBe(true)
   })
 
   it.each(['writeFile', 'close'] as const)('joins a held %s after owner failure without awaiting a stuck direct result', async (operation) => {
