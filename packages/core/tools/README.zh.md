@@ -113,7 +113,7 @@ ctx.tools.register(defineTool({
 <a id="execution-metrics"></a>
 ### 测量工具执行
 
-在 `dsh-tools` 插件配置中设置 `executionMetrics: true`，即可在流水线调用结算后接收 `tools/metrics(metrics)`。默认值为 `false`；关闭时，流水线不分配计时 span，也不读取计时时钟。监听器采用与其他工具事件相同的 Agent 作用域过滤。每条记录及其阶段耗时均被冻结；监听器失败会被报告，但不会改变工具结果或阻止后续监听器。
+在 `dsh-tools` 插件配置中设置 `executionMetrics: true`，即可在流水线调用结算后接收 `tools/metrics(metrics)`。流水线在准备每次调用时开始计时。默认值为 `false`，此时会跳过计时对象的分配和时钟读取。监听器采用与其他工具事件相同的 Agent 作用域过滤。每条记录及其阶段耗时均被冻结。注册表会报告监听器失败，工具结果和后续监听器的执行均不受影响。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|

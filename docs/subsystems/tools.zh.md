@@ -8,7 +8,7 @@
 
 ## `ToolDefinition` — 一个已注册的工具
 
-由一个 `ToolSchema`（面向模型的字段）、必需的规范输出声明、`execute` 函数、仅供宿主使用的调度器元数据、可选的最终内容回调和可选 UI 展示函数组成。注册表持有这些定义，循环通过它们分派调用。`projectToolSchema()` 通过显式允许列表构建每个面向模型的 `ToolSchema`；`output`/`execute`/`prepareRead`/`accessMode`/`lockKeys`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` 绝不能泄漏到模型请求中。
+由一个 `ToolSchema`（面向模型的字段）、必需的规范输出声明、`execute` 函数、仅供宿主使用的调度器元数据、可选的最终内容回调和可选 UI 展示函数组成。注册表持有这些定义，循环通过它们分派调用。`projectToolSchema()` 通过显式允许列表构建每个面向模型的 `ToolSchema`；`output`/`execute`/`prepareRead`/`prefetch`/`accessMode`/`lockKeys`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` 绝不能泄漏到模型请求中。
 
 ```ts type-equiv
 /** Tool-owned canonical output contract used after the body returns a JSON value. */
@@ -19,6 +19,29 @@ interface ToolOutputDefinition {
   render(args: unknown, value: JsonValue): ContentBlock[]
   /** Pure replayable presentation projection for native and nested calls. */
   presentationMeta?(args: unknown, value: JsonValue): JsonValue
+}
+```
+
+```ts type-equiv
+/** One caller's prepared read acquisition that may join an identical active read in its batch. */
+interface PreparedToolRead {
+  /** Exact captured provider or authority owner; different identities never share an acquisition. */
+  readonly scope: object
+  /**
+   * Equality key for prepared inputs, including resolved working directory and
+   * any input choice not fixed by the definition and captured scope. Matching
+   * arguments alone do not make different prepared inputs interchangeable.
+   */
+  readonly key: string
+  /**
+   * Acquire the canonical value using only prepared inputs and captured provider
+   * state. It must not depend on call identity, defer context, conclude a turn,
+   * or record caller-specific observations. The promise settles only after
+   * owned work reaches quiescence, including after cancellation.
+   * @param signal - shared cancellation, aborted when every participant cancels.
+   * @returns the canonical value declared by the tool's output schema.
+   */
+  run(signal: AbortSignal): Promise<unknown>
 }
 ```
 
@@ -38,6 +61,25 @@ interface ToolDefinition extends ToolSchema {
    * @returns the canonical value declared by `output.schema`.
    */
   execute(args: unknown, exec: ToolRunContext): Promise<unknown>
+  /**
+   * Prepare a read after this caller's execution policies allow it.
+   * @param args - snapshotted tool arguments.
+   * @param exec - this caller's identity, authority, and cancellation.
+   * @returns a shareable acquisition, or undefined to use ordinary execution.
+   */
+  prepareRead?(args: unknown, exec: ToolRunContext): Promise<PreparedToolRead | undefined>
+  /**
+   * Optional attempt-scoped preparation hook. Called only after the provider
+   * emits a complete tool-call block and the current ToolStep confirms this
+   * exact definition. It is never tool execution or authorization: implement
+   * only bounded, idempotent, strictly read-only warm-up work. The arguments
+   * are an immutable JSON snapshot but have not yet passed tool validation.
+   * The hook must observe the supplied signal and settle after owned work
+   * reaches quiescence. Failures are ignored and never affect the model stream.
+   * @param args - immutable parsed model arguments, not yet schema validated.
+   * @param signal - attempt-owned cancellation, aborted when the attempt is abandoned or tool batch settles.
+   */
+  prefetch?(args: unknown, signal: AbortSignal): Promise<void>
   /**
    * Install execution-prepared content before `tools/post-execute` policies.
    * The callback is captured when the call starts and runs once for a
@@ -426,19 +468,22 @@ interface ToolRunContext extends ToolExecution {
 agent loop（智能体循环）向注册表查询每个待处理调用的执行模式，并据此形成独占屏障和滚动池并行执行：
 
 ```ts type-equiv
+/** All resources one tool body needs for its whole execution. */
+interface ResourceLockRequest {
+  /** Reads may overlap other reads; writes exclude overlapping reads and writes. */
+  readonly mode: 'read' | 'write'
+  /** Exact canonical resource names; `*` and an empty list cover every resource. */
+  readonly keys: readonly string[]
+}
+```
+
+```ts type-equiv
 /**
  * Scheduling mode for one pending call. `parallel` may overlap with siblings;
  * `exclusive` runs alone and forms an ordering barrier.
  */
 type ToolExecutionMode =
-  | {
-    kind: 'parallel'
-    /** Present only when this batch enables resource scheduling. */
-    resources?: {
-      readonly mode: 'read' | 'write'
-      readonly keys: readonly string[]
-    }
-  }
+  | { kind: 'parallel'; resources?: ResourceLockRequest }
   | { kind: 'exclusive' }
 ```
 

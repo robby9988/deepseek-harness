@@ -112,7 +112,7 @@ Every call retains its own policy, execution wrappers, output validation, render
 <a id="execution-metrics"></a>
 ### Measure tool execution
 
-Set `executionMetrics: true` in the `dsh-tools` plugin's configuration to receive `tools/metrics(metrics)` after a pipeline call settles. The default is `false`; disabled pipelines allocate no timing spans and do not read the timing clock. Listeners use the same Agent scope filtering as other tool events. Each record and its phase durations are frozen; listener failures are reported without changing the tool result or preventing later listeners.
+Set `executionMetrics: true` in the `dsh-tools` plugin's configuration to receive `tools/metrics(metrics)` after a pipeline call settles. Timing starts when the pipeline prepares each call. The default is `false`, which skips timing allocations and clock reads. Listeners use the same Agent scope filtering as other tool events. Each record and its phase durations are frozen. The registry reports listener failures without changing the tool result or preventing later listeners.
 
 | Field | Default | Meaning |
 |---|---|---|

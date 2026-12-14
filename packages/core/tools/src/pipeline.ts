@@ -88,7 +88,7 @@ interface FusedToolSignal {
  */
 export class ToolExecutionPipeline {
   private readonly tools: ToolsService
-  private readonly timings: WeakMap<ToolExecution, ToolTimingSpan> | undefined
+  private timings?: WeakMap<ToolExecution, ToolTimingSpan>
   private readonly singleflight: ToolReadSingleflight | undefined
 
   /**
@@ -103,7 +103,6 @@ export class ToolExecutionPipeline {
   ) {
     // Accepted calls retain their event subject while the service is withdrawn during shutdown.
     this.tools = ctx.tools
-    this.timings = this.tools.config.executionMetrics === true ? new WeakMap() : undefined
     this.singleflight = options.singleflight === true ? new ToolReadSingleflight() : undefined
   }
 
@@ -285,9 +284,12 @@ export class ToolExecutionPipeline {
    * @returns the prepared execution plus the next scheduler stage.
    */
   async prepare(input: ToolExecutionInput): Promise<ScheduledToolPreparation> {
-    const timing = this.timings === undefined ? undefined : new ToolTimingSpan()
+    const timing = this.tools.config.executionMetrics === true ? new ToolTimingSpan() : undefined
     const created = this.createExecution(input)
-    if (timing !== undefined) this.timings?.set(created.exec, timing)
+    if (timing !== undefined) {
+      this.timings ??= new WeakMap()
+      this.timings.set(created.exec, timing)
+    }
     if (created.kind !== 'ready') {
       timing?.enter('settlementWait')
       return created
