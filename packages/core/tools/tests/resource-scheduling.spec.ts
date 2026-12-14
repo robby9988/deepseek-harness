@@ -260,6 +260,46 @@ describe('native batch resource scheduling', () => {
     }
   })
 
+  it('skips execution wrappers when a reclassified barrier is cancelled while draining siblings', async () => {
+    const ctx = await setup()
+    const controller = new AbortController()
+    const reader = Promise.withResolvers<string>()
+    const reclassified = Promise.withResolvers<undefined>()
+    const wrapped: string[] = []
+    let globalWrite = false
+    let pending: ReturnType<typeof ctx.tools.execute> | undefined
+    try {
+      ctx.tools.register(resourceTool('read', 'read', () => reader.promise))
+      ctx.tools.register(resourceTool('write', 'write', async () => 'written', () => {
+        if (!globalWrite) return ['fixture:b']
+        reclassified.resolve(undefined)
+        return []
+      }))
+      ctx.on('tools/pre-execute', (exec, next) => {
+        if (exec.callId === 'barrier') globalWrite = true
+        return next()
+      })
+      ctx.on('tools/execute', (exec, next) => {
+        wrapped.push(exec.callId)
+        return next()
+      })
+      pending = ctx.tools.execute({
+        calls: [call('first', 'read'), call('barrier', 'write')], signal: controller.signal,
+      })
+      await reclassified.promise
+      controller.abort()
+      reader.resolve('read')
+      expect((await pending).results.map(item => item.result.error?.info?.code)).toEqual([
+        TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH,
+      ])
+      expect(wrapped).toEqual(['first'])
+    } finally {
+      reader.resolve('read')
+      await Promise.allSettled([pending])
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('recomputes specific resource keys after policy before joining the pool', async () => {
     const ctx = await setup()
     const gate = Promise.withResolvers<undefined>()

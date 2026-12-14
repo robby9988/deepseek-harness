@@ -1,9 +1,9 @@
 /** Provider identity follows directory authorization and remains captured for acquisition. */
-import { Context } from '@deepseek-ai/cordis'
+import { Context, symbols } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
-import type { SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
+import { SubprocessRuntime, type SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { ToolExecution, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { expect, it, vi } from 'vitest'
 import { prepareRipgrep } from '../src/search-core.ts'
@@ -60,6 +60,34 @@ it('captures a raw provider after directory access and retains it across later r
     expect(second.spawn.mock.calls[0]?.[0].cwd).toBe(process.cwd())
     expect(first.spawn).not.toHaveBeenCalled()
     expect(third.spawn).not.toHaveBeenCalled()
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('retains the consumer intercept when invoking the captured provider', async () => {
+  class InterceptedSubprocess extends SubprocessRuntime {
+    override async resolveExecutable(command: string): Promise<string> { return command }
+    override async terminalEnvironment() { return { platform: 'windows' as const } }
+    override spawnTerminal(): Promise<never> { throw new Error('search does not allocate terminals') }
+    override spawn(): never {
+      const intercept: { readonly source?: string } = this[symbols.resolveIntercept]()
+      throw new Error(`spawn source: ${String(intercept.source)}`)
+    }
+  }
+  const ctx = new Context()
+  const callId = brandString<ToolCallId>('provider-intercept')
+  const exec: ToolExecution = {
+    callId, rootCallId: callId, name: 'glob', arguments: {},
+    signal: new AbortController().signal, token: Symbol('provider-intercept') as ToolExecutionToken,
+  }
+  try {
+    await ctx.plugin(InterceptedSubprocess)
+    const caller = ctx.extend({ [Context.intercept]: { subprocess: { source: 'search consumer' } } })
+    const prepared = await prepareRipgrep(caller, exec, 'glob', ['--files'], 1_000_000, 3_000, 64 * 1024)
+    await expect(prepared.run(exec.signal)).rejects.toMatchObject({
+      code: 'SEARCH_FAILED', cause: { message: 'spawn source: search consumer' },
+    })
   } finally {
     await ctx.fiber.dispose()
   }

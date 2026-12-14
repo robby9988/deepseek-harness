@@ -54,7 +54,7 @@ kind: "package-reference"
 
 两个工具都选择与同批并行安全调用并发调度。搜索不记录文件观察，超出上限的 spill 在按模型顺序执行的 post-execute 阶段运行，工作目录恢复由工作目录服务按会话串行化。
 
-启用工具服务中默认关闭的[准备后读取共享](../../core/tools/README.zh.md#share-prepared-reads)时，单个根批次内相同且重叠的 `glob` 调用可以共享搜索获取。每个调用仍会准备自己的工作目录；共享还要求捕获的是同一个子进程提供方。渲染、结果策略以及格式化 spill 对每次调用保持独立。`grep` 与 PTC 程序调用保留独立获取。
+启用[准备后读取共享](../../core/tools/README.zh.md#share-prepared-reads)后，单个根批次内只使用 ripgrep 的相同 `glob` 调用会各自解析工作目录，再共享正在执行的搜索。共享要求解析出的目录及捕获的子进程提供方相同。符合 Everything 查询条件的调用各自读取索引，并在需要时单独回退到 ripgrep。启用[工具预热](../../core/agent-loop/README.zh.md#use-this-package)后，`glob` 会在模型流式响应期间解析打包的 ripgrep 路径。
 
 ### 配置
 

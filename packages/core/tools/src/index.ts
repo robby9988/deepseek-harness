@@ -45,6 +45,10 @@ export interface Config {
   maxParallelSubCalls?: never
   /** Emit scoped `tools/metrics` events for completed pipeline calls. Disabled when omitted. */
   executionMetrics?: boolean
+  /** Schedule sibling calls using their resource declarations. Disabled when omitted. */
+  resourceScheduling?: boolean
+  /** Share identical in-flight prepared reads within one batch. Disabled when omitted. */
+  singleflight?: boolean
 }
 
 /** One restriction compiled at registration for repeated lookup. */
@@ -534,7 +538,7 @@ export class ToolsService extends Service implements ToolRegistry {
           : exec.toolStep.declarations.filter(entry => this.callRoot(() => root.get(entry.name, exec.agent)) === entry)
         return new ToolNotFoundError(exec.name, [...new Set(callable.map(entry => entry.name))])
       },
-    })
+    }, this.config)
     return executeToolBatch(input, pipeline)
   }
 

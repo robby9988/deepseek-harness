@@ -19,6 +19,7 @@ import { createToolResultMessage, type ToolCallBlock } from '@deepseek-ai/dsh-ll
 import type { SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ToolExecutionInput, ToolExecutionMode, ToolExecutionResult, ToolRunContext } from './contracts.ts'
 import type { ScheduledToolDispatch, ToolExecutionPipeline } from './pipeline.ts'
+import { ResourceLockManager, type ResourceLockRequest } from './resource-lock.ts'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
 /** Concurrency-safe calls of one batch that run at once when the batch sets no `maxParallelToolCalls`. */
@@ -78,8 +79,8 @@ export async function executeToolBatch(input: ToolBatchInput, pipeline: ToolExec
       // Commit before classifying again so registry changes affect unstarted calls.
       // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded by the loop condition
       const first = planned[next]!
-      const mode = pipeline.executionMode(first.exec).kind
-      const group = mode === 'parallel' ? planned.slice(next) : [first]
+      const mode = pipeline.executionMode(first.exec)
+      const group = mode.kind === 'parallel' ? planned.slice(next) : [first]
       const outcome = await runGroup(
         pipeline, settlement, maxParallelToolCalls ?? DEFAULT_MAX_PARALLEL_TOOL_CALLS, group, mode, signal,
       )
@@ -106,6 +107,17 @@ function parseArguments(raw: string): unknown {
   }
 }
 
+function abortedBeforeDispatch(): ToolExecutionResult {
+  return {
+    content: [{ type: 'text', text: 'Error: tool call aborted before dispatch' }],
+    isError: true,
+    error: {
+      message: 'tool call aborted before dispatch',
+      info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH },
+    },
+  }
+}
+
 /**
  * Run one exclusive barrier or parallel pool. Later calls are reclassified
  * before start; an exclusive reclassification waits for the current pool to
@@ -122,7 +134,7 @@ async function runGroup(
   settlement: BatchSettlement,
   maxParallelToolCalls: number,
   group: PlannedCall[],
-  mode: ToolExecutionMode['kind'],
+  mode: ToolExecutionMode,
   signal: AbortSignal,
 ): Promise<GroupOutcome> {
   const slots: (Slot | undefined)[] = group.map(() => undefined)
@@ -157,10 +169,48 @@ async function runGroup(
       settlement.commit(call!.block, result, callSeqs[committed])
       concluded ||= result.concludesTurn === true
       committed++
+      slot.release?.()
     }
   }
 
   const inFlight = new Map<number, Promise<number>>()
+
+  const settleNext = async (): Promise<void> => {
+    const settled = await Promise.race(inFlight.values())
+    inFlight.delete(settled)
+    throwSchedulerFailure()
+    await commitReady()
+    if (signal.aborted) aborted = true
+  }
+
+  const dispatchWithResources = async (
+    manager: ResourceLockManager, index: number, exec: ToolRunContext, resources: ResourceLockRequest | undefined,
+  ): Promise<number> => {
+    let release: (() => void) | undefined
+    if (resources !== undefined) {
+      try {
+        release = await manager.acquire(resources, lockSignal)
+      } catch (error: unknown) {
+        if (signal.aborted) {
+          slots[index] = { exec, kind: 'post-result', result: abortedBeforeDispatch() }
+        } else {
+          fail(error)
+        }
+        return index
+      }
+    }
+    try {
+      throwSchedulerFailure()
+      const outcome: ScheduledToolDispatch = signal.aborted
+        ? { kind: 'post-result', result: abortedBeforeDispatch() }
+        : await pipeline.dispatch(exec)
+      slots[index] = { ...outcome, exec, ...release === undefined ? {} : { release } }
+    } catch (error: unknown) {
+      fail(error)
+      release?.()
+    }
+    return index
+  }
 
   const startCall = async (index: number): Promise<void> => {
     // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
@@ -182,7 +232,7 @@ async function runGroup(
           }
         }
         const promise = locks !== undefined
-          ? dispatchWithResources(index, prepared.exec, resources)
+          ? dispatchWithResources(locks, index, prepared.exec, resources)
           : pipeline.dispatch(prepared.exec).then(
             (outcome) => {
               slots[index] = { ...outcome, exec: prepared.exec }
@@ -207,11 +257,11 @@ async function runGroup(
   }
 
   const fillPool = async (): Promise<void> => {
-    while (!aborted && nextToStart < group.length && inFlight.size < maxParallelToolCalls) {
+    while (!aborted && !preparedBarrier && nextToStart < group.length && inFlight.size < maxParallelToolCalls) {
       // Re-read later modes after ordered commits so registry changes can create a barrier.
       // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded by the loop condition
       const nextCall = group[nextToStart]!
-      if (nextToStart > 0 && mode === 'parallel'
+      if (nextToStart > 0 && mode.kind === 'parallel'
         && pipeline.executionMode(nextCall.exec).kind !== 'parallel') break
       await startCall(nextToStart)
       nextToStart++
@@ -238,7 +288,9 @@ async function runGroup(
     // oxlint-disable-next-line typescript/no-non-null-assertion -- fail records the original scheduler failure
     throw schedulerFailure!.error
   } finally {
-    if (locks !== undefined) for (const slot of slots) slot?.release?.()
+    if (locks !== undefined) {
+      for (let index = committed; index < slots.length; index++) slots[index]?.release?.()
+    }
   }
 
   if (aborted) {
@@ -288,14 +340,7 @@ class BatchSettlement {
   }
 
   skip(block: ToolCallBlock): void {
-    this.commit(block, {
-      content: [{ type: 'text', text: 'Error: tool call aborted before dispatch' }],
-      isError: true,
-      error: {
-        message: 'tool call aborted before dispatch',
-        info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH },
-      },
-    }, this.start(block))
+    this.commit(block, abortedBeforeDispatch(), this.start(block))
   }
 
   result(concluded = this.results.some(({ result }) => result.concludesTurn === true)): ToolBatchResult {

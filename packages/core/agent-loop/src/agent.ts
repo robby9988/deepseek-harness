@@ -18,7 +18,7 @@ import type {
   RequestErrorAction,
 } from '@deepseek-ai/dsh-agent'
 import { AgentModel, agentEvents, assembleContextFor } from '@deepseek-ai/dsh-agent'
-import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall, ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import {
   LlmError,
   createAssistantMessage,
@@ -420,6 +420,17 @@ export class ReactLoopAgent implements Agent {
     return true
   }
 
+  private prefetchToolCall(prefetcher: AttemptPrefetcher, toolStep: ToolStep, block: ToolCallBlock): void {
+    const definition = this.loopCtx.tools.get(block.name, this)
+    if (definition?.accessMode !== 'read' || !toolStep.declares(definition)) return
+    const warm = definition.prefetch?.bind(definition)
+    if (warm === undefined) return
+    const args: unknown = JSON.parse(block.arguments)
+    if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
+      prefetcher.offer(block.id, signal => warm(deepFreeze(args), signal))
+    }
+  }
+
   private async step(decision: Extract<PreparedStep, { kind: 'enter' }>): Promise<StepEndReason | null> {
     /* v8 ignore next -- private callers establish the running phase before executing a step */
     if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": step outside running phase`)
@@ -467,7 +478,7 @@ export class ReactLoopAgent implements Agent {
         step,
         (frame) => { this.dispatch.emit('agent/assistant-stream', { frame }) },
       )
-      const prefetcher = new AttemptPrefetcher(signal)
+      await using prefetcher = this.loopCtx.agentLoop.config.toolPrefetch ? new AttemptPrefetcher(signal) : undefined
       let started = false
       try {
         const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request)
@@ -477,23 +488,16 @@ export class ReactLoopAgent implements Agent {
         for await (const chunk of stream) {
           signal.throwIfAborted()
           live.push(chunk)
-          if (chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
+          if (prefetcher !== undefined && chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
             try {
-              const definition = this.loopCtx.tools.get(chunk.block.name, this)
-              if (definition !== undefined && decision.toolStep.declares(definition) && definition.prefetch !== undefined) {
-                const args: unknown = JSON.parse(chunk.block.arguments)
-                if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
-                  prefetcher.offer(chunk.block.id, warm => definition.prefetch!(deepFreeze(args), warm))
-                }
-              }
-            } catch {
-              // Speculative preparation is best-effort and cannot affect stream delivery.
+              this.prefetchToolCall(prefetcher, decision.toolStep, chunk.block)
+            } catch (_invalidWarmup) {
+              // The ordinary batch reports tool lookup and argument errors.
             }
           }
         }
         signal.throwIfAborted()
       } catch (error: unknown) {
-        prefetcher.dispose()
         if (!started) throw error
         try {
           if (signal.aborted) {
@@ -538,7 +542,7 @@ export class ReactLoopAgent implements Agent {
       try {
         const finish = live.finish
         if (finish.kind === 'error' || finish.kind === 'aborted') {
-          prefetcher.dispose()
+          prefetcher?.dispose()
           live.settle(
             'assistant/attempt',
             () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,
@@ -579,10 +583,10 @@ export class ReactLoopAgent implements Agent {
             stream: live.stream,
           }, { surfaceOp: 'append' }).seq,
         )
-        if (finish.kind === 'max-tokens') { prefetcher.dispose(); return { kind: 'max-tokens' } }
+        if (finish.kind === 'max-tokens') return { kind: 'max-tokens' }
 
         const toolCalls = message.content.filter(block => block.type === 'tool-call')
-        if (toolCalls.length === 0) { prefetcher.dispose(); return { kind: 'completed' } }
+        if (toolCalls.length === 0) return { kind: 'completed' }
         const maxParallelToolCalls = this.loopCtx.agentLoop.config.maxParallelToolCalls.get()
         try {
           const result = await this.loopCtx.tools.execute({
@@ -599,11 +603,8 @@ export class ReactLoopAgent implements Agent {
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
           }
           throw error.cause
-        } finally {
-          prefetcher.dispose()
         }
       } catch (error: unknown) {
-        prefetcher.dispose()
         if (!live.ended) live.abandon()
         throw error
       }

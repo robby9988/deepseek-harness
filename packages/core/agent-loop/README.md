@@ -54,6 +54,8 @@ Agents declared in config start automatically when the plugin loads. Each entry 
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-agent-loop) lists every accepted field. `maxParallelToolCalls` remains a volatile positive-integer Config field with default `10`; `1` selects serial execution. The loop passes its current value to each batch's `execute()` call, taking precedence over the root registry's own limit. Live edits apply to the next batch; `agents` remains startup configuration.
 
+Set `toolPrefetch: true` to warm declared read-only tools during model streaming. The default is `false`. Each attempt starts at most three warm-ups at a time from complete tool-call blocks, then cancels and joins outstanding work when the attempt or its batch ends. Tool policy, execution, and logging follow the ordinary batch path.
+
 A configured resume records the declared route as the Session selection before publication. Programmatic resume preserves the Session choice unless its setup explicitly records another route; initial `agentOptions` alone do not override saved history.
 
 ### Create or resume agents programmatically

@@ -84,6 +84,8 @@ export interface Config {
    * omission defaults to {@link DEFAULT_MAX_PARALLEL_TOOL_CALLS}.
    */
   maxParallelToolCalls: Volatile<number>
+  /** Warm declared read-only tools during model streaming. Disabled when omitted. */
+  toolPrefetch?: boolean
   /** Agents created or resumed at plugin startup; a resumed agent records its configured route as the Session's model selection. */
   agents: (AgentOptions & {
     /** Stable config label used in logs and as the fresh combined-id prefix. */
@@ -5620,6 +5622,10 @@ export interface Config {
   maxParallelSubCalls?: never
   /** Emit scoped `tools/metrics` events for completed pipeline calls. Disabled when omitted. */
   executionMetrics?: boolean
+  /** Schedule sibling calls using their resource declarations. Disabled when omitted. */
+  resourceScheduling?: boolean
+  /** Share identical in-flight prepared reads within one batch. Disabled when omitted. */
+  singleflight?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tools -->

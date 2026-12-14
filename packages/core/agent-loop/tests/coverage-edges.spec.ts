@@ -1,5 +1,5 @@
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { createUserMessage, type ToolCallId, LlmError, StreamChunk, errorChain  } from '@deepseek-ai/dsh-llm'
@@ -7,7 +7,7 @@ import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import SessionStore, { type SessionId, TurnEndReason } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 
@@ -25,7 +25,7 @@ function driverDone(agent: Agent): Promise<void> {
   return (agent as Agent & { done: Promise<void> }).done
 }
 
-async function harness(adapter: MockAdapter) {
+async function harness(adapter: MockAdapter, toolPrefetch?: boolean) {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
@@ -34,7 +34,7 @@ async function harness(adapter: MockAdapter) {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, { agents: [], ...toolPrefetch === undefined ? {} : { toolPrefetch } })
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -113,6 +113,94 @@ describe('tool JSON parse', () => {
     await waitForIdle(ctx, agent)
 
     expect(agent.session.snapshotEvents().some(e => e.type === 'tool/result')).toBe(true)
+  })
+})
+
+describe('opt-in tool prefetch', () => {
+  it('cancels a failed attempt’s warm-up before request recovery begins', async () => {
+    const adapter = new MockAdapter([[
+      { type: 'block-start', index: 0, blockType: 'tool-call' },
+      { type: 'block-end', index: 0, block: { type: 'tool-call', id: brandString<ToolCallId>('warm'), name: 'reader', arguments: '{}' } },
+      { type: 'finish', reason: { kind: 'error', failure: { message: 'busy', code: 'RATE_LIMIT' } } },
+    ], textResponse('done')])
+    const ctx = await harness(adapter, true)
+    const trace: string[] = []
+    try {
+      ctx.tools.register({
+        ...defineContentToolFixture({ name: 'reader', description: 'Read a value.', parameters: {}, execute: async () => [] }),
+        accessMode: 'read',
+        async prefetch(_args, signal) {
+          await new Promise<void>(resolve => signal.addEventListener('abort', () => {
+            trace.push('cancel')
+            resolve()
+          }, { once: true }))
+        },
+      })
+      ctx.on('agent/request-error', async () => {
+        trace.push('recover')
+        return { kind: 'retry' }
+      })
+      const agent = await ctx.agentLoop.create(brandString<SessionId>('prefetch-retry'), { provider: 'mock', model: 'mock' })
+      send(agent, 'go')
+      await agent.whenIdle()
+      expect(trace).toEqual(['cancel', 'recover'])
+      expect(adapter.requests).toHaveLength(2)
+      expect(agent.session.snapshotEvents().filter(event => event.type === 'tool/call')).toHaveLength(0)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it.each([undefined, false, true])('warms only a declared read before tool policy with toolPrefetch=%s', async (toolPrefetch) => {
+    const calls = [
+      { name: 'reader', arguments: '{"key":"first"}' },
+      { name: 'reader', arguments: '{' },
+      { name: 'reader', arguments: '[]' },
+      { name: 'reader', arguments: '{}' },
+      { name: 'writer', arguments: '{"key":"other"}' },
+      { name: 'ordinary_read', arguments: '{}' },
+      { name: 'unknown', arguments: '{}' },
+    ]
+    const chunks = calls.flatMap((call, index): StreamChunk[] => [
+      { type: 'block-start', index, blockType: 'tool-call' },
+      { type: 'block-end', index, block: { type: 'tool-call', id: brandString<ToolCallId>(`prefetch-${index}`), ...call } },
+    ])
+    const adapter = new MockAdapter([[...chunks, { type: 'finish', reason: { kind: 'tool-calls' } }], textResponse('done')])
+    const ctx = await harness(adapter, toolPrefetch)
+    const trace: string[] = []
+    const warm = vi.fn(async (args: { key: string }) => {
+      trace.push(`warm:${args.key}`)
+    })
+    try {
+      for (const accessMode of ['read', 'write'] as const) {
+        ctx.tools.register(defineTool({
+          name: accessMode === 'read' ? 'reader' : 'writer', description: 'Record a value.', accessMode,
+          parameters: { key: { type: 'string', required: true } },
+          prefetch: warm,
+          output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+          execute: async args => args.key,
+        }))
+      }
+      ctx.tools.register({
+        ...defineContentToolFixture({
+          name: 'ordinary_read', description: 'Read without warm-up.', parameters: {}, execute: async () => [],
+        }),
+        accessMode: 'read',
+      })
+      ctx.on('tools/pre-execute', (exec, next) => {
+        trace.push(`policy:${exec.callId}`)
+        return next()
+      })
+      const agent = await ctx.agentLoop.create(brandString<SessionId>('prefetch'), { provider: 'mock', model: 'mock' })
+      send(agent, 'use tools')
+      await agent.whenIdle()
+      expect(warm).toHaveBeenCalledTimes(toolPrefetch === true ? 1 : 0)
+      if (toolPrefetch === true) expect(Object.isFrozen(warm.mock.calls[0]?.[0])).toBe(true)
+      expect(trace[0]).toBe(toolPrefetch === true ? 'warm:first' : 'policy:prefetch-0')
+      expect(agent.session.snapshotEvents().filter(event => event.type === 'tool/result')).toHaveLength(calls.length)
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })
 

@@ -39,6 +39,12 @@ export class ToolTimingSpan {
   private changedAt = this.startedAt
   private phase: ToolTimingPhase = 'prepare'
   private readonly phases = { prepare: 0, policy: 0, dispatch: 0, finalize: 0, settlementWait: 0 }
+  private singleflightHit = false
+
+  /** Record that another call started this invocation's prepared acquisition. */
+  markSingleflightHit(): void {
+    this.singleflightHit = true
+  }
 
   /**
    * End the current stage and enter another stage at the same timestamp.

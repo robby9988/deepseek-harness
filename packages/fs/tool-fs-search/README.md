@@ -54,7 +54,7 @@ Routine budgets stay out of the model-facing schema: a model that needs surround
 
 Both tools opt into concurrent scheduling with sibling parallel-safe calls. A search records no file observation, over-cap spilling runs in the model-ordered post-execute phase, and working-directory recovery is serialized per Session by the working-directory service.
 
-With the tools service's default-disabled [prepared-read sharing](../../core/tools/README.md#share-prepared-reads), overlapping identical `glob` calls in one root batch can share their search acquisition. Every caller still prepares its working directory; sharing also requires the same captured subprocess provider. Rendering, result policy, and any formatted spill remain separate for every call. `grep` and PTC program calls retain independent acquisition.
+With [prepared-read sharing](../../core/tools/README.md#share-prepared-reads), identical ripgrep-only `glob` calls in one root batch can share an active search after each caller resolves its working directory. Sharing requires the same resolved directory and captured subprocess provider. Calls eligible for Everything consult the index and handle any ripgrep fallback individually. With [tool prefetch](../../core/agent-loop/README.md#use-this-package), `glob` resolves the packaged ripgrep path during model streaming.
 
 ### Configuration
 

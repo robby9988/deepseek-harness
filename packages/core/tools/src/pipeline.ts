@@ -10,7 +10,7 @@ import { assertNever, deepFreeze, snapshotJsonValue, type JsonValue } from '@dee
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
 import { APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UNAVAILABLE, type ApprovalErrorCode } from './error-codes.ts'
 import { validateJsonSchemaValue } from './json-schema.ts'
-import type { ToolsService } from './index.ts'
+import type { Config, ToolsService } from './index.ts'
 import type { ToolStep } from './step.ts'
 import { ToolTimingSpan, type ToolExecutionMetrics } from './metrics.ts'
 import { ToolReadSingleflight } from './singleflight.ts'
@@ -89,15 +89,22 @@ interface FusedToolSignal {
 export class ToolExecutionPipeline {
   private readonly tools: ToolsService
   private readonly timings: WeakMap<ToolExecution, ToolTimingSpan> | undefined
+  private readonly singleflight: ToolReadSingleflight | undefined
 
   /**
    * @param ctx - registry context owning policy events and approval lookup.
    * @param source - registry lookup and refusals for every call this pipeline runs.
+   * @param options - optimizations for the owning batch. Direct program calls omit them.
    */
-  constructor(private readonly ctx: Context, private readonly source: ToolExecutionSource) {
+  constructor(
+    private readonly ctx: Context,
+    private readonly source: ToolExecutionSource,
+    private readonly options: Pick<Config, 'resourceScheduling' | 'singleflight'> = {},
+  ) {
     // Accepted calls retain their event subject while the service is withdrawn during shutdown.
     this.tools = ctx.tools
     this.timings = this.tools.config.executionMetrics === true ? new WeakMap() : undefined
+    this.singleflight = options.singleflight === true ? new ToolReadSingleflight() : undefined
   }
 
   private resolveExecution(exec: ToolExecutionInput): ToolDefinition | undefined {
@@ -191,8 +198,8 @@ export class ToolExecutionPipeline {
       return this.options.resourceScheduling === true
         ? { kind: 'parallel', resources: { mode: 'read', keys: ['*'] } }
         : { kind: 'parallel' }
-    } catch {
-      // Preparation repeats the lookup and settles the call with its failure.
+    } catch (_classificationFailed) {
+      // The caller can still run alone with ordinary argument and policy diagnostics.
       return { kind: 'exclusive' }
     }
   }
@@ -377,13 +384,18 @@ export class ToolExecutionPipeline {
       let returned: unknown
       if (this.singleflight !== undefined && tool.accessMode === 'read' && tool.prepareRead !== undefined) {
         const prepared = await tool.prepareRead(exec.arguments, exec)
-        const participation = this.singleflight.join(
-          tool, prepared.scope, exec.arguments as JsonValue, prepared.key, signal,
-          async sharedSignal => deepFreeze(snapshotToolValue(tool.name, await prepared.run(sharedSignal))),
-        )
-        if (participation.hit) this.timings?.get(exec)?.markSingleflightHit()
-        sharedReadSignal = participation.signal
-        returned = await participation.value
+        signal.throwIfAborted()
+        if (prepared === undefined) {
+          returned = await tool.execute(exec.arguments, exec)
+        } else {
+          const participation = this.singleflight.join(
+            tool, prepared.scope, exec.arguments as JsonValue, prepared.key, signal,
+            async sharedSignal => deepFreeze(snapshotToolValue(tool.name, await prepared.run(sharedSignal))),
+          )
+          if (participation.hit) this.timings?.get(exec)?.markSingleflightHit()
+          sharedReadSignal = participation.signal
+          returned = await participation.value
+        }
       } else {
         returned = await tool.execute(exec.arguments, exec)
       }

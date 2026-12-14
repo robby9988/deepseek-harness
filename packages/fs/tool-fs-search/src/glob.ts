@@ -81,6 +81,13 @@ export function parseGlobArgs(args: { pattern: string; path?: string; fresh?: bo
     ...args.fresh !== undefined ? { fresh: args.fresh } : {} }
 }
 
+function globRipgrepResult(input: GlobInput, run: RipgrepRun): { root: string; paths: string[] } {
+  const root = input.path === undefined ? '.' : toWorkdirRelative(input.path, run.workdir)
+  if (run.noMatches) return { root, paths: [] }
+  const paths = run.stdout.split('\n').filter(line => line.length > 0).map(line => toWorkdirRelative(line, run.workdir))
+  return { root, paths }
+}
+
 /**
  * Build the fixed `rg --files` argv for one `glob` call. Every
  * model-controlled value ({@link GlobInput.pattern}, {@link GlobInput.path})
@@ -350,8 +357,18 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
     isConcurrencySafe: () => true,
     accessMode: 'read',
     // Warm the process-wide packaged binary resolver while the model finishes its response.
-    async prefetch(_args, signal) {
-      if (!signal.aborted) await resolveRgPath()
+    async prefetch() {
+      await resolveRgPath()
+    },
+    async prepareRead(args, exec) {
+      const input = parseGlobArgs(args)
+      if (caps.everything !== undefined && input.fresh !== true && input.path === undefined) return undefined
+      const prepared = await prepareRipgrep(ctx, exec, 'glob', buildGlobCommand(input), caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
+      return {
+        scope: prepared.scope,
+        key: prepared.workdir,
+        run: async signal => globRipgrepResult(input, await prepared.run(signal)),
+      }
     },
     output: {
       schema: {
@@ -378,16 +395,7 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
         if (paths !== undefined) return { root: '.', paths, indexed: true }
       }
       const run = await runRipgrep(ctx, exec, 'glob', buildGlobCommand(input), caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
-      const root = input.path === undefined ? '.' : toWorkdirRelative(input.path, run.workdir)
-      if (run.noMatches) return { root, paths: [] }
-
-      const all: string[] = []
-      for (const line of run.stdout.split('\n')) {
-        if (line.length === 0) continue
-        const displayPath = toWorkdirRelative(line, run.workdir)
-        all.push(displayPath)
-      }
-      return { root, paths: all }
+      return globRipgrepResult(input, run)
     },
     presentCall: presentGlobCall,
     presentResult: presentGlobResult,

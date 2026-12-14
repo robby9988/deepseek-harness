@@ -9,6 +9,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { JsonSchemaNode } from './json-schema.ts'
 import type { ToolCallView, ToolResultView } from './presentation.ts'
 import type { ToolStep } from './step.ts'
+import type { ResourceLockRequest } from './resource-lock.ts'
 
 /** Reserved model-facing program transport name. */
 export const RUN_CODE_NAME = 'run_code'
@@ -88,6 +89,13 @@ export interface ToolDefinition extends ToolSchema {
    * @returns the canonical value declared by `output.schema`.
    */
   execute(args: unknown, exec: ToolRunContext): Promise<unknown>
+  /**
+   * Prepare a read after this caller's execution policies allow it.
+   * @param args - snapshotted tool arguments.
+   * @param exec - this caller's identity, authority, and cancellation.
+   * @returns a shareable acquisition, or undefined to use ordinary execution.
+   */
+  prepareRead?(args: unknown, exec: ToolRunContext): Promise<PreparedToolRead | undefined>
   /**
    * Optional attempt-scoped preparation hook. Called only after the provider
    * emits a complete tool-call block and the current ToolStep confirms this
@@ -265,7 +273,7 @@ export interface ToolExecutionInput {
  * `exclusive` runs alone and forms an ordering barrier.
  */
 export type ToolExecutionMode =
-  | { kind: 'parallel' }
+  | { kind: 'parallel'; resources?: ResourceLockRequest }
   | { kind: 'exclusive' }
 
 /**
