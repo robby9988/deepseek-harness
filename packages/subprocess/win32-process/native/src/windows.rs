@@ -68,10 +68,7 @@ fn win32_error(api: &'static str) -> napi::Error {
     Win32Failure::capture(api).into_napi_error(&[])
 }
 
-fn unexpected_resume_error(
-    previous_count: u32,
-    rollback: &[SuspendedRollbackFailure],
-) -> napi::Error {
+fn startup_error(message: &str, rollback: &[SuspendedRollbackFailure]) -> napi::Error {
     let detail = if rollback.is_empty() {
         String::new()
     } else {
@@ -82,9 +79,7 @@ fn unexpected_resume_error(
             .join("; ");
         format!("; rollback cleanup failed: {failures}")
     };
-    napi::Error::from_reason(format!(
-        "ResumeThread returned unexpected previous suspend count {previous_count}{detail}"
-    ))
+    napi::Error::from_reason(format!("{message}{detail}"))
 }
 
 struct OwnedHandle(usize);
@@ -358,9 +353,15 @@ impl NativeJob {
         {
             return Err(win32_error("CreateProcessW"));
         }
+        let thread = OwnedHandle(information.hThread as usize);
+        if information.hProcess.is_null() {
+            return Err(napi::Error::from_reason(
+                "CreateProcessW returned success with a NULL process handle; child exit could not be confirmed",
+            ));
+        }
         let mut child = SuspendedProcess {
             process: OwnedHandle(information.hProcess as usize),
-            thread: OwnedHandle(information.hThread as usize),
+            thread,
             resumed: false,
             rollback_attempted: false,
         };
@@ -368,6 +369,13 @@ impl NativeJob {
             let primary = Win32Failure::capture("AssignProcessToJobObject");
             let rollback = child.rollback();
             return Err(primary.into_napi_error(&rollback));
+        }
+        if child.thread.raw().is_null() {
+            let rollback = child.rollback();
+            return Err(startup_error(
+                "CreateProcessW returned success with a NULL thread handle",
+                &rollback,
+            ));
         }
         // Restore parent flags only after the suspended child is protected by the kill-on-close Job.
         // Any failure aborts before resume; child and Job Drop then roll back the still-suspended process.
@@ -385,7 +393,10 @@ impl NativeJob {
             }
             ResumeThreadOutcome::UnexpectedSuspendCount(count) => {
                 let rollback = child.rollback();
-                return Err(unexpected_resume_error(count, &rollback));
+                return Err(startup_error(
+                    &format!("ResumeThread returned unexpected previous suspend count {count}"),
+                    &rollback,
+                ));
             }
         }
         child.resumed = true;
