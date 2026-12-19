@@ -29,8 +29,9 @@ const DEFAULT_TOOL_SEARCH_MAX_BYTES = 16_384
 /** Valid `serverName`, kept below the public tool-name budget. */
 export const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 
-type DefaultedClientField = 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs'
+type DefaultedClientField = 'connectionMode' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs'
   | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength' | 'toolSearchPageSize' | 'toolSearchMaxBytes'
+  | 'toolMetadataCacheTtlMs' | 'toolMetadataCacheMaxBytes'
 
 /** {@link StdioConfig} before defaults. */
 type StdioConfigInput = Omit<StdioConfig, 'args' | 'env' | 'cwd' | DefaultedClientField>
@@ -69,12 +70,15 @@ export const StdioSchema = z.object({
   closeTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_CLOSE_TIMEOUT_MS),
   expandTemplates: z.boolean().default(false),
   failOnStartupError: z.boolean().default(false),
+  connectionMode: z.union(['eager', 'on-demand']).default('eager'),
   maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
   reconnect: ReconnectSchema,
   toolLoading: z.union(['eager', 'on-demand', 'search']).default('eager'),
   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
   toolSearchPageSize: z.natural().min(1).max(100).default(DEFAULT_TOOL_SEARCH_PAGE_SIZE),
   toolSearchMaxBytes: z.natural().min(256).max(1_048_576).default(DEFAULT_TOOL_SEARCH_MAX_BYTES),
+  toolMetadataCacheTtlMs: z.natural().max(MAX_TIMER_DELAY_MS).default(0),
+  toolMetadataCacheMaxBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(1_048_576),
 }) as z<StdioConfigInput, StdioConfig>
 
 /** Schema of {@link StreamableHttpConfig}. */
@@ -89,12 +93,15 @@ export const StreamableHttpSchema = z.object({
   closeTimeoutMs: z.number().min(1).max(MAX_TIMER_DELAY_MS).default(DEFAULT_CLOSE_TIMEOUT_MS),
   expandTemplates: z.boolean().default(false),
   failOnStartupError: z.boolean().default(false),
+  connectionMode: z.union(['eager', 'on-demand']).default('eager'),
   maxInstructionBytes: z.number().step(1).min(1).default(DEFAULT_MAX_INSTRUCTION_BYTES),
   reconnect: ReconnectSchema,
   toolLoading: z.union(['eager', 'on-demand', 'search']).default('eager'),
   catalogDescriptionMaxLength: z.natural().min(4).default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
   toolSearchPageSize: z.natural().min(1).max(100).default(DEFAULT_TOOL_SEARCH_PAGE_SIZE),
   toolSearchMaxBytes: z.natural().min(256).max(1_048_576).default(DEFAULT_TOOL_SEARCH_MAX_BYTES),
+  toolMetadataCacheTtlMs: z.natural().max(MAX_TIMER_DELAY_MS).default(0),
+  toolMetadataCacheMaxBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(1_048_576),
 }) as z<StreamableHttpConfigInput, StreamableHttpConfig>
 /* jscpd:ignore-end */
 

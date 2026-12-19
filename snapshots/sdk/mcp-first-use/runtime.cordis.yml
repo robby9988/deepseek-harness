@@ -1,0 +1,7 @@
+- id: mcp-manager
+  config:
+    servers:
+      configured:
+        transport: streamable-http
+        url: !!js process.env.DSH_MCP_DEMO_URL
+        connectionMode: on-demand

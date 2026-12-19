@@ -24,6 +24,7 @@
       demo:
         transport: streamable-http
         url: !!js process.env.DSH_MCP_SEARCH_URL
+        connectionMode: !!js process.env.DSH_MCP_CONNECTION_MODE
         toolLoading: search
         reconnect:
           enabled: false

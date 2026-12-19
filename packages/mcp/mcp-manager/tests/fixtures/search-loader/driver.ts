@@ -39,16 +39,18 @@ const observe = (_sessionId: string, event: SessionEvent): void => {
   }
 }
 try {
-  let connected = false
+  let ready = false
   for await (const servers of ctx.mcpManager.watch(AbortSignal.timeout(10_000))) {
     const state = servers.find(server => server.name === 'demo')?.status.state
     if (state === 'failed') throw new Error(`MCP search server failed to start: ${JSON.stringify(servers)}`)
-    if (state === 'connected') {
-      connected = true
+    if (state === 'connected' || state === 'idle') {
+      ready = true
       break
     }
   }
-  if (!connected) throw new Error('MCP search server never reached a connected state')
+  if (!ready) throw new Error('MCP search server never became ready')
+  const unsettled = await ctx.mcpManager.whenSettled(AbortSignal.timeout(10_000))
+  if (unsettled.length > 0) throw new Error('MCP search server held startup waiting open')
   const status = ctx.mcpManager.list()
   const agent = await ctx.agentLoop.create(brandString<SessionId>('search-loader'), {
     provider: 'search-fixture', model: 'fixture',
@@ -56,6 +58,7 @@ try {
   const output = (await runFixtureTurn(ctx, {
     task: 'Find the employee record for ada@example.test, then reply with only its result.', onEvent: observe,
   })).output
+  const connectedStatus = ctx.mcpManager.list()
   const peer = await ctx.agentLoop.create(brandString<SessionId>('search-loader-peer'), {
     provider: 'search-fixture', model: 'fixture',
   }, { cwd: process.cwd() })
@@ -72,7 +75,7 @@ try {
   // Disable through its owning Loader entry, which awaits the complete plugin teardown.
   await entry.update({ disabled: true })
   await writeFile('./search-loader-report.json', JSON.stringify({
-    status, requests, initialPrompt, transcript, output, peerNames,
+    status, connectedStatus, requests, initialPrompt, transcript, output, peerNames,
     peerDenied: {
       isError: denied.isError,
       code: denied.error?.info?.code,

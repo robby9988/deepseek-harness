@@ -2927,7 +2927,7 @@ export interface LspLocalServerConfig {
 ## `@deepseek-ai/dsh-mcp-client`
 
 - `inject`: `tools`
-- `source`: [`packages/mcp/mcp-client/src/index.ts:146`](../packages/mcp/mcp-client/src/index.ts)
+- `source`: [`packages/mcp/mcp-client/src/index.ts:158`](../packages/mcp/mcp-client/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for one stdio or Streamable HTTP MCP server. */
@@ -2959,12 +2959,14 @@ export interface StdioConfig {
   closeTimeoutMs: number
   /** Resolve `${credential:…}` in transport strings at runtime and redact resolved values from diagnostics (default false). */
   expandTemplates: boolean
-  /** Fail plugin activation when the initial connection or tool synchronization fails. */
+  /** In eager mode, fail activation when the initial connection or tool synchronization fails. */
   failOnStartupError: boolean
   /** Maximum UTF-8 bytes of attributed server instructions (default 32768). */
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
+  /** Start transport immediately (`eager`) or wait for the explicit connect tool (`on-demand`, default `eager`). */
+  connectionMode: 'eager' | 'on-demand'
   /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
@@ -2973,6 +2975,10 @@ export interface StdioConfig {
   toolSearchPageSize: number
   /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
   toolSearchMaxBytes: number
+  /** Maximum age in milliseconds of metadata reused on reconnect; 0 disables reuse (default 0). */
+  toolMetadataCacheTtlMs: number
+  /** Maximum UTF-8 bytes of serialized tool metadata retained for reconnects (default 1048576). */
+  toolMetadataCacheMaxBytes: number
 }
 
 /** Config for connecting to an MCP server over Streamable HTTP (SSE). */
@@ -2999,12 +3005,14 @@ export interface StreamableHttpConfig {
   closeTimeoutMs: number
   /** Resolve `${credential:…}` in transport strings at runtime and redact resolved values from diagnostics (default false). */
   expandTemplates: boolean
-  /** Fail plugin activation when the initial connection or tool synchronization fails. */
+  /** In eager mode, fail activation when the initial connection or tool synchronization fails. */
   failOnStartupError: boolean
   /** Maximum UTF-8 bytes of attributed server instructions (default 32768). */
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
+  /** Start transport immediately (`eager`) or wait for the explicit connect tool (`on-demand`, default `eager`). */
+  connectionMode: 'eager' | 'on-demand'
   /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
@@ -3013,6 +3021,10 @@ export interface StreamableHttpConfig {
   toolSearchPageSize: number
   /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
   toolSearchMaxBytes: number
+  /** Maximum age in milliseconds of metadata reused on reconnect; 0 disables reuse (default 0). */
+  toolMetadataCacheTtlMs: number
+  /** Maximum UTF-8 bytes of serialized tool metadata retained for reconnects (default 1048576). */
+  toolMetadataCacheMaxBytes: number
 }
 
 /** Automatic reconnect policy for one MCP server connection. */
@@ -3092,12 +3104,18 @@ export interface McpManagedServerEntry {
   closeTimeoutMs?: number
   /** Reconnect policy; the MCP client host validates it, and omission uses the mcp-client defaults. */
   reconnect?: ReconnectConfig
+  /** Start transport immediately (`eager`) or wait for the explicit connect tool (`on-demand`, default `eager`). */
+  connectionMode: 'eager' | 'on-demand'
   /** `on-demand` publishes a prompt catalog; `search` discovers bounded pages before loading; default `eager`. */
   toolLoading: 'eager' | 'on-demand' | 'search'
   /** Search page item limit; omission uses the MCP client default of 20. */
   toolSearchPageSize?: number
   /** Search page UTF-8 byte limit; omission uses the MCP client default of 16384. */
   toolSearchMaxBytes?: number
+  /** Reconnect metadata maximum age in milliseconds; omission disables caching. */
+  toolMetadataCacheTtlMs?: number
+  /** Serialized metadata UTF-8 byte limit; omission uses the MCP client default of 1048576. */
+  toolMetadataCacheMaxBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-mcp-manager -->

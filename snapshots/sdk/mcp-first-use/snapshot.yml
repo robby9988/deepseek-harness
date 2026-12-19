@@ -1,0 +1,8 @@
+version: 1
+scenario: mcp-first-use
+profile: sdk
+composition: sdk-mcp-manager
+recording: authored
+header:
+  class: sdk-mcp-first-use
+  pin: true
