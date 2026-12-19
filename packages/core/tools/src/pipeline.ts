@@ -579,7 +579,8 @@ export class ToolExecutionPipeline {
   /** Deliver process-local diagnostics without letting observers change the invocation outcome. */
   private notifyMetrics(exec: ToolExecution, metrics: ToolExecutionMetrics): void {
     const reportFailure = (error: unknown): void => {
-      this.ctx.logger.warn(`tool "${metrics.toolName}" (${metrics.callId}): tools/metrics observer failed: ${toolErrorMessage(error)}`)
+      const members = error instanceof AggregateError ? ` [${error.errors.map(toolErrorMessage).join('; ')}]` : ''
+      this.ctx.logger.warn(`tool "${metrics.toolName}" (${metrics.callId}): tools/metrics observer failed: ${toolErrorMessage(error)}${members}`)
     }
     try {
       const callbacks = this.ctx.events.dispatch('emit', [
