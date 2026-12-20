@@ -141,7 +141,7 @@ describe.skipIf(!windows)('Windows native MCP named pipes', () => {
   }
 
   function fixtureChild(mode: 'client' | 'security' | 'occupy' | 'hold'): NativeChild {
-    return child(['-File', fixture, '-Mode', mode])
+    return child(['-ExecutionPolicy', 'Bypass', '-File', fixture, '-Mode', mode])
   }
 
   async function relay(clientPid: number, pipeName: string): Promise<NativeChild> {

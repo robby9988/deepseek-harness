@@ -57,12 +57,12 @@ export const Config = z.object({
   graceMs: z.natural().min(1).max(30_000).default(1_000),
   maxBytes: z.natural().min(1024).max(16_777_216).default(262_144),
   maxServers: z.natural().min(1).max(10_000).default(256),
-  server: z.object({
+  server: (z.object({
     registryName: z.string().required(),
     serverName: z.string().pattern(/^[A-Za-z0-9_-]{1,32}$/).required(),
     command: z.string().required(),
     args: z.array(String).required(),
-  }).required(false),
+  }) as z<SelectedServer | undefined>).default(undefined),
   toolLoading: z.union(['search', 'on-demand', 'eager']).default('search'),
 }) as z<ConfigInput, Config>
 

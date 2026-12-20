@@ -20,6 +20,8 @@ describe('Windows registry JSON adapter', () => {
     JSON.stringify([{ manifest: { name: 'A', server: { mcp_config: { command: 'a.exe', env: { TOKEN: 'private' } } } } }]),
     JSON.stringify([{ manifest: { name: 'A', server: { mcp_config: { command: 'a.exe', args: [1] } } } }]),
     JSON.stringify([{ manifest: { name: 'A', server: { mcp_config: { command: 'a.exe', platform_overrides: {} } } } }]),
+    JSON.stringify([{ manifest: { name: 'A', server: {} } }]),
+    JSON.stringify([{ manifest: { name: 'A', server: { mcp_config: null } } }]),
   ])('refuses unsupported or ambiguous listings without echoing their contents: %s', (source) => {
     expect(() => parseWindowsRegistry(source, 4)).toThrow(expect.objectContaining({ code: 'MCP_WINDOWS_REGISTRY_PROTOCOL' }))
   })
@@ -37,6 +39,7 @@ class RegistryProcess extends SubprocessRuntime {
   empty = true
   waits = 0
   terminate = vi.fn()
+  waitForExit: () => Promise<boolean> = () => { this.waits++; return Promise.resolve(this.empty) }
   override resolveExecutable(command: string) { return Promise.resolve(command) }
   override terminalEnvironment() { return Promise.resolve({ platform: this.platform }) }
   override spawn(spec: SubprocessSpawnSpec): SubprocessHandle {
@@ -45,7 +48,7 @@ class RegistryProcess extends SubprocessRuntime {
       stdin: undefined, stdout: undefined, stderr: undefined, control: undefined,
       collected: { stdout: { readFrom: () => ({ text: this.text, nextOffset: this.text.length, lossy: this.lossy }) } },
       done: Promise.resolve({ exitCode: this.exitCode, signal: null }), terminate: this.terminate,
-      waitForExit: () => { this.waits++; return Promise.resolve(this.empty) },
+      waitForExit: () => this.waitForExit(),
     }
   }
   override spawnTerminal(_spec: SubprocessTerminalSpawnSpec): Promise<SubprocessTerminalHandle> { throw new Error('No terminal in this fixture') }
@@ -85,5 +88,13 @@ describe('Windows registry process lifetime', () => {
     await expect(pending).rejects.toMatchObject({ code: 'MCP_WINDOWS_REGISTRY_CLEANUP' })
     await expect(pending).rejects.toHaveProperty('cause', expect.any(AggregateError))
     expect(subprocess.waits).toBe(1)
+  })
+  it('reports an unconfirmed range check as a cleanup failure', async () => {
+    const subprocess = new RegistryProcess(new Context())
+    subprocess.waitForExit = () => Promise.reject(new Error('range inspection failed'))
+    await expect(new McpWindowsRegistry(subprocess, options).discover(new AbortController().signal)).rejects.toMatchObject({
+      code: 'MCP_WINDOWS_REGISTRY_CLEANUP',
+      cause: expect.any(AggregateError),
+    })
   })
 })

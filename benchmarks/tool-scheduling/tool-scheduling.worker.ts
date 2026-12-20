@@ -153,7 +153,7 @@ async function measure(scenario: SchedulingScenario, mode: SchedulingMode, root:
       },
     }))
     let agent: Agent | undefined
-    const globPaths = Array.from({ length: GLOB_FILES }, (_, index) => `tree/group-${index % 5}/file-${String(index).padStart(3, '0')}.txt`).sort()
+    const globPaths = Array.from({ length: GLOB_FILES }, (_, index) => join('tree', `group-${index % 5}`, `file-${String(index).padStart(3, '0')}.txt`)).sort()
     if (scenario === 'glob-duplicate') {
       for (let group = 0; group < 5; group++) await mkdir(join(root, 'tree', `group-${group}`), { recursive: true })
       const fixedTime = new Date('2026-01-01T00:00:00.000Z')
