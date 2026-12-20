@@ -1,7 +1,8 @@
 /**
  * Build this host's declared system binaries. Landlock is a static musl
  * executable; flock uses stable Node-API with separate Linux libc builds.
- * Node headers come from the Node installation running this script.
+ * POSIX Node headers come from the running Node installation; Windows UIA
+ * delegates to the pinned Rust MSVC build.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
@@ -24,9 +25,17 @@ interface Binary {
   libc?: string
 }
 
+if (process.platform === 'win32') {
+  const result = spawnSync(process.execPath, [join(root, 'scripts/build-windows-uia.mjs'), '--arch', process.arch], {
+    stdio: 'inherit',
+  })
+  if (result.error) throw result.error
+  if (result.status !== 0) throw new Error(`build: Windows UIA failed (${result.status ?? result.signal})`)
+  process.exit(0)
+}
 if (process.platform !== 'linux' && process.platform !== 'darwin') {
   if (hostAddonOnly) process.exit(0)
-  throw new Error('build: system binaries are built on Linux or macOS; no native target for this host')
+  throw new Error('build: system binaries are built on Linux, macOS, or Windows; no native target for this host')
 }
 const host = `${process.platform}-${process.arch}`
 const libc = process.platform === 'linux'

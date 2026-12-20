@@ -52,6 +52,8 @@ jobs:
     name: ${{ matrix.platform }}
     needs: matrix
     runs-on: ${{ matrix.runner }}
+    env:
+      DSH_UIA_TEST_FIXTURE: ${{ startsWith(matrix.platform, 'win32-') && format('{0}/native/system/test/bin/uia-window.exe', github.workspace) || '' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.matrix.outputs.ci) }}
@@ -79,6 +81,26 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq musl-tools
 
+      - name: Install pinned Windows Rust toolchain
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pin = Select-String -Path packages/entry/native/uia/rust-toolchain.toml -Pattern '^channel\s*=\s*"([^"]+)"'
+          if ($null -eq $pin) { throw 'UIA Rust toolchain pin is missing' }
+          $toolchain = $pin.Matches[0].Groups[1].Value
+          $target = if ('${{ matrix.platform }}' -eq 'win32-arm64') { 'aarch64-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
+          rustup toolchain install $toolchain --profile minimal --target $target
+
+      - name: Verify portable UIA state behavior
+        if: matrix.platform == 'linux-x64'
+        shell: bash
+        run: |
+          pin="$(node --input-type=module -e 'import {readFileSync} from "node:fs"; const pin = /channel\s*=\s*"([^"]+)"/.exec(readFileSync("packages/entry/native/uia/rust-toolchain.toml", "utf8"))?.[1]; if (!pin) process.exit(1); process.stdout.write(pin);')"
+          rustup toolchain install "$pin" --profile minimal
+          CARGO_TARGET_DIR="$RUNNER_TEMP/dsh-uia-core-target" cargo +"$pin" test --lib --locked --manifest-path packages/entry/native/uia/Cargo.toml
+          cargo +"$pin" fetch --locked --manifest-path packages/entry/native/uia/Cargo.toml --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
+          node ./scripts/generate-uia-notices.mjs --check
+
       - name: Build TypeScript
         run: pnpm build:ts
 
@@ -87,6 +109,10 @@ jobs:
 
       - name: Build native binaries (this architecture is the builder of record)
         run: pnpm build:native
+
+      - name: Verify locked Windows dependency notices
+        if: runner.os == 'Windows'
+        run: node ./scripts/generate-uia-notices.mjs --check
 
       - name: Entry tests (keyless)
         run: node ./test/entry.test.js
@@ -111,9 +137,18 @@ jobs:
         run: pnpm test:packaging
 
       - name: Flock behavior (Node 24, built addon)
+        if: runner.os != 'Windows'
         run: |
           pnpm build:test-oracle
           pnpm test:flock
+
+      - name: Build the owned UIA test window
+        if: runner.os == 'Windows'
+        run: node ./scripts/build-test-uia.mjs
+
+      - name: UIA and capture native behavior (Node 24, built addon)
+        if: runner.os == 'Windows'
+        run: node --test --test-concurrency=1 ./test/uia-native.test.js ./test/capture-native.test.js
 
       - name: Test the same musl addon on Node 24 without a compiler
         if: runner.os == 'Linux'
@@ -127,7 +162,11 @@ jobs:
           node-version: 20
 
       - name: Test the same binaries on Node 20
-        run: node --test ./test/flock.test.js ./test/package-matrix.test.js
+        run: node --test ./test/flock.test.js ./test/package-matrix.test.js ./test/windows-packaging.test.js
+
+      - name: Test the same Windows desktop binaries on Node 20
+        if: runner.os == 'Windows'
+        run: node --test --test-concurrency=1 ./test/uia-native.test.js ./test/capture-native.test.js
 
       - name: Test the same musl addon on Node 20 without a compiler
         if: runner.os == 'Linux'
@@ -141,7 +180,11 @@ jobs:
           node-version: 22
 
       - name: Test the same binaries on Node 22
-        run: node --test ./test/flock.test.js ./test/package-matrix.test.js
+        run: node --test ./test/flock.test.js ./test/package-matrix.test.js ./test/windows-packaging.test.js
+
+      - name: Test the same Windows desktop binaries on Node 22
+        if: runner.os == 'Windows'
+        run: node --test --test-concurrency=1 ./test/uia-native.test.js ./test/capture-native.test.js
 
       - name: Test the same musl addon on Node 22 without a compiler
         if: runner.os == 'Linux'
@@ -155,7 +198,11 @@ jobs:
           node-version: 26
 
       - name: Test the same binaries on Node 26
-        run: node --test ./test/flock.test.js ./test/package-matrix.test.js
+        run: node --test ./test/flock.test.js ./test/package-matrix.test.js ./test/windows-packaging.test.js
+
+      - name: Test the same Windows desktop binaries on Node 26
+        if: runner.os == 'Windows'
+        run: node --test --test-concurrency=1 ./test/uia-native.test.js ./test/capture-native.test.js
 
       - name: Test the same musl addon on Node 26 without a compiler
         if: runner.os == 'Linux'

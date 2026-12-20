@@ -9,6 +9,7 @@
 
 import path from 'node:path';
 import { packageDirs, platformDirs, readJson, root, verifyPlatformBinaries } from './repo.mjs';
+import { uiaReleaseVersions } from './uia-release-version.mjs';
 
 const TAG_PREFIX = 'refs/tags/node-addon-system-v';
 
@@ -26,6 +27,13 @@ function verifyVersions() {
   }
 
   const version = packages[0].manifest.version;
+  if (readJson(path.join(root, 'package.json')).version !== version) {
+    throw new Error(`native workspace version must match published packages (${version})`);
+  }
+  const crate = uiaReleaseVersions(root);
+  if (crate.manifest !== version || crate.lock !== version) {
+    throw new Error(`UIA Cargo.toml/Cargo.lock versions must match npm ${version}: manifest=${crate.manifest}, lock=${crate.lock}`);
+  }
   const ref = process.env.GITHUB_REF || '';
   const publish = process.env.RELEASE_PUBLISH === 'true';
   if (publish && !ref.startsWith(TAG_PREFIX)) {

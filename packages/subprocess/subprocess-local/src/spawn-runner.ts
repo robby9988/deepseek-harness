@@ -5,6 +5,8 @@ import { closeSync } from 'node:fs'
 import { spawnNativeWindowsJob, Win32Error } from '@deepseek-ai/dsh-win32-process'
 import type { NativeWindowsJob } from '@deepseek-ai/dsh-win32-process'
 import { loadLinuxExecve } from './linux-execve.ts'
+import { WINDOWS_TERMINAL_SELECTION } from './windows-terminal-protocol.ts'
+import { runWindowsTerminalRelay } from './windows-terminal-relay.ts'
 import {
   consumeLinuxLaunchRequest,
   isWindowsTerminateRequest,
@@ -288,6 +290,7 @@ class WindowsJobRunner {
         cwd: request.cwd,
         env: request.env,
         stdio: { stdin: 4, stdout: 5, stderr: 6, ...request.control === 'pipe' ? { control: SUBPROCESS_CONTROL_FD } : {} },
+        ...request.limits === undefined ? {} : { limits: request.limits },
       })
       for (const fileDescriptor of request.control === 'pipe' ? [4, 5, 6, SUBPROCESS_CONTROL_FD] : [4, 5, 6]) {
         this.internals.closeFileDescriptor(fileDescriptor)
@@ -427,6 +430,10 @@ export async function runSpawnRunner(
 ): Promise<void> {
   Reflect.deleteProperty(host.env, SUBPROCESS_RUNNER_ENV)
   const targetArgv = parseRunnerTargetArgv(argv)
+  if (selection === WINDOWS_TERMINAL_SELECTION) {
+    await runWindowsTerminalRelay(targetArgv)
+    return
+  }
   if (selection === WINDOWS_RUNNER_SELECTION) {
     await new WindowsJobRunner(targetArgv, host, internals).run()
     return
@@ -445,6 +452,10 @@ export async function reportSpawnRunnerFailure(
   error: unknown,
   host: RunnerHost = process,
 ): Promise<void> {
+  if (selection === WINDOWS_TERMINAL_SELECTION) {
+    host.exitCode = 127
+    return
+  }
   if (selection === WINDOWS_RUNNER_SELECTION) {
     try {
       await sendMessage(host, { type: 'error', error: serializeRunnerError(error) })

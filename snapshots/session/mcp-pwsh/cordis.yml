@@ -1,0 +1,48 @@
+# Keyless authored inference; only external Windows process I/O and the HTTP endpoint are fixtures.
+- id: typert-loader
+  disabled: true
+- id: llm-deepseek
+  disabled: true
+- id: plugin-package-inventory-deepseek
+  disabled: true
+- id: session-title-llm
+  disabled: true
+- id: tool-web
+  config:
+    search: false
+- id: tool-bash
+  disabled: true
+- id: tool-pwsh
+  disabled: true
+- id: approval
+  config:
+    policy: ask
+- id: permission
+  config:
+    defaultPreset: fixture
+    presets:
+      fixture:
+        sandbox: danger-full-access
+        approval: ask
+        name: Fixture with approval
+- id: agent-default-model
+  config:
+    provider: mcp-pwsh-fixture
+    model: fixture
+- id: subprocess
+  disabled: true
+- insert:
+    - id: mcp-pwsh-subprocess
+      name: '../../../packages/mcp/mcp-pwsh/tests/fixtures/loader/platform.ts'
+    - id: mcp-pwsh-terminals
+      name: '@deepseek-ai/dsh-terminal'
+    - id: mcp-pwsh-shell
+      name: '@deepseek-ai/dsh-tool-pwsh-persistent'
+      config:
+        backendType: mcp-pwsh-fixture
+    - id: mcp-pwsh-endpoint
+      name: '../../../packages/mcp/mcp-pwsh/tests/fixtures/loader/endpoint.ts'
+    - id: mcp-pwsh
+      name: '@deepseek-ai/dsh-mcp-pwsh'
+    - id: mcp-pwsh-model
+      name: '../../../packages/mcp/mcp-pwsh/tests/fixtures/loader/model.ts'

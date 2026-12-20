@@ -37,9 +37,19 @@ Through `ctx.fs`, resolve paths, read text or bounded bytes, list direct childre
 
 `watch(target, changed, signal)` reports invalidations for one file or a directory's direct entries. It resolves once observation is ready with an asynchronous close function that the caller must await. The signal cancels initialization; unsupported providers reject without polling.
 
+### Optional checkpoint capability
+
+`supportsCheckpoints` reports whether the mounted provider has enabled recovery. `captureChanges(owner, action)` groups mutations under a stable owner object and returns `{ value, checkpoint? }`; unsupported providers run the callback without creating history. `listCheckpoints(owner)` exposes only that owner's summaries, with opaque IDs, affected paths, original logical bytes, creation time, and `ready` or `unknown` state. `rollbackCheckpoint(owner, id, signal, sandboxPolicy)` requests explicit restoration; the default unsupported implementation rejects with `FS_CHECKPOINT_UNAVAILABLE`. Provider retention, byte limits, and storage strategy belong to [`fs-local`](../fs-local/README.md#optional-file-recovery).
+
+A callback failure does not imply automatic rollback: already changed files can remain in that owner's history. Providers check all affected post-change versions before restoration and reauthorize under the current sandbox policy. A preflight conflict rejects with `FS_CHECKPOINT_CONFLICT`; a sequential restoration that later stops returns `status: partial`, the restored paths, and the failed path's stable error code. Callers must report that partial effect and re-read restored files before further guarded edits. This capability does not make multi-file mutations or restoration atomic.
+
 -----
 
 <a id="understand-the-implementation"></a>
+## Optional companion metadata
+
+Providers may opt into `supportsCompanionMetadata`, `readCompanionMetadata`, and `writeCompanionMetadata`. The base service reports no support and rejects calls with `FS_METADATA_UNAVAILABLE`. Records contain only an optional `summary` and `indexId`; reads distinguish `absent`, `stale`, and `present`. Stale records return no descriptive content. Writes accept a version guard and the current sandbox policy; `null` clears a record. Providers must not create missing primary files. Metadata is a disposable cache, not authoritative instructions or part of byte checkpoint history. `fs-local` supplies bounded NTFS streams and `tool-fs` supplies the optional `file_metadata` consumer.
+
 ## Understand the implementation
 
 <details>
@@ -122,6 +132,7 @@ These limits define when the contract is a poor fit or needs special operational
 - Literal edits, patches, and moves require UTF-8 text; deletion also accepts binary regular files and returns `before: null` for them.
 - **A byte write carries no diff basis.** `writeBytes` reports only the operation and the produced version, so a consumer that needs the previous content reads it first. A backend that cannot store arbitrary bytes keeps the base rejection instead of degrading the write.
 - Moves are two effects, not a transaction: `sourceDeleted: false` means the destination is published and the source remains.
+- Checkpoints are optional and provider-owned. Consumers must inspect `supportsCheckpoints`; they cannot infer durable recovery, capture of shell or application writes, or a multi-file transaction from this API.
 - Resolved targets follow symlinks; callers that reject symlink sources use `lstat` before `resolve`. Copying and recursive directory operations are outside this API.
 - **No I/O deadline** — the seam arms no timeout; cancellation is a best-effort optional `AbortSignal` per primitive ([fs family stance](../README.md)).
 - **Resolve-then-operate costs a remote backend two round-trips per tool call** — folding or caching resolution is left to such a backend.

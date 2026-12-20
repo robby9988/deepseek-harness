@@ -1,5 +1,5 @@
 /**
- * Client-safe PTC dispatch events and message-source declarations.
+ * Client-safe nested program dispatch events and message-source declarations.
  *
  * @module @deepseek-ai/dsh-tool-registry-ptc/types
  */
@@ -8,7 +8,7 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm/types'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
-/** Payload recorded when one nested PTC mode Tool dispatch starts. */
+/** Payload recorded when one nested program tool dispatch starts. */
 export interface PtcDispatchStartEventData {
   rootCallId: ToolCallId
   parentCallId: ToolCallId
@@ -17,7 +17,7 @@ export interface PtcDispatchStartEventData {
   arguments: unknown
 }
 
-/** Payload recorded when one nested PTC mode Tool dispatch settles. */
+/** Payload recorded when one nested program tool dispatch settles. */
 export interface PtcDispatchEventData extends PtcDispatchStartEventData {
   isError: boolean
   content: ContentBlock[]
@@ -30,9 +30,9 @@ export interface PtcDispatchEventData extends PtcDispatchStartEventData {
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /**
-     * One sub-dispatch STARTING inside a `run_code` program: the parent
-     * `run_code` call id, the opaque sub-call id (new calls use
-     * `<parent>:ptc:<n>`, numbered in submission order), and the tool `name` with its
+     * One sub-dispatch STARTING inside a program tool such as `run_code`
+     * or `pwsh`: the parent call id, the opaque sub-call id allocated by that
+     * program dispatcher, and the tool `name` with its
      * JSON-normalized `arguments` — the exact value dispatched, normalized
      * BEFORE dispatch, so this append can never fail on payload shape.
      * Appended when the scheduler actually starts the call (not at
@@ -54,7 +54,7 @@ declare module '@deepseek-ai/dsh-session/types' {
      * is an `isError` outcome).
      * Log-only: `deriveMessages()` ignores it, so sub-calls never re-enter
      * model context; persistence and UIs get every call. Appended inside the
-     * parent `run_code`'s execution (the bridge drains in-flight dispatches
+     * parent program's execution (the bridge drains in-flight dispatches
      * before returning), so its execution-enclosure relation holds by
      * construction.
      */

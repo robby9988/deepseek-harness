@@ -1490,7 +1490,7 @@ describe('default one-shot summarizer', () => {
       purpose: 'compaction',
     })
     const instruction = adapter.lastOptions?.messages.at(-1)?.content[0]
-    expect(instruction?.type === 'text' ? instruction.text : '').toContain('## Primary Request and Intent')
+    expect(instruction?.type === 'text' ? instruction.text : '').toContain('Condense the conversation ABOVE into a structured checkpoint')
   })
 
   it('replays the conversation prefix and appends the instruction as the final message', async () => {
@@ -1524,9 +1524,18 @@ describe('default one-shot summarizer', () => {
     expect(messages.slice(0, -1)).toEqual([system, prefix])
     const last = messages.at(-1)?.content[0]
     const lastText = last?.type === 'text' ? last.text : ''
-    expect(lastText).toContain('Write concise English engineering prose.')
-    expect(lastText).toContain('numeric values, function signatures, and syntax fragments.')
-    expect(lastText).toContain('## Primary Request and Intent')
+    expect(lastText).toBe([
+      'Condense the conversation ABOVE into a structured checkpoint so another model can resume without losing essential context.',
+      '',
+      'Use terse English bullets organized around the work at hand. Cover:',
+      '- The user’s goals, constraints, preferences, and corrections. Quote exact wording where it matters.',
+      '- Current work, key decisions and rationale, relevant files and code, and errors and fixes.',
+      '- Pending requests, open questions, and the next action.',
+      '',
+      'Preserve exact paths, commands, error strings, identifiers, numeric values, function signatures, and syntax.',
+      'Merge still-current facts from any earlier <compacted-summary> with newer information. Drop stale facts.',
+      'Return only the checkpoint. Do not call tools, take other actions, or mention the compaction.',
+    ].join('\n'))
   })
 
   it('applies the routed model policy without changing the replayed prefix', async () => {

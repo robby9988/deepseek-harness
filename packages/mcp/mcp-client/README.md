@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-mcp-client` lets the model use tools and resources from external Model Context Protocol (MCP) servers. Configure one server per entry; its tools use names such as `mcp__github__create_issue`. No server is enabled by default. Shipped profiles already provide [shared resource discovery and reading](../mcp-resources/README.md). An empty caller scope adds no MCP tools or prompt text. Server instructions join the logged system prompt as literal text; MCP prompt templates are unsupported. With `toolLoading: on-demand`, the system prompt lists the tools and each agent loads the ones it needs. Slow or crashed servers can delay startup or fail calls until recovery.
+`dsh-mcp-client` lets the model use external MCP tools and resources, with names such as `mcp__github__create_issue`. Configure one server per entry; none is enabled by default. Shipped profiles provide [shared resource discovery and reading](../mcp-resources/README.md). An empty scope adds no MCP content. Choose all tool definitions, an on-demand prompt catalog, or bounded tool search; each agent loads selected tools independently. Server instructions enter the logged system prompt literally; MCP prompt templates are unsupported. Slow or crashed servers can delay startup or fail calls until recovery.
 
 ## Table of Contents
 
@@ -63,17 +63,22 @@ Add one entry per server; nothing else is required. After the harness starts, th
 | `closeTimeoutMs` | `5,000` | Budget for transport closure and pending local work to settle |
 | `expandTemplates` | `false` | Resolve `${credential:REF}` in transport strings at runtime and redact resolved values from diagnostics |
 | `maxInstructionBytes` | `32,768` | Maximum UTF-8 bytes of server instructions including attribution; an oversized value rejects the connection |
-| `failOnStartupError` | `false` | Reject plugin activation when the initial connection or tool synchronization fails |
+| `failOnStartupError` | `false` | In `eager` mode, reject plugin activation when the initial connection or tool synchronization fails |
 | `reconnect.enabled` | `true` | Reconnect automatically after a lost connection |
 | `reconnect.initialDelayMs` | `500` | First reconnect delay; doubles per consecutive failed attempt |
 | `reconnect.maxDelayMs` | `30,000` | Backoff ceiling; also the uptime after which the attempt budget resets |
 | `reconnect.maxAttempts` | `10` | Consecutive failed attempts per outage before giving up |
-| `toolLoading` | `eager` | `on-demand` keeps the server's tools out of every tool list until an agent loads them with `mcp__<serverName>__load_tools` |
-| `catalogDescriptionMaxLength` | `160` | Maximum characters of each tool summary in an on-demand server's prompt catalog |
+| `connectionMode` | `eager` | `eager` connects during startup; `on-demand` registers a small connect tool and starts the transport only when that tool is called |
+| `toolLoading` | `eager` | `eager` exposes all definitions; `on-demand` lists a prompt catalog; `search` discovers names through bounded search results before loading |
+| `catalogDescriptionMaxLength` | `160` | Maximum characters of each tool summary in the on-demand prompt catalog or search results |
+| `toolSearchPageSize` | `20` | Maximum results per search page, from `1` to `100`; used by `search` and the optional metadata directory |
+| `toolSearchMaxBytes` | `16,384` | Maximum UTF-8 bytes of a complete search result, from `256` to `1,048,576`; used by `search` and the optional metadata directory |
+| `toolMetadataCacheTtlMs` | `0` | Maximum metadata age for reconnect reuse in milliseconds; `0` disables reuse |
+| `toolMetadataCacheMaxBytes` | `1,048,576` | Maximum serialized UTF-8 bytes retained for reconnect metadata |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-mcp-client) is the exhaustive source for every accepted field.
 
-After startup, the server's tools appear as `mcp__<serverName>__<tool>` — try a prompt that uses one. If the initial connection fails, the harness still starts but no tools from that server appear, and an error is logged. Setting `failOnStartupError: true` rejects plugin activation; [app-boot's startup policy](../../boot/app-boot/README.md) still permits an optional MCP entry to fail without aborting the harness.
+With the default `connectionMode: eager`, the server's tools appear after startup as `mcp__<serverName>__<tool>` — try a prompt that uses one. If the initial connection fails, the harness still starts but no tools from that server appear, and an error is logged. Setting `failOnStartupError: true` rejects eager plugin activation; [app-boot's startup policy](../../boot/app-boot/README.md) still permits an optional MCP entry to fail without aborting the harness.
 
 ### Host for a server manager
 
@@ -97,16 +102,49 @@ When the model calls an MCP tool, the call runs against the remote server with a
 
 Images are supported when the current model accepts image input and the harness attachment feature is enabled; they then appear in the conversation like other images. Otherwise — and for audio or embedded resources — the model sees a clear diagnostic message instead of nothing.
 
+<a id="startup-updates-and-reconnection"></a>
+
 ### Startup, updates, and reconnection
 
-The server's tools appear before the harness starts its first turn. Set `startupTimeoutMs` to bound each connection attempt, including template resolution and initial tool discovery; an omitted value adds no whole-attempt deadline. Tool-list notifications refresh the registered tools; discovery failures preserve the previous set, while registration conflicts close the connection and apply the reconnect policy.
+In `eager` mode, the server's tools appear before the harness starts its first turn. Set `startupTimeoutMs` to bound each connection attempt in either connection mode, including template resolution and initial tool discovery; an omitted value adds no whole-attempt deadline. Tool-list notifications refresh the registered tools; discovery failures preserve the previous set, while registration conflicts close the connection and apply the reconnect policy.
 
 When a server connection drops — for example a local server process crashes — the plugin reconnects automatically with delays that double from 500 ms up to 30 s and then refreshes the tool set; reconnect progress is visible in the logs. During an outage the last known tools stay listed but calls to them fail until the server recovers. The plugin reconnects the same way when a remote server no longer accepts the connection's session, for example after the server restarts: a call the server rejected did not run and is sent once more after the reconnect, calls still waiting for an answer when the reconnect starts fail and are not sent again, and later calls use the new session. After ten consecutive failed attempts the server's tools are removed and reconnection stops until you reload the configuration or restart the harness; a server that stays connected for a while resets that counter. Set `reconnect.enabled: false` to disable automatic reconnection — tools then stay listed but fail until you reload. Editing the configuration entry reloads the server connection in place, and unchanged names stay unchanged.
+
+Reconnect metadata reuse is disabled by default. Set `toolMetadataCacheTtlMs` to a positive age, such as `30000`, to let a reconnect reuse the last successfully published list without another `tools/list` request. `toolMetadataCacheMaxBytes` bounds the serialized UTF-8 metadata retained by each instance; its default is 1 MiB, not a JavaScript heap limit. A cache hit keeps the original expiry and rebuilds all execution closures for the new connection. Credential bindings, OAuth grant identities, server identity, or advertised capabilities changing invalidate the snapshot. A `tools/list_changed` notification invalidates it immediately, including list requests already in flight; only a later successful publication can refill it. Authorization failures, permanent stops, and disposal also clear it.
+
+The age limit decides whether a snapshot may be adopted on reconnect; it does not schedule a later refresh of tools already published. A server that changes its tools while disconnected and sends no subsequent list-change notification can therefore leave the reused definitions stale until the next uncached sync. Leave reuse disabled when each reconnect must discover the current list. Snapshots belong to one connection instance and are neither shared between instances nor persisted.
+
+<a id="first-use-connection"></a>
+### First-use connection
+
+Set `connectionMode: on-demand` when a configured server should not start during harness activation. The client reports `idle` and registers `mcp__<serverName>__connect`; its first call starts transport negotiation and tool discovery. After it succeeds, the server's configured tools are available on the next tool step. Concurrent calls share the connection attempt. Cancelling a call ends that caller's wait; the supervisor keeps the shared connection work until completion or plugin disposal. The default `eager` preserves startup connection behavior. The connect control name is reserved and a remote tool with that name is omitted.
+
+First-use failures are tool failures and follow the configured reconnect or credential-wait policy; `failOnStartupError` applies only to eager activation. Calling the control again does not reset the reconnect budget or bypass a backoff delay. Once the budget is exhausted or reconnect is disabled, reload the plugin or restart the managed server to try again. Credential updates do not start an idle server. Plugin disposal removes its connect control and discovered tools.
 
 <a id="on-demand-tool-loading"></a>
 ### On-demand tool loading
 
-Set `toolLoading: on-demand` for a server whose tool definitions are too large to send with every request. Its tools then stay out of the tool list: the system prompt lists each tool's raw name with the first line of its description, and the model loads the tools it needs with `mcp__<serverName>__load_tools`. A loaded tool joins only the calling agent's tool list; subagents, forks, and resumed sessions start without loaded tools. Each later sync, including one after a reconnect, re-registers the loaded tools the server still offers and removes the rest. A server tool named `load_tools` is left out of the catalog with a logged warning. Any agent that sees the loader can load every listed tool; see [Known Limitations](#known-limitations-and-deferred-work) for tool restrictions.
+Set `toolLoading: on-demand` for a server whose tool definitions are too large to send with every request. Its tools stay out of the tool list: the system prompt lists each tool's raw name with the first line of its description, and the model loads the tools it needs with `mcp__<serverName>__load_tools`. A server tool named `load_tools` is left out of the catalog with a logged warning.
+
+Both `on-demand` and `search` add loaded tools only to the calling agent's next model request; subagents, forks, and resumed sessions start without loaded tools. Each later sync, including one after a reconnect, re-registers the loaded tools the server still offers and removes the rest. Any agent that sees the loader can load every offered tool; see [Known Limitations](#known-limitations-and-deferred-work) for tool restrictions.
+
+A `load_tools` call adds its requested tools as one batch. If a name is unavailable or registration fails, none of that call's new tools remain loaded; tools loaded earlier remain available. A later sync restores only successfully loaded names.
+
+<a id="search-tool-discovery"></a>
+### Search tool discovery
+
+Set `toolLoading: search` to replace the per-tool prompt catalog with fixed discovery instructions and two tools: `mcp__<serverName>__search_tools` and `mcp__<serverName>__load_tools`. Search accepts an optional `query` and `cursor`. It matches one case-insensitive literal substring against raw names or full descriptions; omission or an empty query lists the tools. Spaces and word order remain significant. Each result is ordered by raw name and contains `tools` with raw `name` and shortened `description`, the matching `total`, and `nextCursor` when another page remains. Load the selected raw names with `load_tools`; their definitions become available on the next model step.
+
+`toolSearchPageSize` limits the number of results, and `toolSearchMaxBytes` limits the complete JSON result, including its cursor. A page can contain fewer tools to fit the byte limit. If one result cannot fit, the search fails with `MCP_TOOL_SEARCH_PAGE_TOO_LARGE`; increase the byte limit or shorten `catalogDescriptionMaxLength`. Raw names are never truncated. Reuse a cursor only with the same case-normalized query and current tool-list generation; an invalid cursor fails with `MCP_TOOL_SEARCH_CURSOR_INVALID`, so after a refresh or reconnect start a new search without it. Server tools named `load_tools` or `search_tools` are omitted in this mode with a logged warning.
+
+<a id="host-metadata-directory"></a>
+### Host metadata directory
+
+Host adapters can mount the exported `McpToolDirectory` with `ctx.plugin(McpToolDirectory, {})` and read `ctx.mcpToolDirectory`. It attaches to already connected and later clients. Reads return server names, bounded search pages, or a detached schema with raw and public names; they do not connect, load, or execute tools. Responses omit transport configuration, request headers, environment, and OAuth credentials. Server-authored descriptions and schemas remain server content.
+
+Every read uses the calling Agent’s tool scope. Deferred catalogs follow the exact search entry (`search`) or loader (`on-demand`); eager catalogs contain only current, visible definitions. Nearer server registrations shadow inherited ones. `loadedToolName` returns a name only while the registry resolves the client’s exact definition; consumers must dispatch through the original tool pipeline. The directory grants no execution authority.
+
+Directory search reuses the server’s page and summary budgets. Cursors belong to one Agent, query, and visible generation, separately from model-facing `search_tools` cursors. A changed generation or eager-tool visibility invalidates them. The service’s `maxSchemaBytes` defaults to `262,144` and bounds the complete UTF-8 schema response; `outputSchema` describes the canonical result with `content` and `structuredContent`. Unavailable catalogs or tools fail with `MCP_CATALOG_UNAVAILABLE` or `MCP_CATALOG_TOOL_UNAVAILABLE`; oversized schemas fail with `MCP_CATALOG_SCHEMA_TOO_LARGE`. Disconnection withdraws metadata even when old tools remain listed; client or service disposal removes access.
 
 <a id="runtime-templates-and-credentials"></a>
 ### Runtime templates and credentials
@@ -153,9 +191,12 @@ This section explains the design decisions behind the bridge and points at the c
 | [`src/generation.ts`](src/generation.ts) | Transport ownership, cancellation, pending work, and confirmed closure |
 | [`src/credentials.ts`](src/credentials.ts) | Runtime template binding and redaction of every resolved value |
 | [`src/templates.ts`](src/templates.ts) | Credential template syntax, substitution, and reference discovery |
-| [`src/server-context.ts`](src/server-context.ts) | Resource-provider registration and literal server instructions |
+| [`src/server-context.ts`](src/server-context.ts) | Directory and resource registrations, plus literal server instructions |
 | [`src/tools.ts`](src/tools.ts) | Tool bridge: discovery, naming, registration swap, execution, image projection |
-| [`src/tool-loading.ts`](src/tool-loading.ts) | On-demand loading: loader tool with its prompt catalog as `guidance`, and each agent's loaded tools |
+| [`src/tool-loading.ts`](src/tool-loading.ts) | Tool discovery, loader guidance, and each agent's loaded tools |
+| [`src/catalog.ts`](src/catalog.ts) | Scoped metadata reads and loaded-definition identity checks |
+| [`src/catalog-source.ts`](src/catalog-source.ts) | Connection-owned directory publication and withdrawal |
+| [`src/tool-search.ts`](src/tool-search.ts) | Bounded metadata search and generation-bound continuations |
 | [`src/transport.ts`](src/transport.ts) | Transport factory: stdio spawn with scrubbed env, Streamable HTTP |
 | [`src/status.ts`](src/status.ts) | Status cell keyed by Fiber, retaining its final cleanup result |
 | [`src/probe.ts`](src/probe.ts) | One-shot probe: connect, identify, list tools, close — nothing registers |
@@ -170,9 +211,9 @@ The exported `createMcpToolDefinition(ctx, options)` adapts an upstream tool sch
 
 ### Lifecycle and sync
 
-`apply` resolves the reconnect policy, reserves the `serverName` inside the current registration scope, starts the supervisor, and awaits the initial connection plus discovery. Independent Agent scopes may reuse the same namespace because their tools and transports are isolated; a duplicate inside one scope fails at load. The supervisor serializes every sync — initial, notification, and reconnect — through one queue so two syncs can never interleave their dispose-previous/register-next swap. Disposal cancels pending reconnects, closes the negotiating transport or attached client, waits for the in-flight attempt and queued syncs to quiesce, and unregisters the current generation.
+`apply` resolves the reconnect policy, reserves `serverName` in the current registration scope, and starts the supervisor. Eager activation awaits connection and discovery. On-demand activation completes once the connect tool is available. Independent Agent scopes may reuse the same namespace because their tools and transports are isolated. A duplicate in one scope fails at load. The supervisor serializes initial, notification-driven, and reconnect syncs through one queue. Disposal cancels pending reconnects, closes the transport, waits for the active attempt and queued syncs to settle, and unregisters the tools.
 
-The host's `mount` resolves each instance's status handle once activation finishes. The handle survives reloads of the same Fiber and retains the final connection and cleanup result after disposal; final disposal detaches its observers. Its `registers(definition)` answers whether a tool definition is one of the instance's live registrations — its current generation's tools or, with on-demand loading, its loader tool and the tools Agents loaded — so a plugin that mounts servers per Agent can tell its own tools from inherited ones. Status observers may dispose the Fiber during a reload; cleanup still covers that connection attempt. The host's `probe(config, options)` tests a server without reserving a name or registering tools. Its `timeoutMs` bounds template resolution, connection, and listing together, independently of runtime `startupTimeoutMs`; cleanup uses `closeTimeoutMs` and reports `closeConfirmed` separately. Confirmed transport closure can still carry a `cleanupError`; either unconfirmed closure or a cleanup error blocks replacement.
+The host's `mount` resolves each instance's status handle once activation finishes. The handle survives reloads of the same Fiber and retains the final connection and cleanup result after disposal. Final disposal detaches its observers. Its `registers(definition)` identifies live registrations that the instance owns, including its first-use connect tool, discovery tools, and tools published for the current generation. A plugin that mounts servers per Agent can use it to distinguish its own tools from inherited tools. Cleanup covers the active connection attempt if a status observer disposes the Fiber during reload. The host's `probe(config, options)` tests a server without reserving a name or registering tools. Its `timeoutMs` bounds template resolution, connection, and listing together, independently of runtime `startupTimeoutMs`. Cleanup uses `closeTimeoutMs` and reports `closeConfirmed` separately. Confirmed transport closure can still carry a `cleanupError`. Unconfirmed closure or a cleanup error blocks replacement.
 
 The SDK receives tool-list changes through legacy notifications or a modern subscription. The supervisor queues each re-sync and republishes the connected tool count; a fetch failure keeps the previous generation registered, while a registration conflict rolls back the attempted generation and closes the connection before applying the reconnect policy. Each outage shares one attempt budget: after `maxAttempts` consecutive failures the tools are unregistered and reconnection stops, and a connection that stays up past `maxDelayMs` resets the budget.
 
@@ -234,19 +275,19 @@ Arguments, mapped text, and durable image references are retained until compacti
 
 Append-only; newly visible content follows the reusable request prefix and does not invalidate existing KV-cache entries.
 
-### On-demand tools
+### On-demand and searched tools
 
 #### What the model sees
 
-An on-demand server contributes one tool, `mcp__<serverName>__load_tools`, and a system prompt section titled `On-demand tools from MCP server <serverName>` that lists each tool's raw name and summary. The section is the loader's `guidance`, so it appears only for an agent that can call the loader. When a generation is withdrawn, a Session that saw the section receives `The earlier instructions from mcp:<serverName>:tools no longer apply.`, and the next generation adds the section again; a Session resumed without the loader keeps the catalog it saw without that notice. A load returns the public names it added or found already loaded; the next request carries their definitions, and the session log records the tool addition.
+With `connectionMode: on-demand`, the server first contributes only its connect control, then publishes discovery and server instructions after connection. With `toolLoading: on-demand`, the connected server contributes `mcp__<serverName>__load_tools` and a system prompt section titled `On-demand tools from MCP server <serverName>` listing every raw name and summary. With `search`, it contributes the loader, `mcp__<serverName>__search_tools`, and fixed discovery instructions; the model reads the catalog through explicitly requested search results. Search returns metadata without loading tools or calling the server's tools. The discovery section is tool `guidance` and follows the associated tool's visibility. When a generation is withdrawn, a Session that saw the section receives `The earlier instructions from mcp:<serverName>:tools no longer apply.`, and the next generation adds the section again; a Session resumed without that source retains its earlier instructions without the notice. A load returns the public names it added or found already loaded; the next request carries their definitions, and the session log records the tool addition.
 
 #### Token effect
 
-Until an agent loads a tool, the server costs the loader definition and one catalog line per tool, each summary capped by `catalogDescriptionMaxLength`, instead of every tool definition. Each loaded tool adds its full definition to that agent's requests.
+First-use connection exposes one connect tool for the lifetime of the client. The server's catalog and tool schemas appear after connection. Until a tool is loaded, `on-demand` tool loading costs one loader definition and one catalog line per tool, while `search` costs two definitions and fixed guidance. Search results add bounded pages to history. Both modes cap summaries with `catalogDescriptionMaxLength`, and each loaded tool adds its full definition to that agent's requests. Server instructions and resource discovery retain their separate costs. Consumers of `McpToolDirectory` own recording the metadata they show to the model.
 
 #### KV Cache effect
 
-A load changes the agent's tool list. Routes that declare tool updates append the addition and keep the prefix; other routes start a new request series. A changed server tool list appends the updated catalog section, as changed server instructions do.
+First-use connection and loading change the agent's tool list. Routes that declare tool updates append the addition and keep the prefix; other routes start a new request series. In `on-demand`, a changed server tool list appends the updated catalog section; in `search`, the discovery instructions remain fixed while search results append to history. Changes to loaded definitions still affect the next request.
 
 ### Server instructions
 
@@ -275,7 +316,8 @@ These limits describe what you cannot do with this plugin and when it needs oper
 - **Image is the only durable rich-result bridge** — PNG, JPEG, WebP, and GIF enter Native context after exact capability proof. Audio and embedded-resource payloads remain execution-local with explicit diagnostics, while resource links preserve only their name and URI as text.
 - **Invalid protocol results or output schemas fail through the SDK** — the bridge does not accept legacy `toolResult` substitutes or bypass advertised schema validation.
 - **OAuth authorization needs a browser that reaches the Host web server directly** — the callback is that server's own origin: its bind address and port, over HTTPS when it serves TLS. A browser that reaches DSH only through a proxy or the Web app's `publicUrl` cannot finish authorization. A dynamic client registration is keyed by that callback, so a changed bind address or port, or a random port, registers a new client at the next explicit authorization; sign-out keeps the previous registration record.
-- **On-demand loading is outside tool restrictions** — loaded tools live in the calling agent's own scope, which `tools.restrict()` allow and deny masks do not filter, and an `allow` mask rejects names absent from the inherited tool list. Deny a loadable tool by name with an execution guard (`tools.guard`). In PTC mode a program binds its tools when it starts, so a tool loaded inside `run_code` becomes callable from the next program.
+- **On-demand and search loading are outside tool restrictions** — loaded tools live in the calling agent's own scope, which `tools.restrict()` allow and deny masks do not filter, and an `allow` mask rejects names absent from the inherited tool list. Deny a loadable tool by name with an execution guard (`tools.guard`). In PTC mode a program binds its tools when it starts, so a tool loaded inside `run_code` becomes callable from the next program.
+- **The host metadata directory requires native tool entries** — an Agent selecting a PTC root sees no underlying MCP bindings through `McpToolDirectory`. The directory itself supplies no PowerShell provider or IPC transport.
 - **A catalog can outlive its server across restarts** — a retirement is detected only for a source this process saw, so a Session resumed in a process without the server's loader keeps the catalog it saw without a notice ([source lifecycle](../../core/system-prompt/README.md#known-limitations-and-deferred-work)).
 - **Task-required MCP tools are rejected at call time** — a tool that requires the task-based execution extension throws instead of bridging; the extension is not implemented.
 

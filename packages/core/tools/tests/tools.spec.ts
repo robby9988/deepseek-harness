@@ -2369,7 +2369,9 @@ describe('ToolRuntime', () => {
     })
 
     // The throwing emit must roll the entry back, not leak it.
-    expect(() => ctx.tools.register(echoTool)).toThrow('boom change listener')
+    expect(() => ctx.tools.register(echoTool)).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('boom change listener') })]),
+    }))
     expect(ctx.tools.get('echo')).toBeUndefined() // rolled back, not leaked
     expect(ctx.tools.getAll()).toHaveLength(0)
 
@@ -3173,7 +3175,8 @@ it('settles every unowned call when cancellation precedes the batch', async () =
   try {
     let invoked = false
     ctx.tools.register(defineTool({
-      ...echoTool,
+      name: echoTool.name,
+      description: echoTool.description,
       parameters: {},
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
       async execute() { invoked = true; return 'unexpected' },

@@ -7,9 +7,13 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { McpResourceProvider } from '@deepseek-ai/dsh-mcp-resources'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import type { McpCatalogSource } from './catalog-source.ts'
+import type {} from './catalog.ts'
 
 /** Connection-owned values used by the resource and prompt consumers. */
 export interface ServerContext {
+  /** Read-only tool metadata from the current connection generation. */
+  catalog: McpCatalogSource
   /** Resource access through the current connection generation. */
   resources: McpResourceProvider
   /**
@@ -26,6 +30,9 @@ export interface ServerContext {
  * @param connection - live resource operations and successful instruction snapshot.
  */
 export function registerServerContext(ctx: Context, server: string, connection: ServerContext): void {
+  ctx.inject(['mcpToolDirectory'], (inner) => {
+    inner.mcpToolDirectory.register(server, connection.catalog)
+  })
   ctx.inject(['mcpResources'], (inner) => {
     inner.mcpResources.register(server, connection.resources)
   })

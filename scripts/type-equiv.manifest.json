@@ -788,6 +788,11 @@
     },
     {
       "doc": "docs/subsystems/tools.md",
+      "symbol": "PreparedToolRead",
+      "source": "packages/core/tools/src/contracts.ts"
+    },
+    {
+      "doc": "docs/subsystems/tools.md",
       "symbol": "ToolGuidance",
       "source": "packages/core/tools/src/contracts.ts"
     },
@@ -835,6 +840,11 @@
       "doc": "docs/subsystems/tools.md",
       "symbol": "ToolDispatchExecution",
       "source": "packages/core/tools/src/contracts.ts"
+    },
+    {
+      "doc": "docs/subsystems/tools.md",
+      "symbol": "ResourceLockRequest",
+      "source": "packages/core/tools/src/resource-lock.ts"
     },
     {
       "doc": "docs/subsystems/tools.md",
@@ -1203,6 +1213,11 @@
     },
     {
       "doc": "docs/subsystems/terminal.md",
+      "symbol": "TerminalSendRequest",
+      "source": "packages/terminal/terminal/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/terminal.md",
       "symbol": "TerminalSendOperation",
       "source": "packages/terminal/terminal/src/types.ts"
     },
@@ -1321,6 +1336,21 @@
     {
       "doc": "docs/subsystems/filesystem.md",
       "symbol": "FsVersion",
+      "source": "packages/fs/fs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/filesystem.md",
+      "symbol": "FsCheckpointId",
+      "source": "packages/fs/fs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/filesystem.md",
+      "symbol": "FsCheckpointSummary",
+      "source": "packages/fs/fs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/filesystem.md",
+      "symbol": "FsCheckpointRollbackReport",
       "source": "packages/fs/fs/src/types.ts"
     },
     {

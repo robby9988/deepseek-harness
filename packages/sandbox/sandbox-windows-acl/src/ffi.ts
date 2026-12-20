@@ -148,6 +148,14 @@ export function allocBytes(length: number): NativePtr {
 }
 
 /**
+ * Release a Koffi allocation, including pointer slots and OVERLAPPED records.
+ * @param allocation - the owning pointer returned by Koffi, not a Win32 allocation or an interior pointer.
+ */
+export function freeNative(allocation: NativePtr): void {
+  requireKoffi().free(allocation)
+}
+
+/**
  * Allocate one zeroed x64 OVERLAPPED record.
  * @returns allocated pointer.
  * @remarks Koffi 3.1.1 crashes when LockFileEx or UnlockFileEx receives NULL;

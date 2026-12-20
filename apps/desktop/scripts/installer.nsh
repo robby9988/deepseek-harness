@@ -94,6 +94,17 @@ ManifestDPIAware true
 !macroend
 
 !macro customUnInstall
+  ${IfNot} ${isUpdated}
+    IfFileExists "$INSTDIR\resources\windows-identity\registration.json" 0 identity_uninstall_done
+    nsExec::ExecToLog /TIMEOUT=60000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\windows-identity\register.ps1" -Action Unregister -InstallRoot "$INSTDIR"'
+    Pop $R0
+    ${If} $R0 != 0
+      MessageBox MB_OK|MB_ICONSTOP "$(INSTALLER_IDENTITY_ERROR)" /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    identity_uninstall_done:
+  ${EndIf}
   Call un.BeginCleanup
   Call un.CleanRegistration
   Call un.CleanData
@@ -253,6 +264,15 @@ ManifestDPIAware true
     StrCpy $0 1
   ${EndIf}
   !insertmacro InstallerPublishStage 4
+  IfFileExists "$INSTDIR\resources\windows-identity\registration.json" 0 identity_install_done
+  nsExec::ExecToLog /TIMEOUT=60000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\windows-identity\register.ps1" -Action Register -InstallRoot "$INSTDIR"'
+  Pop $R0
+  ${If} $R0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "$(INSTALLER_IDENTITY_ERROR)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  identity_install_done:
   !insertmacro dshFinishDirectories
   ${If} $RestartStatusJob != ""
   ${AndIf} $RestartStatusJob != 0

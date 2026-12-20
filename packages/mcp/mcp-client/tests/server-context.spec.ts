@@ -10,6 +10,9 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import McpResources from '@deepseek-ai/dsh-mcp-resources'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { registerServerContext } from '../src/server-context.ts'
+import { McpCatalogSource } from '../src/catalog-source.ts'
+
+const catalog = (): McpCatalogSource => new McpCatalogSource('eager', { descriptionMaxLength: 160, pageSize: 20, maxBytes: 16_384 })
 
 const roots: Context[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map(ctx => ctx.fiber.dispose())) })
@@ -31,6 +34,7 @@ describe('MCP server context', () => {
     let instructions = 'MCP server: docs\nKeep {{server.template}} literal.'
     const fiber = await ctx.plugin({ apply(inner: Context) {
       registerServerContext(inner, 'docs', {
+        catalog: catalog(),
         resources: { request: async () => ({ resources: [] }) },
         instructions: () => instructions,
       })
@@ -53,6 +57,7 @@ describe('MCP server context', () => {
     await ctx.plugin({ apply(inner: Context) {
       const scoped = createScope(inner, scopeKey)
       registerServerContext(scoped.ctx, 'private', {
+        catalog: catalog(),
         resources: { request: async () => ({ resources: [] }) },
         instructions: () => 'Private server instructions.',
       })

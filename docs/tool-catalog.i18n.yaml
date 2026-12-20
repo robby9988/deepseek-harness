@@ -6,11 +6,11 @@
   en: 0be8ffbf23193557
   zh: ce2c69aa86875171
 /tool-schema-catalog:
-  en: 066f9812e4654a0e
-  zh: 856d14e1884d4efe
+  en: c6dfb94b39022fb1
+  zh: 25a829b0ecaa78d7
 /tool-schema-catalog/tool-package-map:
-  en: 96423cbb6364fc3b
-  zh: 125137d0b1315723
+  en: b4c6d10f625aa80f
+  zh: a81eba587af5a683
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -54,8 +54,17 @@
   en: 1ec7b4cbc3d98e28
   zh: 1ec7b4cbc3d98e28
 /tool-schema-catalog/deepseek-ai-dsh-plugin-market/plugin-market:
-  en: ecb8ee73c7bc68b8
-  zh: 59af75c81d7d529d
+  en: 510a4588dfef7847
+  zh: 0a22519bee1f50e3
+/tool-schema-catalog/deepseek-ai-dsh-mcp-client:
+  en: 38ab72469e03a28e
+  zh: 38ab72469e03a28e
+/tool-schema-catalog/deepseek-ai-dsh-mcp-client/mcp-example-load-tools:
+  en: 6cdc9d4d7b74e880
+  zh: ad82858e3d5a8919
+/tool-schema-catalog/deepseek-ai-dsh-mcp-client/mcp-example-search-tools:
+  en: 5a45dbeb2617846b
+  zh: ad357a31c5d1600c
 /tool-schema-catalog/deepseek-ai-dsh-mcp-resources:
   en: dd78bd55ec83a539
   zh: dd78bd55ec83a539
@@ -132,8 +141,11 @@
   en: 40a053607298a4c5
   zh: 40a053607298a4c5
 /tool-schema-catalog/deepseek-ai-dsh-tool-pwsh-persistent/pwsh:
-  en: 214866b3419c8e12
-  zh: c23368fc61772d52
+  en: a0d2e4d01737bd05
+  zh: a1115a24c7d05b94
+/tool-schema-catalog/deepseek-ai-dsh-tool-pwsh-persistent/pwsh-sudo:
+  en: 8049885b5f3dba97
+  zh: 773d19e875293230
 /tool-schema-catalog/deepseek-ai-dsh-tool-str-replace-editor:
   en: 591f6e54dbbc38fe
   zh: 591f6e54dbbc38fe
@@ -149,6 +161,12 @@
 /tool-schema-catalog/deepseek-ai-dsh-tool-fs/edit:
   en: 5b6a252adde51af6
   zh: 7aa172a5d8b9cbd2
+/tool-schema-catalog/deepseek-ai-dsh-tool-fs/file-history:
+  en: 0592a2fa50a88b07
+  zh: 74f8341866d679ad
+/tool-schema-catalog/deepseek-ai-dsh-tool-fs/file-metadata:
+  en: 60e6640966c585dc
+  zh: d2886a5dd23af698
 /tool-schema-catalog/deepseek-ai-dsh-tool-fs/read:
   en: 94bfc5b03c63baef
   zh: 339338a0e74696c3
@@ -156,8 +174,8 @@
   en: f6f7a1140066ce04
   zh: d528e01a0939795a
 /tool-schema-catalog/deepseek-ai-dsh-tool-fs/write:
-  en: 7f2a1de1e6796543
-  zh: c17622849cf3f47b
+  en: d489cf3de39b69fa
+  zh: 1ff80b64197617d0
 /tool-schema-catalog/deepseek-ai-dsh-tool-fs-search:
   en: 703fea005ce84c50
   zh: 703fea005ce84c50
@@ -360,5 +378,44 @@
   en: 8673f203aea9bdf2
   zh: 4e17783ffdf34c83
 /tool-schema-catalog/deepseek-ai-dsh-tool-web/web-search:
-  en: cc1ad38bf0006710
-  zh: 324eacb827a09e93
+  en: c0a4e8dca34ea090
+  zh: a4e4493e874eef6b
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop:
+  en: 28af108caacd6314
+  zh: 28af108caacd6314
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-capture-window:
+  en: c185671861be58d1
+  zh: 52799abacae099cd
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-clipboard-write:
+  en: ecc701ccdac1ce42
+  zh: 947a61c52f0a5a3d
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-desktop-query:
+  en: fc277be00aa10fad
+  zh: 2972e90759eb1a07
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-excel-read:
+  en: f1e6dc6b8111cf95
+  zh: aebee2e7fee37e80
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-excel-write:
+  en: 316e721879d036db
+  zh: 71721bb600bee1bb
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-ocr-window:
+  en: ef43ec1d67a7531a
+  zh: 1300a78e7ff5e4b0
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-office-list:
+  en: 5d56140e5b911030
+  zh: ba473c563348c21e
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-outlook-draft:
+  en: d10dce5c80ef7ec5
+  zh: 7d18b1066b446dbe
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-uia-invoke:
+  en: dd8576dba0d5eb41
+  zh: 812cb64fac03bd03
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-uia-set-value:
+  en: 67fd7cefd840d440
+  zh: a2704072c1293f4c
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-uia-snapshot:
+  en: 7de73a8cd4145a95
+  zh: 2ad2ced044158195
+/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-word-outline:
+  en: bcd99567d0f28aca
+  zh: d23916efb0a91159

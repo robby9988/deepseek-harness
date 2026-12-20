@@ -54,6 +54,8 @@ kind: "package-reference"
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-agent-loop) 列出所有接受的字段。`maxParallelToolCalls` 仍是 volatile 正整数 Config 字段，默认值为 `10`；`1` 表示串行执行。循环在每个批次调用 `execute()` 时传入当前值，其优先级高于根注册表自身的上限。实时修改从下一个批次生效；`agents` 仍是启动配置。
 
+设置 `toolPrefetch: true` 可在模型流式响应期间预热已声明的只读工具，默认值为 `false`。每次尝试只依据完整工具调用块启动预热，并发最多三个。尝试或其工具批次结束时，循环取消并等待尚未完成的预热。工具策略、执行与日志记录沿用常规批次流程。
+
 配置式恢复会在发布前将声明的路由记录为 Session 选择。程序化恢复保留 Session 选择，除非其 setup 显式记录另一条路由；仅传入初始 `agentOptions` 不会覆盖已有历史。
 
 ### 以编程方式创建或恢复 agent

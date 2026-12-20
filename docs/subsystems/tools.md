@@ -8,7 +8,7 @@ Source: [`packages/core/tools/src/index.ts`](../../packages/core/tools/src/index
 
 ## `ToolDefinition` — a registered tool
 
-A `ToolSchema` (the model-facing fields) plus a mandatory canonical output declaration, the `execute` function, host-only scheduler metadata, an optional final-content callback, and optional UI presenters. The registry holds these; the loop dispatches calls through them. `projectToolSchema()` builds each model-facing `ToolSchema` by an explicit allowlist — `output`/`execute`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` must never leak into a model request.
+A `ToolSchema` (the model-facing fields) plus a mandatory canonical output declaration, the `execute` function, host-only scheduler metadata, an optional final-content callback, and optional UI presenters. The registry holds these; the loop dispatches calls through them. `projectToolSchema()` builds each model-facing `ToolSchema` by an explicit allowlist — `output`/`execute`/`prepareRead`/`prefetch`/`accessMode`/`lockKeys`/`projectContent`/`finalizeContent`/`timeoutMs`/`guidance`/`isConcurrencySafe`/`presentCall`/`presentResult` must never leak into a model request.
 
 ```ts type-equiv
 /** Tool-owned canonical output contract used after the body returns a JSON value. */
@@ -19,6 +19,29 @@ interface ToolOutputDefinition {
   render(args: unknown, value: JsonValue): ContentBlock[]
   /** Pure replayable presentation projection for native and nested calls. */
   presentationMeta?(args: unknown, value: JsonValue): JsonValue
+}
+```
+
+```ts type-equiv
+/** One caller's prepared read acquisition that may join an identical active read in its batch. */
+interface PreparedToolRead {
+  /** Exact captured provider or authority owner; different identities never share an acquisition. */
+  readonly scope: object
+  /**
+   * Equality key for prepared inputs, including resolved working directory and
+   * any input choice not fixed by the definition and captured scope. Matching
+   * arguments alone do not make different prepared inputs interchangeable.
+   */
+  readonly key: string
+  /**
+   * Acquire the canonical value using only prepared inputs and captured provider
+   * state. It must not depend on call identity, defer context, conclude a turn,
+   * or record caller-specific observations. The promise settles only after
+   * owned work reaches quiescence, including after cancellation.
+   * @param signal - shared cancellation, aborted when every participant cancels.
+   * @returns the canonical value declared by the tool's output schema.
+   */
+  run(signal: AbortSignal): Promise<unknown>
 }
 ```
 
@@ -38,6 +61,25 @@ interface ToolDefinition extends ToolSchema {
    * @returns the canonical value declared by `output.schema`.
    */
   execute(args: unknown, exec: ToolRunContext): Promise<unknown>
+  /**
+   * Prepare a read after this caller's execution policies allow it.
+   * @param args - snapshotted tool arguments.
+   * @param exec - this caller's identity, authority, and cancellation.
+   * @returns a shareable acquisition, or undefined to use ordinary execution.
+   */
+  prepareRead?(args: unknown, exec: ToolRunContext): Promise<PreparedToolRead | undefined>
+  /**
+   * Optional attempt-scoped preparation hook. Called only after the provider
+   * emits a complete tool-call block and the current ToolStep confirms this
+   * exact definition. It is never tool execution or authorization: implement
+   * only bounded, idempotent, strictly read-only warm-up work. The arguments
+   * are an immutable JSON snapshot but have not yet passed tool validation.
+   * The hook must observe the supplied signal and settle after owned work
+   * reaches quiescence. Failures are ignored and never affect the model stream.
+   * @param args - immutable parsed model arguments, not yet schema validated.
+   * @param signal - attempt-owned cancellation, aborted when the attempt is abandoned or tool batch settles.
+   */
+  prefetch?(args: unknown, signal: AbortSignal): Promise<void>
   /**
    * Install execution-prepared content before `tools/post-execute` policies.
    * The callback is captured when the call starts and runs once for a
@@ -75,6 +117,25 @@ interface ToolDefinition extends ToolSchema {
    * than `ctx.tools` ignore it.
    */
   readonly guidance?: ToolGuidance
+  /**
+   * Opt-in resource scheduling declaration for sibling calls in one batch.
+   * Reads may overlap reads; writes exclude calls touching the same resources.
+   * Declaring this asserts that body and result-policy effects commute for
+   * disjoint resources and do not mutate unrelated parent-owned state. Omission
+   * preserves `isConcurrencySafe` classification. Deployment configuration
+   * controls resource scheduling; this metadata is never model-visible.
+   */
+  readonly accessMode?: 'read' | 'write'
+  /**
+   * Pure resource classifier used with `accessMode`. Names must be canonical
+   * within the batch, include the provider namespace, and cover aliases and
+   * every affected resource. The executor does not infer filesystem paths.
+   * Omission or an empty set covers every resource; `*` explicitly does the
+   * same. A global write or a failed classifier remains an exclusive barrier.
+   * @param args - parsed arguments; `defineTool` validates before calling.
+   * @returns all resources needed through ordered result settlement.
+   */
+  lockKeys?(args: unknown): readonly string[]
   /**
    * Pure synchronous classifier for overlap with sibling tool calls. Only
    * `true` opts in; omission, exceptions, non-`true` returns, and invalid
@@ -405,12 +466,22 @@ interface ToolRunContext extends ToolExecution {
 The agent loop asks the registry for each pending call's execution mode and uses it to form exclusive barriers and rolling-pool parallel runs:
 
 ```ts type-equiv
+/** All resources one tool body needs for its whole execution. */
+interface ResourceLockRequest {
+  /** Reads may overlap other reads; writes exclude overlapping reads and writes. */
+  readonly mode: 'read' | 'write'
+  /** Exact canonical resource names; `*` and an empty list cover every resource. */
+  readonly keys: readonly string[]
+}
+```
+
+```ts type-equiv
 /**
  * Scheduling mode for one pending call. `parallel` may overlap with siblings;
  * `exclusive` runs alone and forms an ordering barrier.
  */
 type ToolExecutionMode =
-  | { kind: 'parallel' }
+  | { kind: 'parallel'; resources?: ResourceLockRequest }
   | { kind: 'exclusive' }
 ```
 
@@ -418,7 +489,7 @@ PTC bindings freeze their ToolSchema at construction and pass it through the sch
 
 ```ts type-equiv
 /**
- * One settled `run_code` sub-dispatch about to be logged, as seen by the
+ * One settled program sub-dispatch about to be logged, as seen by the
  * `tools/ptc-dispatch-log` waterfall: the parent execution (session owner,
  * outer call identity), the sub-call identity, and the outcome whose durable
  * copy a listener may reshape. `content` is the RENDERED result projection
@@ -427,11 +498,11 @@ PTC bindings freeze their ToolSchema at construction and pass it through the sch
  * `tool/ptc-dispatch` event's copy changes.
  */
 interface PtcDispatchLog {
-  /** The outer `run_code` execution. */
+  /** The outer program tool execution. */
   readonly exec: ToolExecution
   /** The calling agent (the scope routing key and the spill owner), when the outer call has one. */
   readonly agent?: Agent
-  /** Opaque sub-call id; new calls use `<parent>:ptc:<n>`. */
+  /** Opaque sub-call id allocated by the owning program dispatcher. */
   readonly subCallId: ToolCallId
   /** The dispatched sub-tool name. */
   readonly name: string
@@ -598,6 +669,12 @@ Call `next()` for the default or return a decision to short-circuit. Pre-policy 
 
 Post-policy may replace either content or value, never both. Content replacement preserves the canonical value and existing metadata; value replacement is revalidated and recomputes content/metadata; a block removes the value and becomes an `isError` containing corrective feedback. Content replacement is presentation policy, not confidentiality policy: a listener that must hide the programmatic value blocks or replaces it. `tools/result` receives the frozen execution and result after normalization; observers cannot transform them, and observer failures are contained. Unknown and throwing tools both become structured errors (`ToolNotFoundError` maps to `UNKNOWN_TOOL`), so the call fails without ending the turn. A tool body whose composition or call lacks a required Agent, service, or open turn throws `ToolContextUnavailableError` (`TOOL_CONTEXT_UNAVAILABLE`).
 
+## Execution timing
+
+`ToolExecutionMetrics` identifies a completed invocation by `toolName`, `callId`, and `rootCallId`, reports its final `isError` and whether its body was `dispatched`, and carries `phasesMs: ToolExecutionPhases`. Call IDs belong to their calling scope; they are not global identifiers. Enable the tools service's `executionMetrics` configuration to receive the scoped, process-local `tools/metrics` event. Its frozen payload contains no arguments or results and is not a Session event.
+
+`ToolExecutionPhases` partitions monotonic elapsed milliseconds into `prepare` (definition lookup and argument snapshot), `policy` (pre/post policy, approvals, and guards), `dispatch` (wrappers and the tool body), `finalize` (pipeline output validation, rendering, content transforms, and materialization), and `settlementWait` (gaps between pipeline stages). Their sum equals `total`, from preparation entry until the final result is frozen. Result and metric observers, batch admission before preparation, and durable result appends are outside that interval. Tool-owned argument validation, environment preparation, and in-body spill remain inside `dispatch`; the pipeline does not estimate their individual cost. Calls skipped before preparation have no timing event.
+
 ## The enforced raw JSON Schema subset
 
 Raw schemas from subagents, workflows, MCP, and dynamic registrations use the wire-level counterpart of the author DSL. `assertSupportedJsonSchema()` accepts any JSON root, `validateJsonSchemaValue()` enforces it, and `JsonSchemaError` reports every unsupported or malformed schema path. The empty annotation-only node means unconstrained lossless JSON. `oneOf` requires at least two branches and a value must match exactly one. Consumers that still require an object root call `assertObjectJsonSchema()` and carry `ObjectJsonSchema`; this is how subagent/workflow caller-defined structured output remains object-rooted without restricting the shared vocabulary.
@@ -752,14 +829,14 @@ getAll(scope?: ScopeKey): readonly ToolDefinition[]
  * registered directly in a root skips the scope's conflict check, so another
  * definition registered under its name through `ctx.tools` is accepted and
  * the next `ctx.tools.getAll()` throws. Selecting or unloading a root emits
- * `tools/change`; an observer that throws fails the selection, which
- * restores the scope's earlier selection, or none, and emits `tools/change`
- * again.
+ * `tools/change`; every observer runs, and an observer that throws fails the
+ * selection, which restores the scope's earlier selection, or none, and
+ * emits `tools/change` again.
  * @param registry - initialized root owned by the contributing plugin.
  * @returns the effect disposer. Unloading leaves the selection unavailable until it is replaced.
  * @throws Error when the calling scope already has a live root.
  * @throws ToolCompositionError when the root's own entries conflict with the registrations, or when the root reads `ctx.tools`.
- * @throws the error a `tools/change` observer throws for the selection.
+ * @throws an `AggregateError` whose `errors` holds the observer failures when a `tools/change` observer fails the selection.
  */
 setRoot(registry: ToolRegistry): () => void
 
@@ -812,7 +889,7 @@ Source: [`packages/core/tools/src/index.ts`](../../packages/core/tools/src/index
 
 #### `tools/change` — emit
 
-A tool was registered or unregistered, a registry inclusion changed, a scoped restriction changed, or a root registry was selected or unloaded. Entries an included registry adds or removes later do not emit this event. When `ctx.tools` emits it for a registration, inclusion, restriction, or root selection, a listener that throws fails that contribution, which is undone and emits this event again; a removal is not undone. Another producer may handle a listener failure differently, for example by logging it. Unfiltered registry notification: scoped listeners receive changes from every scope because a global contribution can affect every agent's next assembly.
+A tool was registered or unregistered, a registry inclusion changed, a scoped restriction changed, or a root registry was selected or unloaded. Entries an included registry adds or removes later do not emit this event. When `ctx.tools` emits it for a registration, inclusion, restriction, or root selection, every listener runs; the listener failures are rethrown together as an `AggregateError`, which fails that contribution, undoes it, and emits this event again; a removal is not undone. Another producer may handle a listener failure differently, for example by logging it. Unfiltered registry notification: scoped listeners receive changes from every scope because a global contribution can affect every agent's next assembly.
 
 ```ts cordis-catalog
 /**
@@ -820,9 +897,10 @@ A tool was registered or unregistered, a registry inclusion changed, a scoped re
  * scoped restriction changed, or a root registry was selected or unloaded.
  * Entries an included registry adds or removes later do not emit this
  * event. When `ctx.tools` emits it for a registration, inclusion,
- * restriction, or root selection, a listener that throws fails that
- * contribution, which is undone and emits this event again; a removal is
- * not undone. Another producer may handle a listener failure differently,
+ * restriction, or root selection, every listener runs; the listener
+ * failures are rethrown together as an `AggregateError`, which fails that
+ * contribution, undoes it, and emits this event again; a removal is not
+ * undone. Another producer may handle a listener failure differently,
  * for example by logging it. Unfiltered
  * registry notification: scoped listeners receive changes from every scope
  * because a global contribution can affect every agent's next assembly.
@@ -851,6 +929,30 @@ Around-dispatch waterfall for timeout, retry, or metrics. `next()` returns a nor
  * @mode waterfall
  */
 'tools/execute'(this: Scoped<ToolsService>, exec: ToolDispatchExecution, next: () => Promise<ToolExecutionResult>): Promise<ToolExecutionResult>
+```
+
+Types: [Scoped](scope.md)
+
+Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
+<a id="toolsmetrics--emit"></a>
+
+#### `tools/metrics` — emit
+
+Observe a completed invocation when `tools.executionMetrics` is enabled. Durations stop before result observers run. Metrics are frozen, contain no arguments or results, and are neither model-visible nor persisted in Sessions. Listener failures are contained and do not prevent later listeners from running. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by the calling Agent. Calls skipped by the batch scheduler before preparation emit no timing event.
+
+```ts cordis-catalog
+/**
+ * Observe a completed invocation when `tools.executionMetrics` is enabled.
+ * Durations stop before result observers run. Metrics are frozen, contain no
+ * arguments or results, and are neither model-visible nor persisted in Sessions.
+ * Listener failures are contained and do not prevent later listeners from running.
+ * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by the calling Agent.
+ * Calls skipped by the batch scheduler before preparation emit no timing event.
+ * @param metrics - call identity, outcome, and mutually exclusive stage durations.
+ * @mode emit
+ */
+'tools/metrics'(this: Scoped<ToolsService>, metrics: Readonly<ToolExecutionMetrics>): undefined
 ```
 
 Types: [Scoped](scope.md)
@@ -910,12 +1012,12 @@ Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/even
 
 #### `tools/ptc-dispatch-log` — waterfall
 
-Allow a listener to replace content in the DURABLE LOG COPY of one `run_code` sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event. `next()` keeps the content unchanged; a listener may return replacement blocks (e.g. the spill policy's preview + locator for an oversized text result). Only the logged copy is affected — the program already received the complete value, and the model sees neither. A throwing listener is contained: the bridge falls back to logging the original settled content. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's dispatches.
+Allow a listener to replace content in the DURABLE LOG COPY of one program sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event. `next()` keeps the content unchanged; a listener may return replacement blocks (e.g. the spill policy's preview + locator for an oversized text result). Only the logged copy is affected — the program already received the complete value, and the model sees neither. A throwing listener is contained: the bridge falls back to logging the original settled content. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent's dispatches.
 
 ```ts cordis-catalog
 /**
  * Allow a listener to replace content in the DURABLE LOG COPY of one
- * `run_code` sub-dispatch outcome before the bridge appends its
+ * program sub-dispatch outcome before the bridge appends its
  * `tool/ptc-dispatch` event. `next()` keeps the
  * content unchanged; a listener may return replacement blocks (e.g. the
  * spill policy's preview + locator for an oversized text result). Only the
@@ -953,4 +1055,42 @@ Observe the frozen, lossless-JSON final outcome. Listener failures are contained
 Types: [Scoped](scope.md)
 
 Source: [`packages/core/tools/src/events.ts`](../../packages/core/tools/src/events.ts)
+
+<a id="windows-desktop-events"></a>
+
+### `windows-desktop/*` events
+
+<a id="windows-desktopnotification--emit"></a>
+
+#### `windows-desktop/notification` — emit
+
+A newly added toast was read under current OS permission.
+
+```ts cordis-catalog
+/**
+ * A newly added toast was read under current OS permission.
+ * @param event - bounded untrusted notification metadata and text.
+ * @mode emit
+ */
+'windows-desktop/notification'(event: Readonly<DesktopNotification>): void
+```
+
+Source: [`packages/connector/windows-desktop/src/notifications.ts`](../../packages/connector/windows-desktop/src/notifications.ts)
+
+<a id="windows-desktopnotification-stopped--emit"></a>
+
+#### `windows-desktop/notification-stopped` — emit
+
+Notification listening stopped after a permission, protocol, queue, or worker failure.
+
+```ts cordis-catalog
+/**
+ * Notification listening stopped after a permission, protocol, queue, or worker failure.
+ * @param error - the failure that stopped this listener; no automatic replay occurs.
+ * @mode emit
+ */
+'windows-desktop/notification-stopped'(error: Error): void
+```
+
+Source: [`packages/connector/windows-desktop/src/notifications.ts`](../../packages/connector/windows-desktop/src/notifications.ts)
 <!-- END GENERATED cordis-surface -->

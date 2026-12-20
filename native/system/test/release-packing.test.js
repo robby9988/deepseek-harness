@@ -45,12 +45,20 @@ function fixture(t) {
   fs.writeFileSync(path.join(dir, 'packages/linux-x64/bin/landlock-run'), binary, { mode: 0o755 });
   writeJson('packages/entry/package.json', {
     name: '@fixture/native', version: '1.2.3', type: 'module', repository: repository('entry'),
-    exports: { '.': './lib/index.js' }, files: ['lib/'],
+    exports: {
+      '.': './lib/index.js',
+      './capture': { types: './lib/capture.d.ts', default: './lib/capture.js' },
+    }, files: ['lib/'],
     optionalDependencies: { '@fixture/native-linux-x64': 'workspace:~' },
     scripts: { prepack: 'node ../../scripts/verify-entry-lib.mjs' },
   });
   fs.mkdirSync(path.join(dir, 'packages/entry/lib'));
   fs.writeFileSync(path.join(dir, 'packages/entry/lib/index.js'), 'export const packed = true;\n');
+  const capture = Object.fromEntries(['capture.js', 'capture.d.ts'].map(file => {
+    const bytes = fs.readFileSync(fileURLToPath(new URL(`../packages/entry/lib/${file}`, import.meta.url)));
+    fs.writeFileSync(path.join(dir, 'packages/entry/lib', file), bytes);
+    return [file, bytes];
+  }));
   fs.mkdirSync(path.join(dir, 'packages/entry/node_modules/@fixture'), { recursive: true });
   fs.symlinkSync('../../../linux-x64', path.join(dir, 'packages/entry/node_modules/@fixture/native-linux-x64'), 'junction');
   const manifests = ['package.json', 'packages/entry/package.json', 'packages/linux-x64/package.json'];
@@ -59,7 +67,7 @@ function fixture(t) {
     .filter(([key]) => !/KEY|TOKEN|SECRET|PASSWORD|^GITHUB_|^NODE_PATH$/i.test(key)));
   Object.assign(env, { TMPDIR: scratch, TMP: scratch, TEMP: scratch, npm_config_cache: path.join(dir, 'npm-cache') });
   return {
-    dir, binary,
+    dir, binary, capture,
     pack: (extra = {}) => spawnSync(process.execPath, ['scripts/pack-release.mjs', 'output'], {
       cwd: dir, env: { ...env, ...extra }, encoding: 'utf8', timeout: 120_000,
     }),
@@ -103,6 +111,10 @@ for (const workflow of [false, true]) {
     assert.equal(manifests[0].repository.directory, 'native/system/packages/linux-x64');
     assert.equal(manifests[1].repository.directory, 'native/system/packages/entry');
     assert.equal(manifests[1].optionalDependencies['@fixture/native-linux-x64'], '~1.2.3');
+    assert.deepEqual(manifests[1].exports['./capture'], { types: './lib/capture.d.ts', default: './lib/capture.js' });
+    for (const [file, bytes] of Object.entries(f.capture)) {
+      assert.deepEqual(tarFile(f.dir, files[1], `lib/${file}`), bytes);
+    }
     assert.equal(tarFile(f.dir, files[1], 'LICENSE').toString(), workspaceLicense);
     assert.deepEqual(tarFile(f.dir, files[0], 'bin/landlock-run'), f.binary);
     const extracted = path.join(f.dir, 'extracted');

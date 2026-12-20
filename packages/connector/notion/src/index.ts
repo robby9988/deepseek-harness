@@ -4,7 +4,7 @@
  * plugin, and shows the account on the Plugins page while the account registry
  * runs. The manager owns connection, OAuth authorization, saved grants, and
  * sign-out; once a grant exists, the server's `mcp__notion__*` tools are
- * listed in the system prompt and each agent loads the ones it needs.
+ * listed in the system prompt by default and each agent loads the ones it needs.
  * @module @deepseek-ai/dsh-notion
  */
 
@@ -29,14 +29,23 @@ const GUIDANCE = 'Tools named `mcp__notion__*` come from the Notion plugin. In u
 export interface Config {
   /** Streamable HTTP MCP endpoint; defaults to Notion's hosted server. */
   url: string
-  /** `on-demand` (default) keeps Notion's tools hidden from each agent until it loads them; `eager` sends all of them. */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` (default) lists a prompt catalog; `search` discovers bounded pages;
+   * both load selected tools per agent. `eager` sends all definitions.
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Optional search page item limit; the MCP client defaults to 20. */
+  toolSearchPageSize?: number
+  /** Optional complete search page UTF-8 byte limit; the MCP client defaults to 16384. */
+  toolSearchMaxBytes?: number
 }
 
 /** Runtime configuration schema for the Notion plugin. */
 export const Config: z<Partial<Config>, Config> = z.object({
   url: z.string().default('https://mcp.notion.com/mcp'),
-  toolLoading: z.union(['eager', 'on-demand']).default('on-demand'),
+  toolLoading: z.union(['eager', 'on-demand', 'search']).default('on-demand'),
+  toolSearchPageSize: z.natural().min(1).max(100),
+  toolSearchMaxBytes: z.natural().min(256).max(1_048_576),
 })
 
 /**
@@ -52,6 +61,8 @@ export function apply(ctx: Context, config: Config): void {
     url: config.url,
     oauth: { credentialKey: CREDENTIAL_KEY },
     toolLoading: config.toolLoading,
+    ...config.toolSearchPageSize === undefined ? {} : { toolSearchPageSize: config.toolSearchPageSize },
+    ...config.toolSearchMaxBytes === undefined ? {} : { toolSearchMaxBytes: config.toolSearchMaxBytes },
   })
   // Sections at one order sort by name, so `notion` follows every `mcp…` server section.
   ctx.systemPrompt.section({

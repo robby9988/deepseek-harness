@@ -1,0 +1,13 @@
+version: 1
+scenario: windows-window-capture
+profile: headless
+composition: windows-window-capture
+recording: authored
+permission: read-only
+environment:
+  DEEPSEEK_API_KEY: ''
+header:
+  class: windows-window-capture
+  pin: true
+workspace:
+  final: true

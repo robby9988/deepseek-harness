@@ -1,0 +1,12 @@
+# The real connector and approval service run beside an external Windows peer.
+- insert:
+    - id: windows-desktop-fixture-group
+      name: cordis:group
+      group: true
+      isolate:
+        subprocess: true
+      config:
+        - id: windows-desktop-pipe-fixture
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/loader/subprocess.ts'
+        - id: windows-desktop-unload-approval
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/loader/unload-approval.ts'

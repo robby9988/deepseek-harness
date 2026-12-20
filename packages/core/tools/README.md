@@ -70,7 +70,7 @@ The unified schema DSL supports `string`, `number`, `integer`, `boolean`, `null`
 
 `ctx.tools` and every root registry implement `ToolRegistry`: `register(tool)`, `include(registry)`, `get(name, scope?)`, and `getAll(scope?)`. `include()` reads another registry's entries at every query and returns its disposer; the source keeps ownership of its definitions. A source's `getAll()` can list several definitions under one name, so a registry that includes it resolves each name through `get()` or treats a repeated name as a conflict. A registration or inclusion on `ctx.tools` reaches the root its scope selects and the roots selected below it, including roots that load later: nearer registrations and inclusions shadow farther ones, and one scope offering two different definitions under one name fails as `INVALID_TOOL_COMPOSITION`. A conflict that appears later, such as an included registry adding a second definition for an Agent, or an included registry that reads `ctx.tools`, fails the lookups that reach it; in a batch only the affected call fails, its result tells the model that the tool is misconfigured, and the deployment log records the failure's message, which names the conflicting definitions when the failure is an ambiguity. `ctx.tools.get()` and `getAll()` return the selected root's entries for the viewing scope: every visible tool under a native root, only `run_code` under a PTC root. Without an available root they throw `TOOL_REGISTRY_UNAVAILABLE`, like `execute()`.
 
-`ctx.tools.setRoot(registry)` installs the calling scope's root and hands it the registrations its scopes see; an unscoped call installs the deployment default. Agents use the nearest root, and each scope allows one. A root must not include or read `ctx.tools`; such a read fails with `INVALID_TOOL_COMPOSITION`, in `setRoot()`, which then keeps the scope's earlier selection, or in the later lookup or call that reaches it. Register tools through `ctx.tools`: a tool registered directly in a root skips the scope's conflict check, so another definition registered under its name through `ctx.tools` is accepted and the next `ctx.tools.getAll()` throws. A root selected again after it unloads keeps its single inclusion of the registrations. Selecting or unloading a root emits `tools/change`; an observer that throws fails the selection, which restores the earlier selection and emits `tools/change` again. An unloaded root stays selected as unavailable, so lookups, new batches, and prompt assemblies fail with `TOOL_REGISTRY_UNAVAILABLE` until a replacement is installed; an accepted batch settles through its root. Mount one root plugin:
+`ctx.tools.setRoot(registry)` installs the calling scope's root and hands it the registrations its scopes see; an unscoped call installs the deployment default. Agents use the nearest root, and each scope allows one. A root must not include or read `ctx.tools`; such a read fails with `INVALID_TOOL_COMPOSITION`, in `setRoot()`, which then keeps the scope's earlier selection, or in the later lookup or call that reaches it. Register tools through `ctx.tools`: a tool registered directly in a root skips the scope's conflict check, so another definition registered under its name through `ctx.tools` is accepted and the next `ctx.tools.getAll()` throws. A root selected again after it unloads keeps its single inclusion of the registrations. Selecting or unloading a root emits `tools/change`; every observer runs, and an observer that throws fails the selection, which restores the earlier selection and emits `tools/change` again. An unloaded root stays selected as unavailable, so lookups, new batches, and prompt assemblies fail with `TOOL_REGISTRY_UNAVAILABLE` until a replacement is installed; an accepted batch settles through its root. Mount one root plugin:
 
 ```yaml
 - name: '@deepseek-ai/dsh-tools'
@@ -95,6 +95,41 @@ A provider whose tool depends on Agent state includes an `AgentToolRegistry` (ex
 `ctx.tools.guard(guard)` registers a monotonic synchronous guard after the extensible `tools/pre-execute` waterfall: a returned reason denies the call, and no later listener can turn that denial back into permission. The pipeline's events give plugins more control — `tools/pre-execute` decides allow/deny/ask, `tools/execute` wraps dispatch for timeout or retry, `tools/post-execute` inspects or replaces the result, and `tools/result` observes the frozen final outcome.
 
 A tool’s `projectContent` installs execution-prepared content before post-execute policies. Policies may still replace or block it; `finalizeContent` remains the final content transform after those policies.
+
+### Schedule sibling resources
+
+Set `resourceScheduling: true` in the `dsh-tools` configuration to schedule sibling calls using a definition's `accessMode` and optional `lockKeys(args)`. The default is `false`, which retains `isConcurrencySafe` scheduling. Explicit readers may overlap; calls touching the same resource exclude one another when either writes. Different resource sets may overlap within the existing batch concurrency limit. Resource keys belong to tool authors: include the execution-world namespace and cover aliases and every affected resource. The executor does not infer paths from argument names. Missing or empty keys cover every resource; a global writer and a failed classifier remain exclusive barriers. Legacy parallel tools without access metadata cover every resource as readers.
+
+Resource leases belong to one `ctx.tools.execute()` batch and remain held through ordered post-execute policy, result finalization, and result commit. Conflicting requests retain admission order; independent requests may pass a blocked request. Cancellation removes waiting requests and drains started work before release. Locks do not coordinate separate batches, Agents, or nested PTC program calls. Tool availability, approval, guards, and original result order remain authoritative. The [batch ownership decision](../../../.agents/notes/implemented/architecture/2026-12-06-batch-resource-scheduling.md) explains these limits.
+
+<a id="share-prepared-reads"></a>
+### Share prepared reads
+
+Set `singleflight: true` to merge identical active acquisitions within one root batch. The default is `false`. An eligible definition declares `accessMode: 'read'` and `prepareRead(args, exec)`, which validates and prepares each caller independently. Return `undefined` to run `execute` for that caller or a `PreparedToolRead` to share its acquisition. The prepared read's scope identifies the captured provider or authority owner, and its key includes resolved inputs such as the working directory. Its `run(signal)` returns the same canonical value as `execute` and runs without call identity or caller-specific effects.
+
+Every call retains its own policy, execution wrappers, output validation, rendering, final result, and metrics. The last cancelled participant aborts the shared acquisition; each participant waits for that acquisition to reach quiescence, even after its own cancellation. Completed values and failures are not cached, and new calls do not join a cancelling acquisition. Calls must already be eligible to overlap for a hit to occur. Sharing does not cross batches or PTC program calls. The `glob` tool separates working-directory preparation from its shared search acquisition; tools that record file observations retain their ordinary execution path.
+
+<a id="execution-metrics"></a>
+### Measure tool execution
+
+Set `executionMetrics: true` in the `dsh-tools` plugin's configuration to receive `tools/metrics(metrics)` after a pipeline call settles. Timing starts when the pipeline prepares each call. The default is `false`, which skips timing allocations and clock reads. Listeners use the same Agent scope filtering as other tool events. Each record and its phase durations are frozen. The registry reports listener failures without changing the tool result or preventing later listeners.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `executionMetrics` | `false` | Emit process-local timing events for completed pipeline calls. |
+
+The measurements partition elapsed wall time within one invocation. Awaited work counts toward the active phase; output validation and rendering are excluded from the enclosing dispatch or policy interval to avoid double counting.
+
+| Phase in `phasesMs` | Measured interval |
+|---|---|
+| `prepare` | Definition lookup and lossless argument snapshot; tool-owned schema validation remains in `dispatch`. |
+| `policy` | Pre/post-execute policy, approval waits, and execution guards. |
+| `dispatch` | Execution wrappers and the tool body, including provider preparation and in-body I/O. |
+| `finalize` | Pipeline output validation, rendering, content transforms, and result materialization. |
+| `settlementWait` | Time between pipeline stages, including waiting for earlier calls to settle in model order. |
+| `total` | Preparation entry through the frozen final result, before result and metric observers run. |
+
+The payload contains call identity and outcome without arguments or result values. Metrics are neither persisted in Sessions nor included in model requests. Calls skipped by the scheduler before preparation emit no metric; waiting before preparation is outside `total`. Provider preparation and spill do not have separate timers: their cost stays in the pipeline phase that performs the work. Use the [tool execution baselines](../../../benchmarks/tool-execution/README.md) for reproducible workloads and the [measurement decision](../../../.agents/notes/implemented/testing/2026-12-06-tool-execution-baseline.md) for attribution and calibration limits.
 
 ### Host presentation descriptors
 
@@ -125,7 +160,10 @@ The registry holds typed `ToolDefinition`s in scoped layers and projects them on
 - [`src/native-registry.ts`](src/native-registry.ts) — `NativeToolRegistry`, whose entries are model-callable tools.
 - [`src/pipeline.ts`](src/pipeline.ts) — Shared `prepare`, `dispatch`, and `complete` stages, their result types, and the batch entry point.
 - [`src/batch.ts`](src/batch.ts) — Concurrency, ordered results and optional Session logging.
+- [`src/resource-lock.ts`](src/resource-lock.ts) — Atomic sibling read/write leases.
+- [`src/singleflight.ts`](src/singleflight.ts) — Active prepared acquisitions and participant cancellation.
 - [`src/events.ts`](src/events.ts) — Shared execution policy events.
+- [`src/metrics.ts`](src/metrics.ts) — Opt-in elapsed-time measurement and immutable metric types.
 - [`src/schema.ts`](src/schema.ts) — Typed tool definitions and model-facing schema projection.
 - [`src/json-schema.ts`](src/json-schema.ts) — Supported JSON Schema validation.
 - [`src/presentation.ts`](src/presentation.ts) — Tool-card render intents.
@@ -141,7 +179,7 @@ The [PTC registry](../tool-registry-ptc/README.md) owns program transport, SDK g
 <a id="extension-points"></a>
 ### Extension points
 
-Tool plugins call `ctx.tools.register()` and their schemas flow into prompt assembly through the selected root. `tools/pre-execute` is the reorderable allow/deny/ask gate; `ctx.tools.guard()` adds monotonic owner policy after it; `tools/execute` wraps normalized canonical dispatch for timeout, retry, or metrics; `tools/post-execute` may replace content or value, block with feedback, or attach ordered contexts; `tools/result` observes the immutable final outcome. MCP servers discover tools and register them with the server's schemas.
+Tool plugins call `ctx.tools.register()` and their schemas flow into prompt assembly through the selected root. `tools/pre-execute` is the reorderable allow/deny/ask gate; `ctx.tools.guard()` adds monotonic owner policy after it; `tools/execute` wraps normalized canonical dispatch for timeout, retry, or metrics; `tools/post-execute` may replace content or value, block with feedback, or attach ordered contexts; `tools/result` observes the immutable final outcome. The opt-in `tools/metrics` event exposes pipeline timing. MCP servers discover tools and register them with the server's schemas.
 
 </details>
 

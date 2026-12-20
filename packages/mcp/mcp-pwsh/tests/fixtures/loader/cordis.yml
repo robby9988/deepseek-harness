@@ -1,0 +1,41 @@
+# Real product services; only external inference, HTTP endpoint and Windows processes are fixtures.
+- id: llm
+  name: '@deepseek-ai/dsh-llm'
+- id: sessions
+  name: '@deepseek-ai/dsh-session'
+- id: session-projections
+  name: '@deepseek-ai/dsh-session-projection'
+- id: agents
+  name: '@deepseek-ai/dsh-agent'
+- id: system-prompt
+  name: '@deepseek-ai/dsh-system-prompt'
+- id: fs
+  name: '@deepseek-ai/dsh-fs-local'
+- id: working-directory
+  name: '@deepseek-ai/dsh-working-directory'
+- id: tools
+  name: '@deepseek-ai/dsh-tools'
+- id: tool-registry-native
+  name: '@deepseek-ai/dsh-tool-registry-native'
+- id: agent-loop
+  name: '@deepseek-ai/dsh-agent-loop'
+- id: approval
+  name: '@deepseek-ai/dsh-user-approval'
+  config:
+    policy: ask
+- id: terminals
+  name: '@deepseek-ai/dsh-terminal'
+- id: subprocess
+  name: ./platform.ts
+- id: persistent-pwsh
+  name: '@deepseek-ai/dsh-tool-pwsh-persistent'
+  config:
+    backendType: mcp-pwsh-fixture
+- id: mcp-resources
+  name: '@deepseek-ai/dsh-mcp-resources'
+- id: endpoint
+  name: ./endpoint.ts
+- id: mcp-pwsh
+  name: '@deepseek-ai/dsh-mcp-pwsh'
+- id: model
+  name: ./model.ts

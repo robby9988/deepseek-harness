@@ -20,13 +20,14 @@
  */
 
 import { isAbsolute, relative, sep } from 'node:path'
+import { symbols } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import { spawnRipgrep } from '@deepseek-ai/dsh-util-ripgrep'
 export { resolveRgPath } from '@deepseek-ai/dsh-util-ripgrep'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { ItemRetainer, TextRetainer } from '@deepseek-ai/dsh-output-retention'
 import type { RetainedItems } from '@deepseek-ai/dsh-output-retention'
-import type { SubprocessHandle, SubprocessOutcome, SubprocessOutputRead, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
+import type { SubprocessHandle, SubprocessOutcome, SubprocessOutputRead, SubprocessSpawnSpec, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 
@@ -105,6 +106,18 @@ export interface RipgrepRun {
   noMatches: boolean
   /** The resolved working directory the command ran in (the display-relativization base). */
   workdir: string
+}
+
+/** Directory and provider captured after authorizing one prepared caller. */
+export interface PreparedRipgrep {
+  readonly scope: SubprocessRuntime
+  readonly workdir: string
+  /**
+   * Acquire this search through the captured provider.
+   * @param signal - cancellation shared by the callers using this acquisition.
+   * @returns complete collected output after the subprocess range settles.
+   */
+  run(signal: AbortSignal): Promise<RipgrepRun>
 }
 
 /**
@@ -200,15 +213,68 @@ export async function runRipgrep(
   graceMs: number,
   stderrMaxBytes: number,
 ): Promise<RipgrepRun> {
-  if (exec.signal.aborted) {
+  const workdir = await ripgrepWorkdir(ctx, exec, toolName)
+  return runRipgrepAt(() => ctx.subprocess, toolName, argv, workdir, rawOutputMaxBytes, graceMs, stderrMaxBytes, exec.signal, false)
+}
+
+/**
+ * Authorize this caller's directory before capturing the provider for a shared read.
+ * @param ctx - tool plugin context.
+ * @param exec - the caller and its own cancellation.
+ * @param toolName - tool name used in diagnostics.
+ * @param argv - ripgrep arguments.
+ * @param rawOutputMaxBytes - cap on the complete raw stdout.
+ * @param graceMs - termination grace applied by the provider.
+ * @param stderrMaxBytes - cap on the retained diagnostic tail.
+ * @returns a prepared acquisition tied to this provider and resolved directory.
+ */
+export async function prepareRipgrep(
+  ctx: Context,
+  exec: ToolExecution,
+  toolName: string,
+  argv: readonly string[],
+  rawOutputMaxBytes: number,
+  graceMs: number,
+  stderrMaxBytes: number,
+): Promise<PreparedRipgrep> {
+  const workdir = await ripgrepWorkdir(ctx, exec, toolName)
+  try {
+    const provider = ctx.subprocess as SubprocessRuntime & { readonly [symbols.original]?: SubprocessRuntime }
+    return {
+      scope: provider[symbols.original] ?? provider,
+      workdir,
+      run: signal => runRipgrepAt(() => provider, toolName, argv, workdir, rawOutputMaxBytes, graceMs, stderrMaxBytes, signal, true),
+    }
+  } catch (error: unknown) {
+    throw searchStartFailure(toolName, exec.signal, error)
+  }
+}
+
+function ripgrepWorkdir(ctx: Context, exec: ToolExecution, toolName: string): string | Promise<string> {
+  checkSearchCancellation(toolName, exec.signal)
+  return exec.agent === undefined ? process.cwd() : ctx.workingDirectory.ensure(exec.agent, exec.signal)
+}
+
+function checkSearchCancellation(toolName: string, signal: AbortSignal): void {
+  if (signal.aborted) {
     throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
   }
-  const workdir = exec.agent === undefined
-    ? process.cwd()
-    : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+}
+
+function searchStartFailure(toolName: string, signal: AbortSignal, cause: unknown): SearchError {
+  return signal.aborted
+    ? new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
+    : new SearchError(`${toolName} could not start its search command (ripgrep launch failed)`, 'SEARCH_FAILED', { cause })
+}
+
+async function runRipgrepAt(
+  provider: () => SubprocessRuntime, toolName: string, argv: readonly string[], workdir: string,
+  rawOutputMaxBytes: number, graceMs: number, stderrMaxBytes: number, signal: AbortSignal, shared: boolean,
+): Promise<RipgrepRun> {
+  checkSearchCancellation(toolName, signal)
   let handle: SubprocessHandle
   try {
-    handle = await spawnRipgrep(ctx.subprocess, {
+    handle = await spawnRipgrep(provider(), {
       argv,
       cwd: workdir,
       stdio: {
@@ -217,23 +283,21 @@ export async function runRipgrep(
         stderr: { maxBytes: stderrMaxBytes },
       },
       graceMs,
-      signal: exec.signal,
+      signal,
     } satisfies SubprocessSpawnSpec)
   } catch (error: unknown) {
     // Node's spawn() throws synchronously for a NUL in argv, and the local
-    // impl can throw synchronously when the signal aborts between the check
-    // above and this call (or when the platform-package resolution rejects).
-    // The static narrowing that proves this re-check "always false" cannot
-    // see AbortSignal state changes.
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (exec.signal.aborted) {
-      throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
-    }
-    throw new SearchError(`${toolName} could not start its search command (ripgrep launch failed)`, 'SEARCH_FAILED', { cause: error })
+    // impl can throw synchronously when cancellation races this call or when
+    // the platform-package resolution rejects.
+    throw searchStartFailure(toolName, signal, error)
   }
   let outcome: SubprocessOutcome
   try {
-    outcome = await handle.done
+    try {
+      outcome = await handle.done
+    } finally {
+      if (shared) await handle.waitForExit()
+    }
   } catch (error: unknown) {
     throw new SearchError(`${toolName} subprocess failed before reporting an outcome (ripgrep provider failure)`, 'SEARCH_FAILED', { cause: error })
   }
@@ -242,12 +306,7 @@ export async function runRipgrep(
   if (stdout === undefined || stderr === undefined) {
     throw new SearchError(`${toolName} search command produced no collected output streams`, 'SEARCH_FAILED')
   }
-  // The signal can abort while the spawn is awaited; the static narrowing that
-  // proves this re-check "always false" cannot see AbortSignal state changes.
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (exec.signal.aborted) {
-    throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
-  }
+  checkSearchCancellation(toolName, signal)
   if (outcome.signal !== null || outcome.exitCode === null) {
     throw new SearchError(`${toolName} search command was killed by signal ${outcome.signal ?? '(unknown)'}`, 'SEARCH_FAILED')
   }

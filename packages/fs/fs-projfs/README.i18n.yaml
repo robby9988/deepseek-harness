@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/fs/fs-projfs/README.md
+/:
+  en: 93ede92e6eb015e2
+  zh: da5fb753ea301215
+/deepseek-ai-dsh-fs-projfs:
+  en: 1a93bc02144e5350
+  zh: f60f8262bd6b4bfa
+/deepseek-ai-dsh-fs-projfs/summary:
+  en: dfccc3faf5175a9a
+  zh: 099e4737b0403949
+/deepseek-ai-dsh-fs-projfs/table-of-contents:
+  en: ddd9a49930f69f8c
+  zh: 55bdd81491caa5bb
+/deepseek-ai-dsh-fs-projfs/use-this-package:
+  en: 503137897da19392
+  zh: c5c91893a3b5209f
+/deepseek-ai-dsh-fs-projfs/understand-the-implementation:
+  en: cb37c8ce1eb2e686
+  zh: 9acacfc8958d780c
+/deepseek-ai-dsh-fs-projfs/further-exploration:
+  en: 08ae992984f37f30
+  zh: 18121bdc8d57f207
+/deepseek-ai-dsh-fs-projfs/dev-note:
+  en: 0d401712202be133
+  zh: 05b6013665e568c0
+/deepseek-ai-dsh-fs-projfs/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-fs-projfs/model-experience/system-prompt-mounted-resource-path:
+  en: d2d32c09779289c4
+  zh: 6e83ecb84aaadc2b
+/deepseek-ai-dsh-fs-projfs/model-experience/system-prompt-mounted-resource-path/what-the-model-sees:
+  en: ad3104f7ab267554
+  zh: e52aa82ab6ad6429
+/deepseek-ai-dsh-fs-projfs/model-experience/system-prompt-mounted-resource-path/what-the-model-sees/mounted-path-guidance:
+  en: f2fbd2bd37a35256
+  zh: 385ecb55559918e2
+/deepseek-ai-dsh-fs-projfs/model-experience/system-prompt-mounted-resource-path/token-effect:
+  en: 963625243dfc8af5
+  zh: fe3b598ca053c50a
+/deepseek-ai-dsh-fs-projfs/model-experience/system-prompt-mounted-resource-path/kv-cache-effect:
+  en: 92e013803ca4c578
+  zh: 0bf1568be0adf9f8
+/deepseek-ai-dsh-fs-projfs/known-limitations-and-deferred-work:
+  en: 29b0f39f38675393
+  zh: 93d599535ba550e7

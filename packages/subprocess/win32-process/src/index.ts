@@ -31,4 +31,4 @@ export type {
 } from './process.ts'
 
 export { nativeWindowsJobPath, probeNativeWindowsJobSupport, spawnNativeWindowsJob } from './native-job.ts'
-export type { NativeWindowsJob } from './native-job.ts'
+export type { NativeWindowsJob, WindowsJobLimits } from './native-job.ts'

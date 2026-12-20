@@ -13,7 +13,12 @@ import type { Config, ResolvedConfig } from './config.ts'
 export type { Config } from './config.ts'
 export type { LaunchConfig } from './launch.ts'
 
-interface LiveRun { controller: AbortController; finished: Promise<void> }
+interface LiveRun { owner: object | undefined; controller: AbortController; finished: Promise<void> }
+interface OwnerRelease {
+  /** Process cleanup excludes admitted runs still waiting to observe cancellation. */
+  cleanup: Promise<void>
+  finished: Promise<void>
+}
 interface InitializerRegistration {
   program: string
   removing: boolean
@@ -34,6 +39,7 @@ export class NodePtcRuntime extends PtcRuntime {
   override get executionInstructions(): string { return this.execution.mode.executionInstructions }
   private readonly config: ResolvedConfig
   private readonly live = new Set<LiveRun>()
+  private readonly releasing = new WeakMap<object, OwnerRelease>()
   private disposed = false
   private admitted = false
   private initializer: InitializerRegistration | undefined
@@ -89,7 +95,22 @@ export class NodePtcRuntime extends PtcRuntime {
   override get sandboxMode(): SandboxMode | undefined { return this.ctx.sandboxPolicy.defaultMode }
 
   override release(owner: object): Promise<void> {
-    return this.execution.release(owner)
+    if (!this.retainsState) return Promise.resolve()
+    const pending = this.releasing.get(owner)
+    if (pending !== undefined) return pending.finished
+    const active = [...this.live].filter(run => run.owner === owner)
+    const completion = Promise.withResolvers<void>()
+    const cleanup = Promise.withResolvers<void>()
+    this.releasing.set(owner, { cleanup: cleanup.promise, finished: completion.promise })
+    void this.execution.release(owner).then(cleanup.resolve, cleanup.reject)
+    for (const run of active) run.controller.abort('PTC environment disposed')
+    void Promise.allSettled([cleanup.promise, ...active.map(run => run.finished)]).then((results) => {
+      this.releasing.delete(owner)
+      const failed = results.find(result => result.status === 'rejected')
+      if (failed?.status === 'rejected') completion.reject(failed.reason)
+      else completion.resolve()
+    })
+    return completion.promise
   }
 
   override get timeout(): { defaultMs: number; maxMs: number } {
@@ -112,7 +133,7 @@ export class NodePtcRuntime extends PtcRuntime {
 
   /**
    * Run a resolved program under the configured execution mode.
-   * Session mode changes cancel admitted calls before process launch as well as active programs.
+   * Session mode changes and owner release cancel admitted calls before process launch as well as active programs.
    * @param spec - Inputs returned by resolve for the configured mode.
    * @returns Logs, JSON completion or failure; retained processes remain until release or invalidation.
    */
@@ -120,6 +141,13 @@ export class NodePtcRuntime extends PtcRuntime {
     if (this.disposed) throw new PtcRuntimeError('ptc-runtime-node: run after disposal', 'PTC_RUNTIME_UNAVAILABLE')
     if (this.initializer?.removing) {
       throw new PtcRuntimeError('ptc-runtime-node: environment initialization cleanup is incomplete', 'PTC_RUNTIME_UNAVAILABLE')
+    }
+    const owner = this.retainsState ? spec.stateOwner : undefined
+    if (owner !== undefined && this.releasing.has(owner)) {
+      if ([...this.live].some(run => run.owner === owner)) {
+        throw new PtcRuntimeError('persistent PTC does not accept concurrent runs for one state owner', 'PTC_RUNTIME_CONFLICT')
+      }
+      throw new PtcRuntimeError('persistent PTC environment cleanup is incomplete; release the owner before running another program', 'PTC_RUNTIME_UNAVAILABLE')
     }
     this.admitted = true
     const initialization = this.initializer?.program
@@ -129,10 +157,12 @@ export class NodePtcRuntime extends PtcRuntime {
       controller.abort(new Error('sandbox mode changed'))
       await completion.promise
     })
-    const live = { controller, finished: completion.promise }
+    const live = { owner, controller, finished: completion.promise }
     this.live.add(live)
     try {
       await this.processes.wait(spec.sandboxPolicy?.sessionId)
+      const release = owner === undefined ? undefined : this.releasing.get(owner)
+      if (controller.signal.aborted && release !== undefined) await release.cleanup
       // Disposal can begin while a previous policy's process cleanup is pending.
       // oxlint-disable-next-line typescript/no-unnecessary-condition
       if (this.disposed) throw new PtcRuntimeError(`${this.retainsState ? 'persistent PTC' : 'ptc-runtime-node'}: run after disposal`, 'PTC_RUNTIME_UNAVAILABLE')

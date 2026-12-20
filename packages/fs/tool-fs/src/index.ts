@@ -16,6 +16,8 @@ import { applyEditTool } from './edit.ts'
 import { applyReadImageTool } from './read-image.ts'
 import { READ_MAX_BYTES, READ_MAX_LINE_LENGTH } from './read-render.ts'
 import { FsSandboxController } from './sandbox.ts'
+import { applyFileMetadataTool } from './metadata.ts'
+import { applyFileHistoryTool } from './file-history.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'tool-fs'
@@ -25,6 +27,8 @@ export const inject = ['tools', 'fs', 'systemPrompt', 'workingDirectory']
 
 /** Plugin config (all optional — `Config` supplies the defaults). */
 export interface Config {
+  /** Register file_metadata when the filesystem supports it; disabled by default. */
+  metadata?: boolean
   /** Register `read` and its guidance. Defaults to true. */
   read?: boolean
   /** Register `read_image` while an attachment store is mounted. Defaults to true. */
@@ -35,6 +39,8 @@ export interface Config {
   edit?: boolean
   /** Register `apply_patch` and its guidance. Defaults to the resolved `edit` value. */
   applyPatch?: boolean
+  /** Register agent-owned file history and explicit rollback. Requires checkpoint support; defaults to false. */
+  checkpoints?: boolean
   /** Default and maximum number of lines returned by one `read` call. */
   readLimit?: number
   /** Maximum characters returned for a single line before truncation. */
@@ -46,11 +52,13 @@ export interface Config {
 }
 
 export const Config: z<Config> = z.object({
+  metadata: z.boolean().default(false),
   read: z.boolean().default(true),
   readImage: z.boolean().default(true),
   write: z.boolean().default(true),
   edit: z.boolean().default(true),
   applyPatch: z.boolean(),
+  checkpoints: z.boolean().default(false),
   readLimit: z.number().default(READ_LIMIT),
   readMaxLineLength: z.number().default(READ_MAX_LINE_LENGTH),
   readMaxBytes: z.number().default(READ_MAX_BYTES),
@@ -102,10 +110,15 @@ export function apply(ctx: Context, config: Config): void {
   // One escalation API shared by the mutating tools: advertisement gating,
   // per-call policy resolution, and denial-marker mapping, all keyed off whether
   // the mounted ctx.fs confines (ctx.fs.sandboxMode).
-  if (resolved.write || resolved.edit || resolved.applyPatch) {
+  if (resolved.write || resolved.edit || resolved.applyPatch || resolved.checkpoints || resolved.metadata) {
     const sandbox = new FsSandboxController(ctx)
     if (resolved.write) applyWriteTool(ctx, sandbox, resolved.edit)
     if (resolved.edit) applyEditTool(ctx, sandbox)
     if (resolved.applyPatch) applyApplyPatchTool(ctx, sandbox)
+    if (resolved.metadata && ctx.fs.supportsCompanionMetadata) applyFileMetadataTool(ctx, sandbox)
+    if (resolved.checkpoints) {
+      if (!ctx.fs.supportsCheckpoints) throw new Error('tool-fs: checkpoints requires an enabled filesystem checkpoint provider')
+      applyFileHistoryTool(ctx, sandbox)
+    }
   }
 }

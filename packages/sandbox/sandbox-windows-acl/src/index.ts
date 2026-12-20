@@ -131,7 +131,12 @@ export interface AclSandboxChildResult {
 export interface AclSandboxChild {
   /** Child process id. */
   pid: number
-  /** Resolve stdout/stderr and the exit code once the child exits. */
+  /**
+   * Resolve stdout/stderr and the exit code once the child exits. Repeated or
+   * concurrent calls reuse the process wait and inherited Job cleanup,
+   * including failures; a rejected wait does not establish that the child exited.
+   * @returns captured output and the exit code after the shared wait succeeds.
+   */
   wait(): Promise<AclSandboxChildResult>
 }
 
@@ -262,8 +267,9 @@ export class AclSandbox {
       // deleted; the ambient temp root is never granted).
       // The Low label SID and the world SID the grants deny and label with.
       const lowLabelSid = makeWellKnownSid(api, abi.WinLowLabelSid)
+      this.sidAllocations.push(lowLabelSid)
       const worldSid = makeWellKnownSid(api, abi.WinWorldSid)
-      this.sidAllocations.push(lowLabelSid, worldSid)
+      this.sidAllocations.push(worldSid)
 
       if (this.manageDacls) {
         if (this.writeSidPtr !== undefined) {
@@ -374,9 +380,22 @@ export class AclSandbox {
       return {
         pid: native.pid,
         wait: async () => {
-          exitCodePromise ??= Promise.resolve(waitForExit(api, native.process))
+          exitCodePromise ??= Promise.resolve().then(() => {
+            let waited = false
+            try {
+              const exitCode = waitForExit(api, native.process)
+              waited = true
+              return exitCode
+            } finally {
+              try {
+                if (api.closeHandle(native.job) === 0) throwLastError(api, 'CloseHandle', 'kill-on-close job')
+              } catch (error) {
+                // A failed Job close must not replace the process-wait failure.
+                if (waited) throw error
+              }
+            }
+          })
           const exitCode = await exitCodePromise
-          if (api.closeHandle(native.job) === 0) throwLastError(api, 'CloseHandle', 'kill-on-close job')
           return { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), exitCode }
         },
       }
@@ -395,7 +414,7 @@ export class AclSandbox {
       wait: async () => {
         const stdoutBuffer = await stdout
         const stderrBuffer = await stderr
-        exitCodePromise ??= Promise.resolve(waitForExit(api, native.process))
+        exitCodePromise ??= Promise.resolve().then(() => waitForExit(api, native.process))
         return { stdout: stdoutBuffer, stderr: stderrBuffer, exitCode: await exitCodePromise }
       },
     }

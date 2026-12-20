@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-08-windows-notification.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-08-windows-notification.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-08-windows-notification:
+  en: 66d2f04356490a10
+  zh: f2820f68cf311482
+/2026-12-08-windows-notification/summary:
+  en: dbc5e40179e34c53
+  zh: 44b66393a8321d27
+/2026-12-08-windows-notification/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-08-windows-notification/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-08-windows-notification/compatibility:
+  en: 430bc6f14a0bb183
+  zh: a5f2f2af983d6ab7
+/2026-12-08-windows-notification/verification:
+  en: a93e03148e88d67e
+  zh: a0bf74df02a6ae09
+/2026-12-08-windows-notification/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

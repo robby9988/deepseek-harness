@@ -82,6 +82,20 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons b
   }
 })
 
+it('packs the built Windows UIA platform payload before preparing the signed runtime', async () => {
+  const { run, stages } = supervisor()
+  await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)
+  const built = '--dir native/system run build:native'
+  const packed = stages.find(stage => stage.startsWith('exec node native/system/scripts/pack-release.mjs '))!
+  expect(packed).toContain('--current-platform-only')
+  expect(stages.indexOf(built)).toBeLessThan(stages.indexOf(packed))
+  expect(stages.indexOf(packed)).toBeLessThan(stages.indexOf('run prepare:packages'))
+  expect(stages.indexOf(packed)).toBeLessThan(stages.indexOf('run sign:primary-runtime --dsh'))
+  expect(stages.some(stage => stage.startsWith('--dir native/system/packages/entry pack '))).toBe(false)
+  const call = run.run.mock.calls.find(([stage]) => stage === built)!
+  expect(call[3].env).not.toHaveProperty('DSH_DESKTOP_WINDOWS_TOKEN_PIN')
+})
+
 it.each(['pack', 'runtime'] as const)('overlaps Windows preparation and waits for both before signing when %s finishes first', async (first) => {
   const { run, stages } = supervisor()
   const pack = Promise.withResolvers<undefined>()
@@ -94,7 +108,7 @@ it.each(['pack', 'runtime'] as const)('overlaps Windows preparation and waits fo
       await runtime.promise
       finished.add('runtime')
     }
-    if (stage.startsWith('--dir native/system/packages/entry pack ')) finished.add('pack')
+    if (stage.startsWith('exec node native/system/scripts/pack-release.mjs ')) finished.add('pack')
     if (stage === 'run sign:primary-runtime') expect([...finished].sort()).toEqual(['pack', 'runtime'])
   })
   const operation = packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)

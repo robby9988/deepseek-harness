@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PowerShell の MCP",
+    "description": "読み取り専用の PowerShell ドライブから MCP ツールとリソースを参照し、現在のコマンド中に承認済みの呼び出しを実行します。"
+  }
+}

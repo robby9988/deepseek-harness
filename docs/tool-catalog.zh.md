@@ -9,7 +9,7 @@
 
 英文源文件由系统**生成**，并通过 `pnpm run verify-tool-catalog`（`doc-sync`（文档同步门禁）的一部分）验证新鲜度；本中文文件作为经评审对侧通过双语配对维护。与 Cordis 目录（纯源码 AST 处理）不同，英文生成器会在真实上下文中**启动**每个工具插件并读取 `ctx.tools.getAll()`，因为工具 schema 无法通过静态分析完全确定，例如运行时展开的枚举、拼接的描述、由配置决定的名称以及使用原始 JSON Schema 的 MCP 工具。完整性守卫会 glob 匹配 `packages/*/tool-*`；如果生成器的启动 manifest（元数据清单）遗漏任何包，检查就会失败，因此新工具不会在无人察觉的情况下缺少文档。
 
-范围：`packages/*/tool-*` 下已发布的产品工具，每个工具均使用其**默认**配置启动；但如果某个 Config 字段是**必填项**且没有默认值，生成器就必须作出选择，对应包的说明会记录本页展示的是哪个分支。注册的工具**名称**可以是加载时配置，例如 `tool-subagent` 的 `toolName`，因此部署可能以不同名称或额外名称提供某个包；如果存在随产品发布的别名，对应包的说明会予以记录。`examples/` 中的演示工具（例如 `echo`）不在范围内，这与 Cordis 目录仅涵盖包的范围一致。
+范围：已发布的产品工具，包括 `packages/*/tool-*` 下的工具，均以默认配置启动，除非对应包的说明指出必填字段或主动启用的配置选择。注册的工具**名称**可以是加载时配置，例如 `tool-subagent` 的 `toolName`，因此部署可能以不同名称或额外名称提供某个包；如果存在随产品发布的别名，对应包的说明会予以记录。`examples/` 中的演示工具（例如 `echo`）不在范围内，这与 Cordis 目录仅涵盖包的范围一致。
 
 <a id="tool-package-map"></a>
 
@@ -23,6 +23,7 @@
 | `@deepseek-ai/dsh-tool-session-control` | `session_send_message` | `ctx.tools`、`ctx.sessionController`、`ctx.workspaceRegistry`、调用 Agent | `tool/call`、接收方的 `agent/inbox/spliced`、`tool/result` | - | dsh-web-app bundle 以禁用行挂载本包；Web Session controller 负责激活每个目标。 |
 | `@deepseek-ai/dsh-plugin-manager` | `plugin_manager` | `ctx.tools`, `ctx.pluginManager`, `ctx.sandboxPolicy` | `tool/call`, `tool/result`, `user/message` | - | - |
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
+| `@deepseek-ai/dsh-mcp-client` | `mcp__example__load_tools`, `mcp__example__search_tools` | `ctx.tools`, `a calling Agent (load_tools)` | `tool/call`, `tool/result`, `calling Agent tool registrations (load_tools)` | - | example 服务器名代表配置中的 serverName；这些工具使用该服务器的命名空间。`toolLoading: search` 提供 search_tools、load_tools 与固定的发现说明。`on-demand` 只提供 load_tools 与提示词目录；`eager` 直接提供远程工具。搜索返回有界元数据页面，不调用远程工具；加载只将选定定义加入调用方 Agent 的下一次模型步骤。 |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-ask-user` | `ask_user_question` | `ctx.tools`、`ctx.userQuestions` | `tool/call`、`tool/result after an answer or timeout`、`late user/message` | - | ask_user_question 默认保持原有阻塞行为；设置 `mode: timed` 后才启用前台超时与 pending 结果，同时问题仍可回答；timed 模式内 `timeout: -1` 让本次调用无限期阻塞。 |
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`、`ctx.tools`、`ctx.ptcRuntime`、`ctx.systemPrompt` | `tool/call`、`one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`、`tool/result` | - | PTC 根注册表只向模型公开 run_code，并在生成的 TypeScript SDK 中声明其作用域提供的其他工具。程序绑定按提交顺序进入共享的受守卫工具流水线；并行安全的函数体最多重叠 maxParallelSubCalls 个，嵌套结果保持与外层程序关联。最终超时时间与 maxSubCallsPerMinute 决定调用总额度；超限会终止程序。 |
@@ -33,9 +34,9 @@
 | `@deepseek-ai/dsh-tool-pwsh` | `pwsh` | `ctx.workingDirectory`、`ctx.tools`、`ctx.shell`、`ctx.systemPrompt`、`ctx.shellEnv`、`ctx.jobs for run_in_background and the job-backed foreground path` | `tool/call`、`tool/result` | - | pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费方（由 `@deepseek-ai/dsh-pwsh-local` 等 PowerShell 执行器为 `ctx.shell` 提供后端）；除沙箱接口外，它逐项对应 bash 工具调用。使用 `run_in_background` 的运行会注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具收集／停止；托管的 `DSH_*` 环境来自 `@deepseek-ai/dsh-shell-env`。每次调用都在新进程中运行，不使用持久 PTY 会话。路径采用原生 `C:\...` 形式，变量采用 `$env:NAME`。 |
 | `@deepseek-ai/dsh-tool-cordis` | `cordis_inspect` | `ctx.tools`, `ctx.cordisInspect` | `tool/call`, `tool/result` | - | Desktop 标准模式、创造模式和 SDK profile 提供一个只读运行时检查工具。省略 query 获取 provider 目录；传入 query 查询已声明的方法。Cordis host runner 提供检查注册表；Client 查询需要已连接页面。持久化变更编写为组合包，再通过 plugin_manager 安装。 |
 | `@deepseek-ai/dsh-tool-bash-persistent` | `bash` | `ctx.workingDirectory`、`ctx.tools`、`ctx.terminals`、`an owning Agent at execution time` | `tool/call`、`PTY shell state`、`tool/result` | - | 一个按所有者隔离的持久 bash 工具；部署组合提供 PTY 后端，并可覆盖面向模型的环境描述。 |
-| `@deepseek-ai/dsh-tool-pwsh-persistent` | `pwsh` | `ctx.workingDirectory`、`ctx.tools`、`ctx.terminals`、`an owning Agent at execution time` | `tool/call`、`PTY shell state`、`tool/result` | - | 一个按所有者隔离的持久 pwsh 工具，持久 bash 工具的 Windows 对应物；部署组合提供 pwsh 方言的 PTY 后端，并可覆盖面向模型的环境描述。 |
+| `@deepseek-ai/dsh-tool-pwsh-persistent` | `pwsh`、`pwsh_sudo` | `ctx.workingDirectory`、`ctx.tools`、`ctx.terminals`、`an owning Agent at execution time` | `tool/call`、`PTY shell state`、`tool/result` | - | 一个按所有者隔离的持久 pwsh 工具，持久 bash 工具的 Windows 对应物；部署组合提供 pwsh 方言的 PTY 后端，并可覆盖面向模型的环境描述。本目录提取可选 pwsh_sudo 的定义时不执行原生能力探测；实际注册要求运行于 Windows、启用 enableSudo，并提供存活的 approval、subprocess 和 policy 服务。每次提权调用都要求会话采用 full-access 策略、原生 inline 模式和一次性审批；UAC 仍然生效。 |
 | `@deepseek-ai/dsh-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`、`ctx.fs` | `tool/call`、`fs/observed after view presence/absence, edit absence, or successful mutation`、`tool/result` | - | 基于文件系统 seam 的独立查看／创建／唯一字面量替换／按行插入工具；可与任何 shell 或终端接口组合。 |
-| `@deepseek-ai/dsh-tool-fs` | `apply_patch`、`edit`、`read`、`read_image`、`write` | `ctx.workingDirectory`、`ctx.tools`、`ctx.fs`、`ctx.systemPrompt`、`ctx.attachments (image-tool registration)`、`ctx.llm + an image-capable route (image-tool execution)` | `tool/call`、`fs/write-intent, fs/edit-intent, or fs/delete-intent for mutations`、`fs/observed after read presence/absence or successful file operation`、`durable attachment (read_image)`、`tool/result` | - | 先读后写／编辑策略由 `@deepseek-ai/dsh-fs-observation-policy` 添加；它是一个 `fs/*` 事件门禁插件，不会改变 schema。随发行版交付的组合保持该行禁用，因此除非部署启用它，修改都是无条件的。没有 `ctx.attachments` 时图片工具不会注册；其 schema 与路由无关，执行时除非确切路由的模型声明图片输入，否则拒绝。`applyPatch` 解析为 true 时注册 `apply_patch`；未设置时它跟随 `edit`，因此每个保留 `edit` 的内置组合都提供它，包括 Web 的 `standard`、`ptc`、`cordis` preset。 |
+| `@deepseek-ai/dsh-tool-fs` | `apply_patch`、`edit`、`file_history`、`file_metadata`、`read`、`read_image`、`write` | `ctx.workingDirectory`、`ctx.tools`、`ctx.fs`、`ctx.systemPrompt`、`ctx.attachments (image-tool registration)`、`ctx.llm + an image-capable route (image-tool execution)` | `tool/call`、`fs/write-intent, fs/edit-intent, or fs/delete-intent for mutations`、`fs/observed after read presence/absence or successful file operation`、`durable attachment (read_image)`、`tool/result` | - | 先读后写／编辑策略由 `@deepseek-ai/dsh-fs-observation-policy` 添加；它是一个 `fs/*` 事件门禁插件，不会改变 schema。随发行版交付的组合保持该行禁用，因此除非部署启用它，修改都是无条件的。没有 `ctx.attachments` 时图片工具不会注册；其 schema 与路由无关，执行时除非确切路由的模型声明图片输入，否则拒绝。`applyPatch` 解析为 true 时注册 `apply_patch`；未设置时它跟随 `edit`，因此每个保留 `edit` 的内置组合都提供它，包括 Web 的 `standard`、`ptc`、`cordis` preset。 本目录启用可选 `file_history`；部署必须显式启用提供方检查点和工具开关，恢复始终按拥有者隔离、检查版本并顺序执行。 |
 | `@deepseek-ai/dsh-tool-fs-search` | `glob`、`grep` | `ctx.workingDirectory`、`ctx.tools`、`ctx.subprocess`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn 随包提供的 ripgrep 二进制文件（`@vscode/ripgrep`），并作为普通前台调用运行，绝不作为后台任务；无需在宿主机安装 `rg`，也不经过 shell 层。本目录使用 `sampleOverCapGlobResults: true`；部署必须显式选择该行为。结果超过上限时，会通过可选的 ctx.spillStore 后端保存完整的格式化列表；在共置部署中，如果后端公开本地路径，返回的定位信息可供后续读取／搜索。 |
 | `@deepseek-ai/dsh-tool-terminal` | `terminal_close`、`terminal_list`、`terminal_open`、`terminal_read`、`terminal_send`、`terminal_signal` | `ctx.workingDirectory`、`ctx.tools`、`ctx.terminals`、`ctx.systemPrompt`、`ctx.jobs at call time for run_in_background` | `tool/call`、`tool/result` | - | 这 6 个终端工具需要选择启用，用于补充一次性 bash／文件系统工具。`terminal_send(run_in_background: true)` 会注册到 `ctx.jobs`；schema 不包含 TUI、具名按键序列、BEL、调整尺寸、自动启动和跨 agent 共享。 |
 | `@deepseek-ai/dsh-terminal-panel` | `user_terminal_list`、`user_terminal_read` | `ctx.tools`、`ctx.systemPrompt`、`ctx.terminals`、`ctx.terminalController`、`ctx.sandboxPolicy`、`a calling Agent` | `tool/call`、`tool/result` | - | 本包还用 Web 侧栏终端承载 6 个 `terminal_*` 工具。`user_terminal_list` 和 `user_terminal_read` 只读取用户控制的终端；`readUserTerminals: false` 会移除这两个工具。 |
@@ -56,6 +57,7 @@
 | `@deepseek-ai/dsh-tool-workflow` | `workflow` | `ctx.tools`、`ctx.workflowEngine`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents the script children)` | `tool/call`、`tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`、`web_search` | `ctx.tools`、`ctx.web`、`ctx.systemPrompt`、`ctx.agents` | `tool/call`、`tool/result` | - | web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。 |
+| `@deepseek-ai/dsh-windows-desktop` | `windows_capture_window`, `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_ocr_window`, `windows_office_list`, `windows_outlook_draft`, `windows_uia_invoke`, `windows_uia_set_value`, `windows_uia_snapshot`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)`, `ctx.attachments + ctx.llm (capture)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, Windows clipboard, or UIA application state (approved writes)`, `durable attachment (capture)` | - | 可选的 Windows 连接器。本目录展示 Office、UIA 和窗口捕获能力及已启用的写入工具。UIA、捕获和写入功能默认禁用；可用 Office 工具由已安装的 COM 注册信息决定。捕获要求显式指定窗口及支持图像输入的模型路由；返回已存储附件，不激活目标窗口。每次写入都需要宿主审批。UIA Invoke 可能提交、删除或以其他方式改变应用状态。Office 适配器不会发送邮件或显式保存已连接文档；AutoSave、加载项或草稿同步仍可能使修改持久化。 |
 
 <a id="deepseek-aidsh-im"></a>
 
@@ -433,6 +435,58 @@ dsh-web-app bundle 以禁用行挂载本包；Web Session controller 负责激�
 ```
 
 来源： [`packages/boot/plugin-market/src/tools.ts`](../packages/boot/plugin-market/src/tools.ts)
+
+<a id="deepseek-aidsh-mcp-client"></a>
+
+## `@deepseek-ai/dsh-mcp-client`
+
+### `mcp__example__load_tools`
+
+把 MCP 服务器 example 的工具加入你的工具列表。用 mcp__example__search_tools 查找原始名称；完整定义会出现在下一次工具列表中。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "tools": {
+      "type": "array",
+      "description": "Raw tool names exactly as search_tools returns them.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "tools"
+  ]
+}
+```
+
+来源： [`packages/mcp/mcp-client/src/tool-loading.ts`](../packages/mcp/mcp-client/src/tool-loading.ts)
+
+### `mcp__example__search_tools`
+
+用名称或描述中不区分大小写的字面子串查找 MCP 服务器 example 的工具。省略 query 可列出工具。调用前先用 mcp__example__load_tools 加载选中的原始名称。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Literal text to match; omit or use an empty string to list all tools."
+    },
+    "cursor": {
+      "type": "string",
+      "description": "nextCursor from the previous page with the same query. If it expires, restart without a cursor."
+    }
+  }
+}
+```
+
+来源： [`packages/mcp/mcp-client/src/tool-loading.ts`](../packages/mcp/mcp-client/src/tool-loading.ts)
+
+example 服务器名代表配置中的 serverName；这些工具使用该服务器的命名空间。`toolLoading: search` 提供 search_tools、load_tools 与固定的发现说明。`on-demand` 只提供 load_tools 与提示词目录；`eager` 直接提供远程工具。搜索返回有界元数据页面，不调用远程工具；加载只将选定定义加入调用方 Agent 的下一次模型步骤。
 
 <a id="deepseek-aidsh-mcp-resources"></a>
 
@@ -1022,7 +1076,33 @@ Desktop 标准模式、创造模式和 SDK profile 提供一个只读运行时�
 
 来源：[`packages/shell/tool-pwsh-persistent/src/index.ts`](../packages/shell/tool-pwsh-persistent/src/index.ts)
 
-一个按所有者隔离的持久 pwsh 工具，持久 bash 工具的 Windows 对应物；部署组合提供 pwsh 方言的 PTY 后端，并可覆盖面向模型的环境描述。
+### `pwsh_sudo`
+
+通过 Windows 原生 sudo 的 inline 模式，以提权身份运行已审核的 PowerShell 命令。每次调用都要求显式审批，并要求 Windows sudo 处于 normal（inline）模式。Windows UAC 仍然生效。输出留在此 agent 的终端中；提权子进程使用全新的 PowerShell 状态。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "command": {
+      "type": "string",
+      "description": "The exact elevated PowerShell command to review and execute; at most 8000 characters."
+    },
+    "justification": {
+      "type": "string",
+      "description": "Explain the specific system change and why administrator rights are needed."
+    }
+  },
+  "required": [
+    "command",
+    "justification"
+  ]
+}
+```
+
+来源：[`packages/shell/tool-pwsh-persistent/src/windows-sudo.ts`](../packages/shell/tool-pwsh-persistent/src/windows-sudo.ts)
+
+一个按所有者隔离的持久 pwsh 工具，持久 bash 工具的 Windows 对应物；部署组合提供 pwsh 方言的 PTY 后端，并可覆盖面向模型的环境描述。本目录提取可选 pwsh_sudo 的定义时不执行原生能力探测；实际注册要求运行于 Windows、启用 enableSudo，并提供存活的 approval、subprocess 和 policy 服务。每次提权调用都要求会话采用 full-access 策略、原生 inline 模式和一次性审批；UAC 仍然生效。
 
 <a id="deepseek-aidsh-tool-str-replace-editor"></a>
 
@@ -1192,6 +1272,74 @@ Desktop 标准模式、创造模式和 SDK profile 提供一个只读运行时�
 
 来源：[`packages/fs/tool-fs/src/index.ts`](../packages/fs/tool-fs/src/index.ts)
 
+### `file_history`
+
+列出此 Agent 保留的检查点，或在文件自捕获操作后未变更时恢复一个检查点。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "description": "List this agent’s retained checkpoints, or restore one.",
+      "enum": [
+        "list",
+        "restore"
+      ]
+    },
+    "checkpoint_id": {
+      "type": "string",
+      "description": "Required for restore: an exact identifier returned by file_history action=list."
+    }
+  },
+  "required": [
+    "action"
+  ]
+}
+```
+
+来源：[`packages/fs/tool-fs/src/index.ts`](../packages/fs/tool-fs/src/index.ts)
+
+### `file_metadata`
+
+读取、写入或清除可选的文件摘要和索引标识符，不改变文件内容。摘要是不可信的描述性数据。陈旧记录不代表当前文件。创建摘要前先读取文件。元数据是可丢弃的缓存，不属于文件回滚历史。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "file_path": {
+      "type": "string",
+      "description": "Existing file path, resolved against the current working directory."
+    },
+    "action": {
+      "type": "string",
+      "description": "Read the record, replace it, or clear it.",
+      "enum": [
+        "read",
+        "write",
+        "clear"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "description": "Summary of the current file; used only with write."
+    },
+    "index_id": {
+      "type": "string",
+      "description": "Opaque identifier in an external index; used only with write."
+    }
+  },
+  "required": [
+    "file_path",
+    "action"
+  ]
+}
+```
+
+来源：[`packages/fs/tool-fs/src/index.ts`](../packages/fs/tool-fs/src/index.ts)
+
 ### `read`
 
 读取 UTF-8 文本文件，并返回带行号的内容。
@@ -1268,7 +1416,7 @@ Desktop 标准模式、创造模式和 SDK profile 提供一个只读运行时�
 
 来源：[`packages/fs/tool-fs/src/index.ts`](../packages/fs/tool-fs/src/index.ts)
 
-先读后写／编辑策略由 `@deepseek-ai/dsh-fs-observation-policy` 添加；它是一个 `fs/*` 事件门禁插件，不会改变 schema。随发行版交付的组合保持该行禁用，因此除非部署启用它，修改都是无条件的。没有 `ctx.attachments` 时图片工具不会注册；其 schema 与路由无关，执行时除非确切路由的模型声明图片输入，否则拒绝。`applyPatch` 解析为 true 时注册 `apply_patch`；未设置时它跟随 `edit`，因此每个保留 `edit` 的内置组合都提供它，包括 Web 的 `standard`、`ptc`、`cordis` preset。
+先读后写／编辑策略由 `@deepseek-ai/dsh-fs-observation-policy` 添加；它是一个 `fs/*` 事件门禁插件，不会改变 schema。随发行版交付的组合保持该行禁用，因此除非部署启用它，修改都是无条件的。没有 `ctx.attachments` 时图片工具不会注册；其 schema 与路由无关，执行时除非确切路由的模型声明图片输入，否则拒绝。`applyPatch` 解析为 true 时注册 `apply_patch`；未设置时它跟随 `edit`，因此每个保留 `edit` 的内置组合都提供它，包括 Web 的 `standard`、`ptc`、`cordis` preset。 本目录启用可选 `file_history`；部署必须显式启用提供方检查点和工具开关，恢复始终按拥有者隔离、检查版本并顺序执行。
 
 <a id="deepseek-aidsh-tool-fs-search"></a>
 
@@ -2874,3 +3022,409 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 来源：[`packages/web/tool-web/src/index.ts`](../packages/web/tool-web/src/index.ts)
 
 web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。
+
+<a id="deepseek-aidsh-windows-desktop"></a>
+
+## `@deepseek-ai/dsh-windows-desktop`
+
+### `windows_capture_window`
+
+捕获一个显式指定的 Windows 窗口，不将其切换到前景。使用桌面查询或 UI Automation 快照返回的窗口句柄和进程 id。可选区域以相对于该窗口的物理像素指定；窗口不可用时会报告错误，不会改选其他目标。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "windowHandle": {
+      "type": "string",
+      "description": "Nonzero HWND as a decimal or 0x hexadecimal string."
+    },
+    "processId": {
+      "type": "integer",
+      "description": "Process id owning the selected window."
+    },
+    "region": {
+      "type": "object",
+      "description": "Optional rectangle inside the source window, in physical pixels; left/top start at zero and width/height must be positive.",
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "type": "integer"
+        },
+        "top": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "left",
+        "top",
+        "width",
+        "height"
+      ]
+    }
+  },
+  "required": [
+    "windowHandle",
+    "processId"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/capture-tools.ts`](../packages/connector/windows-desktop/src/capture-tools.ts)
+
+### `windows_clipboard_write`
+
+经用户审批后，将 Windows 剪贴板替换为 HTML 片段及纯文本，或本地文件路径。不会粘贴、按键、发送消息或移动文件。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "string",
+      "enum": [
+        "html",
+        "files"
+      ]
+    },
+    "html": {
+      "type": "string",
+      "description": "HTML fragment, required for html format. Supply the fragment only, without a CF_HTML header."
+    },
+    "text": {
+      "type": "string",
+      "description": "Plain-text equivalent, required for html format."
+    },
+    "paths": {
+      "type": "array",
+      "description": "Absolute local file paths, required for files format. UNC, device paths, and alternate data streams are not accepted.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "format"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_desktop_query`
+
+读取数量受限的本地 Windows 进程、前景窗口、硬件或网络状态。不会执行命令或修改系统设置。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "enum": [
+        "processes",
+        "foreground",
+        "hardware",
+        "network"
+      ]
+    }
+  },
+  "required": [
+    "query"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_excel_read`
+
+读取已连接 Excel 工作簿中一个有界区域的值，包括未保存的修改。先列出已打开的工作簿以取得文档 id。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "Document id returned by windows_office_list in this conversation. List again after a worker restart."
+    },
+    "sheet": {
+      "type": "string",
+      "description": "Exact worksheet name."
+    },
+    "range": {
+      "type": "string",
+      "description": "One bounded A1 cell or rectangular range, such as A1:C20. Whole rows, whole columns, names, and external references are not accepted."
+    }
+  },
+  "required": [
+    "documentId",
+    "sheet",
+    "range"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_excel_write`
+
+经用户审批后，替换已连接 Excel 区域的值，不保存工作簿。值的矩阵尺寸必须与区域精确匹配。拒绝去掉前导空白后以 =、+、- 或 @ 开头的字符串；不支持公式。超时可能使写入结果未知：重试前应检查工作簿。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "Document id returned by windows_office_list in this conversation. List again after a worker restart."
+    },
+    "sheet": {
+      "type": "string",
+      "description": "Exact worksheet name."
+    },
+    "range": {
+      "type": "string",
+      "description": "One bounded A1 cell or rectangular range, such as A1:C20. Whole rows, whole columns, names, and external references are not accepted."
+    },
+    "values": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "required": [
+    "documentId",
+    "sheet",
+    "range",
+    "values"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_ocr_window`
+
+使用本地 OCR，从一个明确指定的 Windows 窗口读取文字。当其 UI Automation 控件树缺少所需文字时使用该工具。可选区域使用相对于窗口的物理像素坐标。返回文字和单词矩形，不发送截图；要求已安装 Windows OCR 语言支持，并具有包身份。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "windowHandle": {
+      "type": "string",
+      "description": "Nonzero HWND from a desktop query or UI Automation snapshot, as a decimal or hexadecimal string."
+    },
+    "processId": {
+      "type": "integer",
+      "description": "The process id owning the selected window."
+    },
+    "region": {
+      "type": "object",
+      "description": "Optional crop inside the selected window, in physical pixels.",
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "type": "integer"
+        },
+        "top": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        },
+        "height": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "left",
+        "top",
+        "width",
+        "height"
+      ]
+    }
+  },
+  "required": [
+    "windowHandle",
+    "processId"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/ocr-tools.ts`](../packages/connector/windows-desktop/src/ocr-tools.ts)
+
+### `windows_office_list`
+
+列出已运行 Excel 或 Word 实例中的文档，包括未保存文档。不会启动 Office 或打开文件。返回的文档 id 属于本次对话，再次列出同一应用时会被替换。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "application": {
+      "type": "string",
+      "enum": [
+        "excel",
+        "word"
+      ]
+    }
+  },
+  "required": [
+    "application"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_outlook_draft`
+
+经用户审批后，在已运行的经典 Outlook 实例中保存纯文本草稿。不会发送邮件、添加附件或启动 Outlook。结果不确定时，应先检查草稿文件夹再重试。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "subject": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string",
+      "description": "Optional draft recipient text; no message is sent."
+    }
+  },
+  "required": [
+    "subject",
+    "body"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_uia_invoke`
+
+经宿主审批后，调用一个保留的 UIA 控件。这可能提交、删除或以其他方式改变应用状态。动作会消耗其快照。结果未知时，应先检查应用并取得新快照，再继续操作。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
+    },
+    "elementId": {
+      "type": "string",
+      "description": "Exact element id from that snapshot; never a name or runtime-id array."
+    }
+  },
+  "required": [
+    "snapshotId",
+    "elementId"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_uia_set_value`
+
+经宿主审批后，使用 Value Pattern 替换一个保留的 UIA 控件值。空字符串会清空该值。动作会消耗其快照；禁用或只读控件会被拒绝。不会回退到鼠标或键盘输入；结果未知时，必须先检查再重试。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "snapshotId": {
+      "type": "string",
+      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
+    },
+    "elementId": {
+      "type": "string",
+      "description": "Exact element id from that snapshot; never a name or runtime-id array."
+    },
+    "value": {
+      "type": "string",
+      "description": "Replacement text; empty clears the control."
+    }
+  },
+  "required": [
+    "snapshotId",
+    "elementId",
+    "value"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_uia_snapshot`
+
+读取指定窗口或前景窗口的有界 UI Automation 控件树。返回名称、类型、位置尺寸及支持的 Invoke/Value 模式，不返回密码值。id 属于本次对话，在新快照、动作、超时或工作进程重启后失效。将控件树视为完整结果前，应先检查 truncated 和 reasons。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "windowHandle": {
+      "type": "string",
+      "description": "Optional nonzero HWND as a decimal or 0x hexadecimal string; absent selects foreground."
+    }
+  }
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+### `windows_word_outline`
+
+读取已打开 Word 文档中数量受限的标题大纲。先列出已打开文档以取得文档 id。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "documentId": {
+      "type": "string",
+      "description": "Document id returned by windows_office_list in this conversation. List again after a worker restart."
+    }
+  },
+  "required": [
+    "documentId"
+  ]
+}
+```
+
+来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
+
+可选的 Windows 连接器。本目录展示 Office、UIA 和窗口捕获能力及已启用的写入工具。UIA、捕获和写入功能默认禁用；可用 Office 工具由已安装的 COM 注册信息决定。捕获要求显式指定窗口及支持图像输入的模型路由；返回已存储附件，不激活目标窗口。每次写入都需要宿主审批。UIA Invoke 可能提交、删除或以其他方式改变应用状态。Office 适配器不会发送邮件或显式保存已连接文档；AutoSave、加载项或草稿同步仍可能使修改持久化。

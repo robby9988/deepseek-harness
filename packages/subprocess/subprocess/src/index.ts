@@ -127,6 +127,12 @@ export abstract class SubprocessRuntime extends Service {
   }
 
   /**
+   * Whether spawn uses this Node host's executable, absolute module paths, and execution world.
+   * Remote or isolated providers leave this false; host-native workers require an explicit provider guarantee.
+   */
+  get supportsHostNodeWorkers(): boolean { return false }
+
+  /**
    * Resolve one configured executable in this provider's execution world.
    * Absolute paths are verified; bare names use the provider's scrubbed PATH
    * plus explicit environment overrides. Relative paths containing separators

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "PowerShell 中的 MCP",
+    "description": "通过只读 PowerShell 驱动器浏览 MCP 工具和资源，并在当前命令期间经审批执行调用。"
+  }
+}

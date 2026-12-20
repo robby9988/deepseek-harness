@@ -9,6 +9,7 @@ import wineVmModule from 'app-builder-lib/out/vm/WineVm.js'
 import { beginWindowsSigningAttempt } from './windows-signing-state.mjs'
 import { completeWindowsSignature, normalizeWindowsSignature } from './windows-timestamp.mjs'
 import { failPackagingRun, recordPackagingEvent } from './packaging-run.mjs'
+import { completeWindowsMsixSignature } from '../windows-identity/sign-msix.mjs'
 
 const execFileAsync = promisify(execFile)
 const { WineVmManager } = wineVmModule
@@ -164,8 +165,9 @@ export function createWindowsTokenSigner(options) {
       if (!runDirectory) throw new Error('Windows hardware signing requires a supervised packaging run')
       const { inspectWindowsRuntimeSignature: inspect } = await import('./windows-runtime-signature.mjs')
       const thumbprint = certificate.fingerprint.replaceAll(':', '')
+      const msix = configuration.path.toLowerCase().endsWith('.msix')
       try {
-        await completeWindowsSignature(configuration.path, {
+        const signatureOptions = {
           thumbprint, inspect, evidenceDirectory: runDirectory,
           record: event => recordPackagingEvent(runDirectory, event),
           normalize: path => normalizeWindowsSignature(path, signTool, scrubWindowsSigningEnvironment(process.env)),
@@ -173,7 +175,7 @@ export function createWindowsTokenSigner(options) {
             env: scrubWindowsSigningEnvironment(process.env), windowsHide: true, timeout: 60_000,
           }) },
           sign: async (path) => {
-            await repairDanglingAuthenticodeDirectory(path)
+            if (!msix) await repairDanglingAuthenticodeDirectory(path)
             const attempt = beginWindowsSigningAttempt({ runDirectory,
               stateDirectory: options.stateDirectory, target: path })
             let result
@@ -182,7 +184,7 @@ export function createWindowsTokenSigner(options) {
                 '/d',
                 '/v:off',
                 '/c',
-                WINDOWS_SIGN_SCRIPT,
+                msix ? 'windows-sign-msix.cmd' : WINDOWS_SIGN_SCRIPT,
               ], {
                 cwd: WINDOWS_SIGN_SCRIPT_DIRECTORY,
                 env: buildWindowsSigningEnvironment(process.env, {
@@ -198,7 +200,7 @@ export function createWindowsTokenSigner(options) {
               attempt.started(operation.child?.pid ?? null)
               result = await operation
               const signature = await inspect(path)
-              if (signature.status !== 'Valid' || signature.timestamped || signature.thumbprint?.toUpperCase() !== thumbprint.toUpperCase()) {
+              if (signature.status !== 'Valid' || signature.timestamped !== msix || signature.thumbprint?.toUpperCase() !== thumbprint.toUpperCase()) {
                 throw new Error('Windows hardware signing: primary signature verification failed')
               }
             }
@@ -213,7 +215,9 @@ export function createWindowsTokenSigner(options) {
             if (stdout !== '') process.stdout.write(stdout)
             if (stderr !== '') process.stderr.write(stderr)
           },
-        })
+        }
+        if (msix) await completeWindowsMsixSignature(configuration.path, signatureOptions)
+        else await completeWindowsSignature(configuration.path, signatureOptions)
       } catch (error) {
         failPackagingRun(runDirectory, 'signature-completion-failed')
         throw error

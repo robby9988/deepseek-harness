@@ -401,8 +401,10 @@ describe.skipIf(!hasPwsh)('terminal-bash pwsh real shell', () => {
       text: "[Console]::Write([char]0x4E2D + [char]0x6587 + ' encoding-ok')",
       submit: true,
     })
-    const result = await sent.done
-    expect(result.viewport).toContain('中文 encoding-ok')
+    await sent.done
+    // Input readiness can precede output delivery; only the child can produce this non-ASCII token.
+    const read = () => ctx.terminals.read(agent, created.sessionId, { offset: 0, count: 100 }).text
+    await expect.poll(read, { timeout: 8_000 }).toContain('中文 encoding-ok')
     await ctx.terminals.kill(agent, created.sessionId)
   }, 30_000)
 })

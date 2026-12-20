@@ -1,0 +1,16 @@
+# The fixture owns a real approval generation and leaves the connector mounted.
+# The shipped approval service retains the global prompt context; this separate
+# instance shares the versioned Session projection and hides that prompt service.
+- insert:
+    - id: windows-desktop-fixture-group
+      name: cordis:group
+      group: true
+      isolate:
+        subprocess: true
+        approval: true
+        systemPrompt: true
+      config:
+        - id: windows-desktop-pipe-fixture
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/loader/subprocess.ts'
+        - id: windows-desktop-unload-approval-service
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/loader/unload-approval-service.ts'

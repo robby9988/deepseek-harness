@@ -14,6 +14,7 @@
     "INSTALLER_LAUNCH": "Lançar agora",
     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness não pôde ser iniciado. Tente novamente ou desmarque Iniciar agora e feche o instalador.",
     "INSTALLER_UI_ERROR": "O instalador não conseguiu inicializar sua janela. Feche-o e tente novamente.",
+    "INSTALLER_IDENTITY_ERROR": "O Windows não conseguiu atualizar a identidade do pacote deste aplicativo. Consulte os detalhes do instalador antes de tentar novamente.",
     "INSTALLER_THEME_ERROR": "Use /THEME=auto, /THEME=light ou /THEME=dark.",
     "INSTALLER_FAILED": "A instalação não foi concluída. Feche este instalador e tente novamente. Se o problema persistir, baixe o instalador novamente.",
     "INSTALLER_RUNNING": "DeepSeek Harness está em execução. Saia da bandeja do sistema e tente novamente.",

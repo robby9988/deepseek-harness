@@ -2019,6 +2019,36 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Abstract filesystem provider. Targets must preserve identity across aliases; reads expose regular UTF-8 text or typed errors, listings are stable and content-free, and single-file publication is atomic. Moves can retain their source after publishing the destination. Optional guards add stale protection without changing the unguarded provider contract.',
     methods: [
       {
+        signature: 'readCompanionMetadata(target: FsTarget, signal?: AbortSignal): Promise<FsCompanionMetadataRead>',
+        description: 'Read derived metadata and verify that it still describes the file\'s current bytes.',
+        parameters: [{ name: 'target', description: 'resolved regular file.' }, { name: 'signal', description: 'aborts before completion; omission permits normal completion.' }],
+        returns: 'present, absent, or stale; unsupported providers reject with FS_METADATA_UNAVAILABLE.',
+      },
+      {
+        signature: 'writeCompanionMetadata(target: FsTarget, metadata: FsCompanionMetadata | null, expected?: { version: FsVersion }, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy): Promise<{ version: FsVersion }>',
+        description: 'Replace derived metadata without changing primary file bytes; null clears the record. Metadata publication is not an atomic document edit and is not included in file checkpoints.',
+        parameters: [{ name: 'target', description: 'existing regular file; this operation never creates the primary file.' }, { name: 'metadata', description: 'bounded summary/index identifier, or null for a cleared record.' }, { name: 'expected', description: 'optional current-file version guard; omission selects the current file.' }, { name: 'signal', description: 'cancellation checked before publication; the mutation settles once started.' }, { name: 'sandboxPolicy', description: 'per-call filesystem policy; unsupported providers do not delegate.' }],
+        returns: 'the file\'s version after its metadata update.',
+      },
+      {
+        signature: 'async captureChanges<T>(owner: object, action: () => Promise<T>): Promise<{ value: T; checkpoint?: FsCheckpointSummary }>',
+        description: 'Group mutations under a live owner. Providers without checkpoints run the action unchanged. A failed action keeps its original failure; supporting providers retain any captured changes for listing.',
+        parameters: [{ name: 'owner', description: 'live Agent or other trusted caller identity; never a caller-supplied ID string.' }, { name: 'action', description: 'filesystem work whose lifetime owns the capture scope.' }],
+        returns: 'the action value and an optional retained checkpoint.',
+      },
+      {
+        signature: 'listCheckpoints(owner: object): Promise<FsCheckpointSummary[]>',
+        description: 'List retained checkpoints belonging to the exact live owner.',
+        parameters: [{ name: 'owner', description: 'identity used when capturing changes.' }],
+        returns: 'checkpoints available to that owner, newest first; unsupported providers return none.',
+      },
+      {
+        signature: 'rollbackCheckpoint( owner: object, id: FsCheckpointId, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsCheckpointRollbackReport>',
+        description: 'Restore retained original file states after checking current versions and current write permissions. Restoration is sequential, not a multi-file atomic transaction.',
+        parameters: [{ name: 'owner', description: 'exact identity that captured the checkpoint.' }, { name: 'id', description: 'provider-issued checkpoint identity.' }, { name: 'signal', description: 'cancellation before restoration or between file commits.' }, { name: 'sandboxPolicy', description: 'current call\'s policy; prior escalation does not authorize restoration.' }],
+        returns: 'completed paths or a partial result with the first failure.',
+      },
+      {
         signature: 'watch(target: FsTarget, changed: (error?: Error) => void, signal: AbortSignal): Promise<() => Promise<void>>',
         description: 'Observe one file or a directory\'s direct entries in this provider\'s execution world.',
         parameters: [{ name: 'target', description: 'resolved file or directory, including an absent path to observe for creation.' }, { name: 'changed', description: 'invalidation callback; errors can be reported during or after initialization.' }, { name: 'signal', description: 'cancels watcher initialization; the caller closes an initialized watcher.' }],
@@ -2790,7 +2820,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async whenSettled(signal: AbortSignal): Promise<string[]>',
-        description: 'Wait until no listed server is in the first attempt of a connection: `list()` reports none as `connecting` with `attempt: 0`. Every later state counts, including failures, reconnect attempts, and waiting for credentials or authorization. Servers that join while the wait runs are included. Host callers only; this is not a Remote method.',
+        description: 'Wait until no listed server is in the first attempt of a connection: `list()` reports none as `connecting` with `attempt: 0`. Idle on-demand servers and later states count as settled, including failures, reconnect attempts, and waiting for credentials or authorization. Servers that join while the wait runs are included. Host callers only; this is not a Remote method.',
         parameters: [{ name: 'signal', description: 'ends the wait before every server leaves its first attempt.' }],
         returns: 'the names still in their first attempt when the signal or manager disposal ended the wait; empty once settled.',
       },
@@ -2837,10 +2867,57 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Scoped resource access plus three tools shared by configured MCP servers.',
     methods: [
       {
+        signature: 'servers(scope: ScopeKey): string[]',
+        description: 'List registered resource server names in one caller\'s scope without contacting them.',
+        parameters: [{ name: 'scope', description: 'Calling Agent or preset scope, as used by resource tool execution.' }],
+        returns: 'A detached, sorted list matching the server-name prompt; tool restrictions still govern every operation.',
+      },
+      {
         signature: 'register(server: string, provider: McpResourceProvider): () => void',
         description: 'Register one server and expose resource tools while that scope has providers.',
         parameters: [{ name: 'server', description: 'configured server name, unique in this scope.' }, { name: 'provider', description: 'connection-owned resource operations.' }],
         returns: 'the effect disposer for this exact registration.',
+      },
+    ],
+  },
+  {
+    key: 'mcpToolDirectory',
+    summary: 'Optional metadata service.',
+    description: 'Optional metadata service. Deferred catalogs follow their exact discovery entry\'s visibility; eager catalogs contain only the Agent\'s current entries. A PTC root exposes no MCP entries, so this service reveals none of its bindings.',
+    methods: [
+      {
+        signature: 'register(server: string, source: McpCatalogSource): () => void',
+        description: 'Contribute a client\'s producer state for that client\'s scope and lifetime.',
+        parameters: [{ name: 'server', description: 'Configured server identity.' }, { name: 'source', description: 'Connection-owned definitions, never returned to consumers.' }],
+        returns: 'The exact registration disposer.',
+      },
+      {
+        signature: 'servers(agent: Agent): McpCatalogServer[]',
+        description: 'List server identities without transport settings or network requests.',
+        parameters: [{ name: 'agent', description: 'Exact caller whose tool scope determines visibility.' }],
+        returns: 'Servers in name order; disconnected or hidden catalogs are absent.',
+        throws: ['McpCatalogError after this service is disposed.'],
+      },
+      {
+        signature: 'search(agent: Agent, server: string, options: McpCatalogSearch = {}): McpToolSearchPage',
+        description: 'Search the caller-visible generation using the server\'s existing page budgets.',
+        parameters: [{ name: 'agent', description: 'Exact calling Agent.' }, { name: 'server', description: 'Configured server identity.' }, { name: 'options', description: 'Literal query and optional continuation; omission lists tools.' }],
+        returns: 'A detached, bounded search page without schemas or loaded tools.',
+        throws: ['McpCatalogError for an unavailable catalog; McpToolSearchError for an invalid cursor or oversized item.'],
+      },
+      {
+        signature: 'schema(agent: Agent, server: string, rawName: string): McpCatalogToolSchema',
+        description: 'Read one full schema without adding it to the model\'s tool list.',
+        parameters: [{ name: 'agent', description: 'Exact calling Agent.' }, { name: 'server', description: 'Configured server identity.' }, { name: 'rawName', description: 'Literal name from a catalog page.' }],
+        returns: 'Detached metadata including the canonical public name and result schema.',
+        throws: ['McpCatalogError for an unavailable tool or a complete response exceeding maxSchemaBytes.'],
+      },
+      {
+        signature: 'loadedToolName(agent: Agent, server: string, rawName: string): string | undefined',
+        description: 'Resolve a loaded tool by exact current definition identity, without granting execution.',
+        parameters: [{ name: 'agent', description: 'Exact calling Agent.' }, { name: 'server', description: 'Configured server identity.' }, { name: 'rawName', description: 'Original MCP tool name.' }],
+        returns: 'Its public name only while this Agent\'s registry resolves that same definition; otherwise undefined.',
+        throws: ['McpCatalogError after this service is disposed. Callers must re-resolve through the original execution pipeline.'],
       },
     ],
   },
@@ -3216,7 +3293,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'release(owner: object): Promise<void>',
-        description: 'Release an owner\'s retained environment and await its execution resources. Stateless providers have no retained resources to release.',
+        description: 'Cancel an owner\'s admitted runs and release its retained environment. Runs still waiting to start are canceled as well. New runs for the owner are rejected until release settles; failed cleanup must be retried before reuse. Stateless providers have no retained resources to release.',
         parameters: [{ name: 'owner', description: 'The exact object supplied as the request\'s state owner.' }],
         returns: 'Completion after all owned execution resources have been released.',
         throws: ['When managed resource cleanup fails.'],
@@ -5050,10 +5127,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'setRoot(registry: ToolRegistry): () => void',
-        description: 'Select the root registry for the calling scope; an unscoped call selects the root for every scope without its own. Agents use the nearest selected root. The root includes the registrations each viewing scope sees, and keeps them after unloading so accepted batches settle their calls; selecting the same registry again does not include them twice. A root must not include or read `ctx.tools`: such a read fails with `ToolCompositionError` when the root is selected or, for a root that reads it later, in the lookup or batch that reaches it. Register tools through `ctx.tools`: a tool registered directly in a root skips the scope\'s conflict check, so another definition registered under its name through `ctx.tools` is accepted and the next `ctx.tools.getAll()` throws. Selecting or unloading a root emits `tools/change`; an observer that throws fails the selection, which restores the scope\'s earlier selection, or none, and emits `tools/change` again.',
+        description: 'Select the root registry for the calling scope; an unscoped call selects the root for every scope without its own. Agents use the nearest selected root. The root includes the registrations each viewing scope sees, and keeps them after unloading so accepted batches settle their calls; selecting the same registry again does not include them twice. A root must not include or read `ctx.tools`: such a read fails with `ToolCompositionError` when the root is selected or, for a root that reads it later, in the lookup or batch that reaches it. Register tools through `ctx.tools`: a tool registered directly in a root skips the scope\'s conflict check, so another definition registered under its name through `ctx.tools` is accepted and the next `ctx.tools.getAll()` throws. Selecting or unloading a root emits `tools/change`; every observer runs, and an observer that throws fails the selection, which restores the scope\'s earlier selection, or none, and emits `tools/change` again.',
         parameters: [{ name: 'registry', description: 'initialized root owned by the contributing plugin.' }],
         returns: 'the effect disposer. Unloading leaves the selection unavailable until it is replaced.',
-        throws: ['Error when the calling scope already has a live root.', 'ToolCompositionError when the root\'s own entries conflict with the registrations, or when the root reads `ctx.tools`.', 'the error a `tools/change` observer throws for the selection.'],
+        throws: ['Error when the calling scope already has a live root.', 'ToolCompositionError when the root\'s own entries conflict with the registrations, or when the root reads `ctx.tools`.', 'an `AggregateError` whose `errors` holds the observer failures when a `tools/change` observer fails the selection.'],
       },
       {
         signature: 'async execute(input: ToolBatchInput): Promise<ToolBatchResult>',
@@ -6228,6 +6305,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'pwsh-persistent/command',
+    mode: 'waterfall',
+    signature: '\'pwsh-persistent/command\'(this: Scoped<ToolsService>, command: PersistentPwshCommand, next: () => Promise<string>): Promise<string>',
+    summary: 'Wrap one serialized command.',
+    description: 'Wrap one serialized command. Extensions delegate once, keep authority inside this awaited lifetime, and revoke and drain it before returning.',
+    parameters: [{ name: 'command', description: 'exact owner, shell, execution context, and initialization capability.' }],
+  },
+  {
+    name: 'pwsh-persistent/session-close',
+    mode: 'parallel',
+    signature: '\'pwsh-persistent/session-close\'(this: Scoped<ToolsService>, owner: Agent, sessionId: TerminalSessionId): Promise<void>',
+    summary: 'Release extension resources when a shell is reset, exits, or is disposed.',
+    description: 'Release extension resources when a shell is reset, exits, or is disposed.',
+    parameters: [{ name: 'owner', description: 'exact shell owner.' }, { name: 'sessionId', description: 'session being closed, including one no longer in the terminal registry.' }],
+  },
+  {
     name: 'schedule/changed',
     mode: 'emit',
     signature: '\'schedule/changed\'(): void',
@@ -6360,7 +6453,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'emit',
     signature: '\'tools/change\'(): void',
     summary: 'A tool was registered or unregistered, a registry inclusion changed, a scoped restriction changed, or a root registry was selected or unloaded.',
-    description: 'A tool was registered or unregistered, a registry inclusion changed, a scoped restriction changed, or a root registry was selected or unloaded. Entries an included registry adds or removes later do not emit this event. When `ctx.tools` emits it for a registration, inclusion, restriction, or root selection, a listener that throws fails that contribution, which is undone and emits this event again; a removal is not undone. Another producer may handle a listener failure differently, for example by logging it. Unfiltered registry notification: scoped listeners receive changes from every scope because a global contribution can affect every agent\'s next assembly.',
+    description: 'A tool was registered or unregistered, a registry inclusion changed, a scoped restriction changed, or a root registry was selected or unloaded. Entries an included registry adds or removes later do not emit this event. When `ctx.tools` emits it for a registration, inclusion, restriction, or root selection, every listener runs; the listener failures are rethrown together as an `AggregateError`, which fails that contribution, undoes it, and emits this event again; a removal is not undone. Another producer may handle a listener failure differently, for example by logging it. Unfiltered registry notification: scoped listeners receive changes from every scope because a global contribution can affect every agent\'s next assembly.',
     parameters: [],
   },
   {
@@ -6370,6 +6463,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Around-dispatch waterfall for timeout, retry, or metrics.',
     description: 'Around-dispatch waterfall for timeout, retry, or metrics. `next()` returns a normalized result; wrappers may change only `exec.signal`, while call identity remains immutable. The registry re-fuses the original caller signal before the body, so replacement cannot detach caller cancellation; wrappers must still restore their signal and reach quiescence. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s calls.',
     parameters: [{ name: 'exec', description: 'the allowed call about to dispatch (name, parsed arguments, caller agent, signal).' }],
+  },
+  {
+    name: 'tools/metrics',
+    mode: 'emit',
+    signature: '\'tools/metrics\'(this: Scoped<ToolsService>, metrics: Readonly<ToolExecutionMetrics>): undefined',
+    summary: 'Observe a completed invocation when `tools.executionMetrics` is enabled.',
+    description: 'Observe a completed invocation when `tools.executionMetrics` is enabled. Durations stop before result observers run. Metrics are frozen, contain no arguments or results, and are neither model-visible nor persisted in Sessions. Listener failures are contained and do not prevent later listeners from running. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): keyed by the calling Agent. Calls skipped by the batch scheduler before preparation emit no timing event.',
+    parameters: [{ name: 'metrics', description: 'call identity, outcome, and mutually exclusive stage durations.' }],
   },
   {
     name: 'tools/post-execute',
@@ -6391,8 +6492,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'tools/ptc-dispatch-log',
     mode: 'waterfall',
     signature: '\'tools/ptc-dispatch-log\'(this: Scoped<ToolsService>, dispatch: PtcDispatchLog, next: () => Promise<ContentBlock[]>): Promise<ContentBlock[]>',
-    summary: 'Allow a listener to replace content in the DURABLE LOG COPY of one `run_code` sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event.',
-    description: 'Allow a listener to replace content in the DURABLE LOG COPY of one `run_code` sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event. `next()` keeps the content unchanged; a listener may return replacement blocks (e.g. the spill policy\'s preview + locator for an oversized text result). Only the logged copy is affected — the program already received the complete value, and the model sees neither. A throwing listener is contained: the bridge falls back to logging the original settled content. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s dispatches.',
+    summary: 'Allow a listener to replace content in the DURABLE LOG COPY of one program sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event.',
+    description: 'Allow a listener to replace content in the DURABLE LOG COPY of one program sub-dispatch outcome before the bridge appends its `tool/ptc-dispatch` event. `next()` keeps the content unchanged; a listener may return replacement blocks (e.g. the spill policy\'s preview + locator for an oversized text result). Only the logged copy is affected — the program already received the complete value, and the model sees neither. A throwing listener is contained: the bridge falls back to logging the original settled content. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent\'s dispatches.',
     parameters: [{ name: 'dispatch', description: 'the parent execution, sub-call identity, and the settled content to log.' }],
   },
   {
@@ -6458,6 +6559,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Handle an admitted upgrade before its registered protocol handler.',
     description: 'Handle an admitted upgrade before its registered protocol handler.',
     parameters: [{ name: 'request', description: 'original upgrade request.' }, { name: 'socket', description: 'transport owned by the upgrade.' }, { name: 'head', description: 'bytes received after the HTTP headers.' }, { name: 'peer', description: 'authenticated identity, absent for anonymous admission.' }, { name: 'next', description: 'delegate to the next listener or protocol handler.' }],
+  },
+  {
+    name: 'windows-desktop/notification',
+    mode: 'emit',
+    signature: '\'windows-desktop/notification\'(event: Readonly<DesktopNotification>): void',
+    summary: 'A newly added toast was read under current OS permission.',
+    description: 'A newly added toast was read under current OS permission.',
+    parameters: [{ name: 'event', description: 'bounded untrusted notification metadata and text.' }],
+  },
+  {
+    name: 'windows-desktop/notification-stopped',
+    mode: 'emit',
+    signature: '\'windows-desktop/notification-stopped\'(error: Error): void',
+    summary: 'Notification listening stopped after a permission, protocol, queue, or worker failure.',
+    description: 'Notification listening stopped after a permission, protocol, queue, or worker failure.',
+    parameters: [{ name: 'error', description: 'the failure that stopped this listener; no automatic replay occurs.' }],
   },
   {
     name: 'workflow/agent-end',
@@ -7592,6 +7709,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeliveryRetentionBounds {\n    readonly days: number;\n    readonly records: number;\n}',
   },
   {
+    name: 'DesktopNotification',
+    declaration: 'export interface DesktopNotification {\n    readonly id: number;\n    readonly appId: string;\n    readonly appName: string;\n    readonly createdAt: string;\n    readonly text: string;\n    readonly truncated: boolean;\n}',
+  },
+  {
     name: 'DeveloperMessage',
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
   },
@@ -8226,6 +8347,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeWorktreeWaiting',
     declaration: 'export type ForgeWorktreeWaiting = \'creation\' | \'restoration\';',
+  },
+  {
+    name: 'FsCheckpointId',
+    declaration: 'export type FsCheckpointId = Branded<\'FsCheckpointId\'>;',
+  },
+  {
+    name: 'FsCheckpointRollbackReport',
+    declaration: 'export type FsCheckpointRollbackReport = {\n    status: \'completed\';\n    restoredPaths: string[];\n} | {\n    status: \'partial\';\n    restoredPaths: string[];\n    failure: {\n        path: string;\n        code: FsErrorCode;\n        message: string;\n    };\n};',
+  },
+  {
+    name: 'FsCheckpointSummary',
+    declaration: 'export interface FsCheckpointSummary {\n    id: FsCheckpointId;\n    createdAt: number;\n    paths: string[];\n    bytes: number;\n    state: \'ready\' | \'unknown\';\n}',
+  },
+  {
+    name: 'FsCompanionMetadata',
+    declaration: 'export interface FsCompanionMetadata {\n    summary?: string;\n    indexId?: string;\n}',
+  },
+  {
+    name: 'FsCompanionMetadataRead',
+    declaration: 'export type FsCompanionMetadataRead = {\n    state: \'absent\';\n} | {\n    state: \'stale\';\n} | {\n    state: \'present\';\n    metadata: FsCompanionMetadata;\n};',
   },
   {
     name: 'FsDeleteOutcome',
@@ -9084,12 +9225,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type McpAuthorizationReason = \'missing\' | \'expired\' | \'binding\' | \'rejected\' | \'scope\';',
   },
   {
+    name: 'McpCatalogGeneration',
+    declaration: 'export interface McpCatalogGeneration {\n    readonly tools: ReadonlyMap<string, ToolDefinition>;\n    readonly discovery?: ToolDefinition;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'McpCatalogSearch',
+    declaration: 'export interface McpCatalogSearch {\n    query?: string;\n    cursor?: string;\n}',
+  },
+  {
+    name: 'McpCatalogServer',
+    declaration: 'export interface McpCatalogServer {\n    name: string;\n    toolLoading: \'eager\' | \'on-demand\' | \'search\';\n    toolCount: number;\n}',
+  },
+  {
+    name: 'McpCatalogSource',
+    declaration: 'export class McpCatalogSource {\n    constructor(readonly toolLoading: \'eager\' | \'on-demand\' | \'search\', readonly searchOptions: McpToolSearchOptions);\n    publish(tools: ReadonlyMap<string, ToolDefinition>, signal: AbortSignal, discovery?: ToolDefinition): void;\n    clear(): void;\n    current(): McpCatalogGeneration | undefined;\n}',
+  },
+  {
+    name: 'McpCatalogToolSchema',
+    declaration: 'export interface McpCatalogToolSchema {\n    name: string;\n    publicName: string;\n    description: string;\n    inputSchema: JsonValue;\n    outputSchema: JsonValue;\n}',
+  },
+  {
     name: 'McpCloseResult',
     declaration: 'export interface McpCloseResult {\n    closeConfirmed: boolean;\n    cleanupError?: string;\n}',
   },
   {
     name: 'McpConnectionStatus',
-    declaration: 'export type McpConnectionStatus = {\n    state: \'closed\';\n    result: McpCloseResult;\n} | {\n    state: \'waiting-credentials\';\n    lastError: string;\n} | {\n    state: \'waiting-authorization\';\n    reason: McpAuthorizationReason;\n    lastError: string;\n} | {\n    state: \'connecting\';\n    attempt: number;\n} | {\n    state: \'connected\';\n    toolCount: number;\n    connectedAt: number;\n} | {\n    state: \'reconnecting\';\n    attempt: number;\n    maxAttempts: number;\n    nextRetryAtMs: number;\n    lastError: string;\n} | {\n    state: \'failed\';\n    reason: \'gave-up\' | \'reconnect-disabled\' | \'unclosed-generation\';\n    lastError?: string;\n};',
+    declaration: 'export type McpConnectionStatus = {\n    state: \'idle\';\n} | {\n    state: \'closed\';\n    result: McpCloseResult;\n} | {\n    state: \'waiting-credentials\';\n    lastError: string;\n} | {\n    state: \'waiting-authorization\';\n    reason: McpAuthorizationReason;\n    lastError: string;\n} | {\n    state: \'connecting\';\n    attempt: number;\n} | {\n    state: \'connected\';\n    toolCount: number;\n    connectedAt: number;\n} | {\n    state: \'reconnecting\';\n    attempt: number;\n    maxAttempts: number;\n    nextRetryAtMs: number;\n    lastError: string;\n} | {\n    state: \'failed\';\n    reason: \'gave-up\' | \'reconnect-disabled\' | \'unclosed-generation\';\n    lastError?: string;\n};',
   },
   {
     name: 'McpConnectionStatusHandle',
@@ -9154,6 +9315,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'McpServerRegistration',
     declaration: 'export type McpServerRegistration = Omit<EntryInput, \'enabled\'>;',
+  },
+  {
+    name: 'McpToolSearchCursor',
+    declaration: 'export type McpToolSearchCursor = Branded<\'McpToolSearchCursor\'>;',
+  },
+  {
+    name: 'McpToolSearchOptions',
+    declaration: 'export interface McpToolSearchOptions {\n    descriptionMaxLength: number;\n    pageSize: number;\n    maxBytes: number;\n}',
+  },
+  {
+    name: 'McpToolSearchPage',
+    declaration: 'export interface McpToolSearchPage {\n    tools: Array<{\n        name: string;\n        description: string;\n    }>;\n    total: number;\n    nextCursor?: McpToolSearchCursor;\n}',
   },
   {
     name: 'Mergeability',
@@ -9528,6 +9701,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PermissionSelection {\n    currentValue: string;\n}',
   },
   {
+    name: 'PersistentPwshCommand',
+    declaration: 'export interface PersistentPwshCommand {\n    readonly owner: Agent;\n    readonly sessionId: TerminalSessionId;\n    readonly exec: ToolRunContext;\n    readonly signal: AbortSignal;\n    readonly fresh: boolean;\n    initialize(script: string, signal?: AbortSignal): Promise<string>;\n    synchronize(script: string, signal?: AbortSignal): Promise<string>;\n    reset(reason: string): Promise<void>;\n}',
+  },
+  {
     name: 'PiAiCompatProfile',
     declaration: 'export interface PiAiCompatProfile {\n    supportsStore?: boolean;\n    supportsDeveloperRole?: boolean;\n    supportsReasoningEffort?: boolean;\n    supportsUsageInStreaming?: boolean;\n    supportsFinishReason?: boolean;\n    maxTokensField?: NonNullable<OpenAICompletionsCompat[\'maxTokensField\']>;\n    requiresToolResultName?: boolean;\n    requiresAssistantAfterToolResult?: boolean;\n    requiresThinkingAsText?: boolean;\n    requiresReasoningContentOnAssistantMessages?: boolean;\n    thinkingFormat?: PiAiThinkingFormat;\n    chatTemplateKwargs?: NonNullable<OpenAICompletionsCompat[\'chatTemplateKwargs\']>;\n    chatTemplateArgs?: NonNullable<OpenAICompletionsCompat[\'chatTemplateArgs\']>;\n    supportsThinkingTokenBudget?: boolean;\n    thinkingTokenBudgetField?: PiAiThinkingTokenBudgetField;\n    vllmPriority?: number;\n    supportsMaxOutputTokens?: boolean;\n    supportsStrictMode?: boolean;\n    cacheControlFormat?: NonNullable<OpenAICompletionsCompat[\'cacheControlFormat\']>;\n    supportsLongCacheRetention?: boolean;\n    supportsEagerToolInputStreaming?: boolean;\n    supportsCacheControlOnTools?: boolean;\n    supportsTemperature?: boolean;\n    forceAdaptiveThinking?: boolean;\n    allowEmptySignature?: boolean;\n    supportsStrictTools?: boolean;\n}',
   },
@@ -9698,6 +9875,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PreparedReferencedMessage',
     declaration: 'export interface PreparedReferencedMessage {\n    content: ContentBlock[];\n    additionalContext?: UserMessage;\n}',
+  },
+  {
+    name: 'PreparedToolRead',
+    declaration: 'export interface PreparedToolRead {\n    readonly scope: object;\n    readonly key: string;\n    run(signal: AbortSignal): Promise<unknown>;\n}',
   },
   {
     name: 'PrepareSessionOptions',
@@ -11329,7 +11510,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StreamableHttpConfig',
-    declaration: 'export interface StreamableHttpConfig {\n    oauth?: McpOAuthConfig;\n    transport: \'streamable-http\';\n    serverName: string;\n    url: string;\n    headers: Record<string, string>;\n    toolCallTimeoutMs: number;\n    startupTimeoutMs?: number;\n    closeTimeoutMs: number;\n    expandTemplates: boolean;\n    failOnStartupError: boolean;\n    maxInstructionBytes?: number;\n    reconnect?: ReconnectConfig;\n    toolLoading: \'eager\' | \'on-demand\';\n    catalogDescriptionMaxLength: number;\n}',
+    declaration: 'export interface StreamableHttpConfig {\n    oauth?: McpOAuthConfig;\n    transport: \'streamable-http\';\n    serverName: string;\n    url: string;\n    headers: Record<string, string>;\n    toolCallTimeoutMs: number;\n    startupTimeoutMs?: number;\n    closeTimeoutMs: number;\n    expandTemplates: boolean;\n    failOnStartupError: boolean;\n    maxInstructionBytes?: number;\n    reconnect?: ReconnectConfig;\n    connectionMode: \'eager\' | \'on-demand\';\n    toolLoading: \'eager\' | \'on-demand\' | \'search\';\n    catalogDescriptionMaxLength: number;\n    toolSearchPageSize: number;\n    toolSearchMaxBytes: number;\n    toolMetadataCacheTtlMs: number;\n    toolMetadataCacheMaxBytes: number;\n}',
   },
   {
     name: 'StreamChunk',
@@ -11725,7 +11906,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TerminalSendRequest',
-    declaration: 'export interface TerminalSendRequest {\n    text: string;\n    submit: boolean;\n    signal?: AbortSignal;\n}',
+    declaration: 'export interface TerminalSendRequest {\n    text: string;\n    submit: boolean;\n    signal?: AbortSignal;\n    promptAfter?: string;\n}',
   },
   {
     name: 'TerminalSendResult',
@@ -11841,7 +12022,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolDefinition',
-    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly guidance?: ToolGuidance;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
+    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    prepareRead?(args: unknown, exec: ToolRunContext): Promise<PreparedToolRead | undefined>;\n    prefetch?(args: unknown, signal: AbortSignal): Promise<void>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly guidance?: ToolGuidance;\n    readonly accessMode?: \'read\' | \'write\';\n    lockKeys?(args: unknown): readonly string[];\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
   },
   {
     name: 'ToolDispatchExecution',
@@ -11862,6 +12043,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ToolExecutionInput',
     declaration: 'export interface ToolExecutionInput {\n    readonly callId: ToolCallId;\n    readonly rootCallId?: ToolCallId;\n    readonly name: string;\n    readonly schema?: ToolSchema;\n    readonly arguments: unknown;\n    readonly agent?: Agent;\n    readonly toolStep?: ToolStep;\n    readonly parent?: ToolExecutionToken;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'ToolExecutionMetrics',
+    declaration: 'export interface ToolExecutionMetrics {\n    readonly toolName: string;\n    readonly callId: ToolCallId;\n    readonly rootCallId: ToolCallId;\n    readonly isError: boolean;\n    readonly dispatched: boolean;\n    readonly singleflightHit: boolean;\n    readonly phasesMs: ToolExecutionPhases;\n}',
+  },
+  {
+    name: 'ToolExecutionPhases',
+    declaration: 'export interface ToolExecutionPhases {\n    readonly prepare: number;\n    readonly policy: number;\n    readonly dispatch: number;\n    readonly finalize: number;\n    readonly settlementWait: number;\n    readonly total: number;\n}',
   },
   {
     name: 'ToolExecutionResult',
@@ -11949,7 +12138,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolsService',
-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config: z<Config>;\n    constructor(ctx: Context, readonly config: Config = {});\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
   },
   {
     name: 'ToolStep',

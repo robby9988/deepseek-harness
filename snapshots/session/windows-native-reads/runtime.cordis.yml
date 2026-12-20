@@ -1,0 +1,14 @@
+# Substitute external Windows processes, and configure the real desktop connector for the active Session.
+- insert:
+    - id: windows-native-reads-fixture-group
+      name: cordis:group
+      group: true
+      isolate:
+        subprocess: true
+      config:
+        - id: windows-native-reads-process-fixture
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/uia/subprocess.ts'
+          config:
+            emitNoticeOnOcr: true
+        - id: windows-native-reads-desktop-composition
+          name: '../../../packages/connector/windows-desktop/tests/fixtures/native-reads/snapshot-desktop.ts'

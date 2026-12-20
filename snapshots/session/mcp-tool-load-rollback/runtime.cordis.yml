@@ -1,0 +1,3 @@
+- insert:
+    - id: mcp-tool-load-collision
+      name: ../../../packages/mcp/mcp-client/tests/fixtures/tool-load-collision.ts

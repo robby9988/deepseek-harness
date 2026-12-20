@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MCP en PowerShell",
+    "description": "Explore herramientas y recursos MCP desde una unidad de PowerShell de solo lectura, con llamadas aprobadas limitadas al comando actual."
+  }
+}

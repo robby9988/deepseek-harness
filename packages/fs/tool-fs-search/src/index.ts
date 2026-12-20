@@ -28,6 +28,7 @@
 
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { Context } from '@deepseek-ai/cordis'
+import { win32 } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { GLOB_MAX_RESULTS, applyGlobTool } from './glob.ts'
@@ -72,6 +73,12 @@ export const inject = ['tools', 'systemPrompt', 'subprocess', 'workingDirectory'
 
 /** Plugin config; over-cap glob sampling is an explicit deployment choice and the remaining fields have defaults. */
 export interface Config {
+  /** Absolute ES executable path for optional local Windows Everything IPC; empty keeps live ripgrep searches. */
+  everythingExecutable?: string
+  /** Maximum index candidates validated before falling back to ripgrep. */
+  everythingMaxCandidates?: number
+  /** Absolute Everything query budget (ms); expiry falls back to ripgrep. */
+  everythingTimeoutMs?: number
   /** Whether an over-cap `glob` page is sampled across top-level entries instead of taking the modification-time head. */
   sampleOverCapGlobResults: boolean
   /** Max paths one `glob` call retains inline; later paths go to the formatted spill file. */
@@ -96,6 +103,9 @@ export interface Config {
 }
 
 export const Config: z<Config> = z.object({
+  everythingExecutable: z.string().default(''),
+  everythingMaxCandidates: z.number().default(10_000),
+  everythingTimeoutMs: z.number().default(2_000),
   sampleOverCapGlobResults: z.boolean().required(),
   globMaxResults: z.number().default(GLOB_MAX_RESULTS),
   grepMaxMatches: z.number().default(GREP_MAX_MATCHES),
@@ -129,6 +139,16 @@ function assertPositiveInteger(name: string, value: number): void {
 export async function apply(ctx: Context, config: Config): Promise<void> {
   // schemastery (Config) has already filled every defaulted field.
   const resolved = config as ResolvedConfig
+  assertPositiveInteger('everythingMaxCandidates', resolved.everythingMaxCandidates)
+  assertPositiveInteger('everythingTimeoutMs', resolved.everythingTimeoutMs)
+  if (!Number.isSafeInteger(resolved.everythingMaxCandidates) || resolved.everythingMaxCandidates >= 0xffff_ffff) {
+    throw new Error('tool-fs-search: everythingMaxCandidates must be less than 4294967295')
+  }
+  if (resolved.everythingTimeoutMs > MAX_TIMER_DELAY_MS) throw new Error('tool-fs-search: everythingTimeoutMs exceeds the timer limit')
+  if (resolved.everythingExecutable !== '' && (!win32.isAbsolute(resolved.everythingExecutable)
+    || !/^[A-Za-z]:[\\/]/.test(resolved.everythingExecutable) || /[\u0000-\u001f"]/.test(resolved.everythingExecutable))) {
+    throw new Error('tool-fs-search: everythingExecutable must be an absolute local Windows executable path')
+  }
   assertPositiveInteger('globMaxResults', resolved.globMaxResults)
   assertPositiveInteger('grepMaxMatches', resolved.grepMaxMatches)
   assertPositiveInteger('grepMaxLineBytes', resolved.grepMaxLineBytes)
@@ -141,6 +161,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   assertPositiveInteger('stderrMaxBytes', resolved.stderrMaxBytes)
   assertPositiveInteger('timeoutMs', resolved.timeoutMs)
   applyGlobTool(ctx, {
+    ...resolved.everythingExecutable === '' ? {} : {
+      everything: { executable: resolved.everythingExecutable,
+        maxCandidates: resolved.everythingMaxCandidates, timeoutMs: resolved.everythingTimeoutMs },
+    },
     sampleOverCapGlobResults: resolved.sampleOverCapGlobResults,
     maxResults: resolved.globMaxResults,
     maxMetaBytes: resolved.searchMetaMaxBytes,

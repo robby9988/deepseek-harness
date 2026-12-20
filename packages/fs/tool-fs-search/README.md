@@ -54,6 +54,8 @@ Routine budgets stay out of the model-facing schema: a model that needs surround
 
 Both tools opt into concurrent scheduling with sibling parallel-safe calls. A search records no file observation, over-cap spilling runs in the model-ordered post-execute phase, and working-directory recovery is serialized per Session by the working-directory service.
 
+With [prepared-read sharing](../../core/tools/README.md#share-prepared-reads), identical ripgrep-only `glob` calls in one root batch can share an active search after each caller resolves its working directory. Sharing requires the same resolved directory and captured subprocess provider. Calls eligible for Everything consult the index and handle any ripgrep fallback individually. With [tool prefetch](../../core/agent-loop/README.md#use-this-package), `glob` resolves the packaged ripgrep path during model streaming.
+
 ### Configuration
 
 `sampleOverCapGlobResults` is required; the remaining keys are optional search caps with the defaults below.
@@ -71,6 +73,14 @@ Both tools opt into concurrent scheduling with sibling parallel-safe calls. A se
 | `searchMetaMaxBytes` | `65536` | Max bytes of one search's serialized `presentationMeta`; trailing groups/paths drop past it |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-fs-search) is the exhaustive source for every accepted field and its JSDoc.
+
+### Optional Windows filename index
+
+Set `everythingExecutable` to an absolute local path to Everything's `es.exe` (ES 1.1.0.37 or newer, with `-argv` support). The default empty path keeps ripgrep. Everything must already be installed, running and indexing the workspace; the plugin never downloads or elevates it. `everythingMaxCandidates` defaults to `10000` and `everythingTimeoutMs` to `2000`. The subprocess uses bounded UTF-8 CSV output and plain argv. A sentinel extra row detects over-limit results.
+
+Only simple `*`, `?`, literal and whole-segment `**` patterns with the default search root use the index. Rich ripgrep glob syntax, explicit roots, unsupported or remote execution worlds, empty/malformed output, failed queries, stale entries, links and budget expiry fall back to live ripgrep. Returned candidates are checked against the current root, regular-file status, canonical path, VCS exclusions and pattern, then ordered by live modification time. Caller cancellation stops the operation instead of launching fallback. Every spawned query is terminated and its managed range confirmed empty before returning or falling back. Cleanup has a separate bounded wait; an unconfirmed exit fails with `SEARCH_FAILED` and prevents fallback.
+
+Only when `everythingExecutable` is configured does the `glob` schema expose `fresh: true` to require live enumeration and an optional `indexed` result field. The default ripgrep-only schema and description remain unchanged. Successful indexed results carry `indexed: true` and explicitly tell the model that recently created files may be missing. The index cannot prove completeness; use `fresh` for exhaustive or immediately updated results. Content search remains ripgrep. Native ES/Everything execution requires Windows integration verification; cross-platform tests cover the subprocess and filesystem boundaries.
 
 ### Deployment requirement
 

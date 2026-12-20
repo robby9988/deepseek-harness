@@ -4,7 +4,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ToolDefinition, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
+import type { PreparedToolRead, ToolDefinition, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
 import { assertSupportedJsonSchema, isJsonSchemaRecord, isPlainJsonArray, JsonSchemaError, validateJsonSchemaValue } from './json-schema.ts'
 import type { JsonSchemaNode, JsonSchemaScalar, ObjectJsonSchema } from './json-schema.ts'
 import type { ToolCallView, ToolResultView } from './presentation.ts'
@@ -503,6 +503,20 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
   readonly timeoutMs?: number
   /** Existing prompt guidance; see {@link ToolDefinition.guidance}. */
   readonly guidance?: ToolGuidance
+  /** Opt-in resource access for sibling calls; see {@link ToolDefinition.accessMode}. */
+  readonly accessMode?: ToolDefinition['accessMode']
+  /**
+   * Classify the resources used through result settlement.
+   * @param args - validated tool arguments.
+   * @returns the canonical resource keys, with an empty list covering every resource.
+   */
+  lockKeys?(args: InferArgs<S>): readonly string[]
+  /**
+   * Prepare an attempt-local warm-up; see {@link ToolDefinition.prefetch}.
+   * @param args - validated tool arguments.
+   * @param signal - the owning attempt's cancellation.
+   */
+  prefetch?(args: InferArgs<S>, signal: AbortSignal): Promise<void>
   /**
    * Pure classifier for sibling overlap.
    * @param args - typed validated arguments.
@@ -516,6 +530,17 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
    * @returns The canonical value declared by `output.schema`.
    */
   execute(args: InferArgs<S>, exec: ToolRunContext): Promise<InferValue<NoInfer<O>>>
+  /**
+   * Prepare each caller before an optional shared read; see {@link ToolDefinition.prepareRead}.
+   * @param args - typed validated arguments.
+   * @param exec - this caller's identity, authority, and cancellation.
+   * @returns a caller-independent acquisition, or undefined to run ordinary execution.
+   */
+  prepareRead?(args: InferArgs<S>, exec: ToolRunContext): Promise<{
+    readonly scope: object
+    readonly key: string
+    run(signal: AbortSignal): Promise<InferValue<NoInfer<O>>>
+  } | undefined>
   /**
    * Install execution-prepared content before result policies.
    * @param exec - immutable execution identity and arguments.
@@ -574,6 +599,12 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
   const userPresentResult = options.presentResult
   // oxlint-disable-next-line typescript/unbound-method
   const userIsConcurrencySafe = options.isConcurrencySafe
+  // oxlint-disable-next-line typescript/unbound-method
+  const userLockKeys = options.lockKeys
+  // oxlint-disable-next-line typescript/unbound-method
+  const userPrepareRead = options.prepareRead
+  // oxlint-disable-next-line typescript/unbound-method
+  const userPrefetch = options.prefetch
   if (options.timeoutMs !== undefined && (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)) {
     throw new Error(`defineTool(${options.name}): timeoutMs must be a positive finite number`)
   }
@@ -598,6 +629,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     ...(options.deferLoading === true ? { deferLoading: options.deferLoading } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.guidance !== undefined ? { guidance: options.guidance } : {}),
+    ...(options.accessMode !== undefined ? { accessMode: options.accessMode } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       const violations = validate(args)
       if (violations.length > 0) throw new ToolArgsError(violations)
@@ -609,6 +641,26 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
   }
   if (userFinalizeContent) {
     tool.finalizeContent = (exec, result) => userFinalizeContent(exec, result)
+  }
+  if (userLockKeys !== undefined) {
+    tool.lockKeys = (args: unknown): readonly string[] => {
+      const violations = validate(args)
+      if (violations.length > 0) throw new ToolArgsError(violations)
+      return userLockKeys(args as InferArgs<S>)
+    }
+  }
+  if (userPrepareRead !== undefined) {
+    tool.prepareRead = async (args: unknown, exec: ToolRunContext): Promise<PreparedToolRead | undefined> => {
+      const violations = validate(args)
+      if (violations.length > 0) throw new ToolArgsError(violations)
+      return userPrepareRead(args as InferArgs<S>, exec)
+    }
+  }
+  if (userPrefetch !== undefined) {
+    tool.prefetch = async (args: unknown, signal: AbortSignal): Promise<void> => {
+      if (signal.aborted || validate(args).length > 0) return
+      await userPrefetch(args as InferArgs<S>, signal)
+    }
   }
   // Presentation is display-only and may run on REPLAY of arbitrary logged args
   // (possibly from an older schema), so it must never throw: validate softly and

@@ -1,6 +1,7 @@
 /** Execute a freshly computed development plan and report automatic evidence separately from manual review. */
 
 import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createDevPlan } from './dev-plan.ts'
 import type { DevCheck, DevPlanReport } from './dev-plan.ts'
@@ -50,16 +51,26 @@ export function parseDevCheckArguments(args: readonly string[]): DevCheckArgumen
 }
 
 function checkGate(check: DevCheck, root: string): Gate {
-  const [command, ...prefix] = pnpmCommand()
-  const args = check.command.kind === 'pnpm-script'
-    ? ['--silent', 'run', check.command.script, ...check.command.args]
-    : ['exec', 'vitest', ...check.command.args]
+  const checkCommand = check.command
+  // Pass Vitest's file list directly to Node to avoid the Windows command interpreter limit.
+  const invocation = checkCommand.kind === 'pnpm-script'
+    ? {
+      prefix: pnpmCommand(),
+      label: 'pnpm',
+      args: ['--silent', 'run', checkCommand.script, ...checkCommand.args],
+    }
+    : {
+      prefix: [process.execPath] as const,
+      label: 'node',
+      args: [fileURLToPath(new URL('vitest.mjs', import.meta.resolve('vitest/package.json'))), ...checkCommand.args],
+    }
+  const [command, ...prefix] = invocation.prefix
   return {
     id: check.id,
     label: check.label,
-    displayCommand: `pnpm ${args.map(arg => /\s/u.test(arg) ? JSON.stringify(arg) : arg).join(' ')}`,
+    displayCommand: `${invocation.label} ${invocation.args.map(arg => /\s/u.test(arg) ? JSON.stringify(arg) : arg).join(' ')}`,
     command,
-    args: [...prefix, ...args],
+    args: [...prefix, ...invocation.args],
     cwd: root,
     needs: [...check.needs],
     after: [...(check.after ?? [])],

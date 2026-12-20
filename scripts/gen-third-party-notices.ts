@@ -55,6 +55,8 @@ const FIRST_PARTY = new Set([
   '@deepseek-ai/node-addon-system-darwin-x64',
   '@deepseek-ai/node-addon-system-linux-arm64',
   '@deepseek-ai/node-addon-system-linux-x64',
+  '@deepseek-ai/node-addon-system-win32-arm64',
+  '@deepseek-ai/node-addon-system-win32-x64',
 ])
 
 /** Official SDK identity covered by the project's narrow owner authorization. */

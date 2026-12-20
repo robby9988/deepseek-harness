@@ -1616,7 +1616,9 @@ describe('SessionStore', () => {
 
     expect(() => session.append('turn/start', {
       turn: 1,
-    })).toThrow('reject first candidate')
+    })).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('reject first candidate') })]),
+    }))
     expect(session.snapshotEvents()).toEqual([])
     expect(observed).toEqual([])
 
@@ -1658,8 +1660,9 @@ describe('SessionStore', () => {
     }), {
       surfaceOp: { op: 'replace', startSeq: SessionSeq(2), endSeq: SessionSeq(2) },
       sourceEventSeqs: [SessionSeq(2)],
-    })).toThrow('reject surface candidate')
-
+    })).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('reject surface candidate') })]),
+    }))
     expect(session.snapshotEvents()).toHaveLength(3)
     expect(surface.nodes).toEqual([2])
     expect(surface.replaceGeneration).toBe(0)
@@ -1684,7 +1687,9 @@ describe('SessionStore', () => {
 
     expect(() => session.append('turn/start', {
       turn: 1,
-    })).toThrow('dispatch instrumentation rejected the carrier')
+    })).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('dispatch instrumentation rejected the carrier') })]),
+    }))
     expect(session.snapshotEvents()).toEqual([])
     expect(observed).toEqual([])
   })
@@ -1810,7 +1815,7 @@ describe('SessionStore', () => {
     expect(ctx.sessions.get(session.id)).toBeUndefined()
     expect(heard).toEqual([])
     expect(warnings).toEqual([
-      'session "disposed-dispatch": session/disposed dispatch threw: Error: disposed dispatch instrumentation',
+      'session "disposed-dispatch": session/disposed dispatch threw: AggregateError: one or more listeners of event "internal/dispatch" failed [Error: disposed dispatch instrumentation]',
     ])
   })
 

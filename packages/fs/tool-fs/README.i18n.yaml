@@ -21,11 +21,17 @@
   en: f0845fd087912fe4
   zh: 4cae06864c73f710
 /deepseek-ai-dsh-tool-fs/use-this-package/the-tools:
-  en: 6e12ea9c79039360
-  zh: 7230ad3bda4515d5
+  en: f738380f49bbfeeb
+  zh: 5cf42c926d6d30be
 /deepseek-ai-dsh-tool-fs/use-this-package/configuration:
-  en: b5d18581b190e246
-  zh: 4ebbb8927f7745fb
+  en: 97a326aec5535a67
+  zh: 50619af370f0eb31
+/deepseek-ai-dsh-tool-fs/use-this-package/optional-recovery-history:
+  en: e25fc278b49ceddd
+  zh: 05852320d338a0c7
+/deepseek-ai-dsh-tool-fs/use-this-package/optional-companion-metadata:
+  en: 0698d84c46aa16af
+  zh: bc4c8f18b0bd2adb
 /deepseek-ai-dsh-tool-fs/use-this-package/policy-and-sandbox-behavior:
   en: 9b40c5f44582fcef
   zh: 96a4d91b76676293
@@ -39,8 +45,8 @@
   en: 1f4d7213aa3d0d60
   zh: aa6573f96c8b5220
 /deepseek-ai-dsh-tool-fs/understand-the-implementation/source-map:
-  en: 8be089bfe40bb7ab
-  zh: 7753de2feca62205
+  en: 12af911c829ad5d9
+  zh: c285d5516900d8f5
 /deepseek-ai-dsh-tool-fs/understand-the-implementation/per-tool-flow:
   en: 35fbee1ef9811806
   zh: 17c725e2b742c073
@@ -68,6 +74,12 @@
 /deepseek-ai-dsh-tool-fs/model-experience/system-prompt/what-the-model-sees/edit-guidance:
   en: 28f07502a411303b
   zh: 437897dc99fc4360
+/deepseek-ai-dsh-tool-fs/model-experience/system-prompt/what-the-model-sees/file-history-guidance-when-enabled:
+  en: f02beff37c4a1568
+  zh: c58c21a55691f37e
+/deepseek-ai-dsh-tool-fs/model-experience/system-prompt/what-the-model-sees/file-history-retirement:
+  en: 3233031cc7067da3
+  zh: c6f1c8d02a0ffb8c
 /deepseek-ai-dsh-tool-fs/model-experience/system-prompt/token-effect:
   en: df8820dacc50122a
   zh: 84bc8177cc0ad16c
@@ -78,8 +90,8 @@
   en: 3039bc5e7a796b21
   zh: 6b7a9eaf69c9ea53
 /deepseek-ai-dsh-tool-fs/model-experience/tool-schemas/what-the-model-sees:
-  en: 6f2a072c474e39e7
-  zh: dbee4c2b206bf68f
+  en: 0a458b23b897d767
+  zh: 77641a514c3f81b6
 /deepseek-ai-dsh-tool-fs/model-experience/tool-schemas/token-effect:
   en: 68517f7d65ef7e9d
   zh: 544a4b81e8ea16c0
@@ -153,8 +165,8 @@
   en: d3a98306460d7f9f
   zh: 59836b4f59b8214a
 /deepseek-ai-dsh-tool-fs/known-limitations-and-deferred-work:
-  en: 65fcdbac04e2e889
-  zh: 4b6d02f630c81900
+  en: f989951b78aebf60
+  zh: 8dcf42246a282123
 /deepseek-ai-dsh-tool-fs/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

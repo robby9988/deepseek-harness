@@ -33,6 +33,8 @@ Mount this backend when a composition needs persistent shell sessions — state 
 
 Choose this backend when work needs an interactive shell or REPL whose state persists: stepping a debugger, exploring in a Python or Node REPL, or returning to a shell after interrupting a foreground command. Choose the one-shot bash tool for bounded commands that should start and end in one call. The bash dialect targets POSIX; the pwsh dialect targets Windows hosts where `dsh-pwsh-local` can resolve a pwsh executable.
 
+With `shellDialect: pwsh`, the local provider uses its Job-contained ConPTY relay and bundled OpenConsole. Configure Windows resource quotas on [subprocess-local](../../subprocess/subprocess-local/README.md). The existing terminal backend remains the single implementation; no second rename-only `terminal-pwsh` package is needed. Explicit one-shot fallback and approval-gated inline sudo belong to the [persistent PowerShell tool](../../shell/tool-pwsh-persistent/README.md).
+
 ### Composition
 
 Mount the terminal service, a subprocess provider, the sandbox and policy services, this backend, and a tool package:
@@ -64,6 +66,8 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 ### Shell dialects and readiness
 
 Both dialects expose the same readiness contract, so consumers are dialect-agnostic. A send settles when the shell is ready again: after the controlled prompt is verified, after the foreground process group provably waits on stdin (Linux), after output silence (`inferred_idle`), or at the absolute `timeoutMs`. A prompt marker whose printable tail has not arrived yet holds the send on the exact path for `promptTailGraceMs` beyond `idleSilenceMs + handoffGraceMs`, because the marker and its tail are written by the same prompt render. An `inferred_idle` or `timeout` result does not prove the foreground command exited.
+
+A send that supplies `promptAfter` requires its unique output line and the subsequent complete controlled prompt before it can return `stdin_read`. The backend checks that evidence as output arrives, with known foreground ownership and drained protocol work. Ordinary prompt polling and Linux stdin inspection cannot independently return `stdin_read` while the hint remains active. Silence, timeout, and exit remain available; cancellation or an explicit signal request discards the hint and restores ordinary readiness for that send. The persistent pwsh tool exposes this choice through its default-off [`eventDrivenReadiness` configuration](../../shell/tool-pwsh-persistent/README.md#minimal-configuration).
 
 ### Sandboxing and safe operation
 
@@ -98,9 +102,12 @@ Scrollback and unread send output retain independently owned strings with increm
 | [`src/session.ts`](src/session.ts) | `LocalPtySession`: send lifecycle, readiness polling, scrollback, signals, close |
 | [`src/sanitize.ts`](src/sanitize.ts) | Streaming control-sequence sanitizer and line normalization |
 
+<a id="readiness-model"></a>
 ### Readiness model
 
-Three bounded tiers settle a send: exact stdin-wait evidence from the subprocess provider (Linux only), the verified private prompt marker with an exact printable tail, and output silence (`inferred_idle`); an absolute timeout always bounds the wait. Pwsh startup uses one deadline across its complete setup loop, so an `inferred_idle` follow-up does not restart the bound. Evidence collected before the provider write is discarded at the write boundary, a stdin wait that predates the write is not post-write readiness, and unknown foreground state is never a positive exact-idle signal.
+Without a per-send hint, three bounded tiers settle a send: exact stdin-wait evidence from the subprocess provider (Linux only), the verified private prompt marker with an exact printable tail, and output silence (`inferred_idle`); an absolute timeout always bounds the wait. Pwsh startup uses one deadline across its complete setup loop, so an `inferred_idle` follow-up does not restart the bound. Evidence collected before the provider write is discarded at the write boundary, a stdin wait that predates the write is not post-write readiness, and unknown foreground state is never a positive exact-idle signal.
+
+With `promptAfter`, the backend matches a complete literal line, allowing ASCII-space padding before its newline, and then checks the subsequent prompt as output arrives. The check runs after the chunk's output and prompt state are updated. An incomplete control sequence, pending input write, foreground interrupt, or terminal-protocol reply prevents prompt settlement. The backend drains delivered protocol work and rechecks the current operation and known foreground ownership before it can return `stdin_read` without the polling delay. Missing or invalidated evidence continues through silence, timeout, or exit instead of an uncorrelated prompt or stdin observation. Omission preserves ordinary readiness. The [decision record](../../../.agents/notes/implemented/architecture/2026-12-06-terminal-prompt-after-readiness.md) explains the per-send marker and the limits of this observation.
 
 ### Send cancellation and teardown
 
@@ -168,6 +175,8 @@ These limits define where the backend is a poor fit or needs special operational
 
 - **Line-oriented output only** — a headless xterm maintains control-sequence state only for terminal-protocol replies. Returned output remains normalized to lines, and full-screen alternate-buffer interaction is unsupported.
 - **Readiness is heuristic without an exact tier** — exact stdin-wait detection depends on the mounted subprocess provider; providers that cannot prove it (macOS, Windows) settle on prompt-marker and silence/timeout readiness.
+- **An input wait does not establish output completion** — Linux stdin inspection can return before the command's trailing PTY bytes reach the backend. The default path can then attribute a delayed prompt to the next send; the [recorded failure](../../../.agents/notes/implemented/architecture/2026-12-06-terminal-prompt-after-readiness.md#observed-default-path-defect) remains unresolved by the optional hint.
+- **A readiness hint does not predict future terminal queries** — protocol draining covers delivered data. A new cursor-position request can arrive later; validate the actual shell and terminal provider before relying on the optional early path. Linux measurements do not establish native Windows latency.
 - **pwsh bootstrap in a constrained sandbox** — the prompt function and UTF-8 pin write through `[Console]::`, which the Windows ACL sandbox's read-only mode may deny. When that prevents marker readiness, startup rejects at `timeoutMs` instead of publishing an incomplete shell.
 - **Cleanup guarantees belong to the provider** — process-tree teardown is the `SubprocessTerminalHandle` contract, not this backend's.
 - **Sessions do not survive process exit** — a harness restart destroys every session.

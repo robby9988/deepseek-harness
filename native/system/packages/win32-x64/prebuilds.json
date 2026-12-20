@@ -1,0 +1,11 @@
+{
+  "platform": "win32-x64",
+  "binaries": [
+    {
+      "tool": "uia",
+      "kind": "node-api",
+      "napi": 8,
+      "path": "bin/uia.node"
+    }
+  ]
+}

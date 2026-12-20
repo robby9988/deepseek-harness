@@ -781,7 +781,7 @@ it.each(['standard', 'ptc'] as const)('lists and loads the packaged dsh-doc skil
   else {
     const messages = requests[1]!.messages as { content: { tool_use_id?: string }[] }[]
     const loaded = JSON.stringify(messages.flatMap(message => message.content).find(block => block.tool_use_id === 'dsh-doc'))
-    const directory = join(repoRoot, 'packages/preset/agent-preset/skills/dsh-doc').split(sep).join('/')
+    const directory = join(repoRoot, 'packages/preset/agent-preset/skills/dsh-doc')
     expect(loaded).toContain(JSON.stringify(`Base directory for this skill: ${directory}`).slice(1, -1))
     expect(loaded).toContain('# DeepSeek Harness documentation')
   }

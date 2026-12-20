@@ -69,6 +69,14 @@ describe('the capability fact', () => {
 describe('read-only', () => {
   beforeEach(() => boot('read-only'))
 
+  it('denies companion metadata through the direct provider mutation', async () => {
+    const path = join(workspace, 'metadata.txt')
+    await writeFile(path, 'original')
+    await expect(fs.writeCompanionMetadata(await target(path), { summary: 'description' }))
+      .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+    expect(await readFile(path, 'utf8')).toBe('original')
+  })
+
   it('denies write, leaving no file on disk', async () => {
     const path = join(workspace, 'denied.txt')
     await expect(fs.writeText(await target(path), 'x')).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
@@ -98,6 +106,13 @@ describe('read-only', () => {
 
 describe('workspace-write containment', () => {
   beforeEach(() => boot('workspace-write'))
+
+  it('denies companion metadata for an external canonical target before native admission', async () => {
+    const path = join(outside, 'metadata.txt')
+    await writeFile(path, 'original')
+    await expect(fs.writeCompanionMetadata(await target(path), null))
+      .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+  })
 
   it('applies session grants to writes and edits until their plugin unloads', async ({ onTestFinished }) => {
     onTestFinished(() => ctx.fiber.dispose())

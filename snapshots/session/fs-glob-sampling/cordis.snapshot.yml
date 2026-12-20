@@ -16,6 +16,12 @@
 - id: subprocess
   name: '@deepseek-ai/dsh-subprocess-local'
 
+- id: tools
+  name: '@deepseek-ai/dsh-tools'
+  config:
+    resourceScheduling: true
+    singleflight: true
+
 - id: agent-default-model
   name: '@deepseek-ai/dsh-agent-default-model'
   config:

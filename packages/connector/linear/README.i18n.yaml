@@ -27,8 +27,8 @@
   en: 408e2b369ddb5254
   zh: 2efc008fa32d09a9
 /deepseek-ai-dsh-linear/use-this-package/configure:
-  en: db9b1515054d7b0d
-  zh: 27bd7ddb4fd0ff24
+  en: dd131268336bf6e6
+  zh: 5003f66df8c42a0a
 /deepseek-ai-dsh-linear/understand-the-implementation:
   en: 9f8f1f804db227ad
   zh: 495a69874f52bc81
@@ -57,14 +57,14 @@
   en: b7d3a70c835efa15
   zh: cfea216bf67f9d43
 /deepseek-ai-dsh-linear/model-experience/linear-server-tools-and-instructions/what-the-model-sees:
-  en: 6258c3e0a743b59e
-  zh: 1aa9fabe7040246c
+  en: 32bcd1cfd1907b6c
+  zh: 2a6be66fb16fd991
 /deepseek-ai-dsh-linear/model-experience/linear-server-tools-and-instructions/token-effect:
-  en: 738480c7888daeaa
-  zh: c06ff095165990f6
+  en: 0c007c536b439218
+  zh: 54e37e8bc81ef1fd
 /deepseek-ai-dsh-linear/model-experience/linear-server-tools-and-instructions/kv-cache-effect:
-  en: e7ac075c511418ef
-  zh: 50ff737d29e63782
+  en: 5ee781d6ce8260e7
+  zh: 135207eb66911ecd
 /deepseek-ai-dsh-linear/known-limitations-and-deferred-work:
   en: a743c3bd328a39cc
   zh: d897eb426678f207

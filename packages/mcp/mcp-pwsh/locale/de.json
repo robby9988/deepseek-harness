@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MCP in PowerShell",
+    "description": "Durchsuchen Sie MCP-Werkzeuge und -Ressourcen über ein schreibgeschütztes PowerShell-Laufwerk und führen Sie genehmigte Aufrufe während des aktuellen Befehls aus."
+  }
+}

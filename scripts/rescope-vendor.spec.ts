@@ -85,6 +85,7 @@ describe('exactEditState', () => {
 
 describe('product identifiers', () => {
   it.each([
+    'apps/cli/tests/coding-persona.spec.ts',
     'apps/cli/tests/optional-bundle-transitions.e2e.ts',
     'apps/web/tests/agent-preset-selection.e2e.ts',
     'apps/web/tests/creator-persona.e2e.ts',
@@ -145,6 +146,7 @@ describe('product identifiers', () => {
   })
 
   it.each([
+    'apps/cli/tests/coding-persona.spec.ts',
     'apps/web/tests/creator-persona.e2e.ts',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.md',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.zh.md',

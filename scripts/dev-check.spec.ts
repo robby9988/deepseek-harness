@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import type { SpawnSyncReturns } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, normalize, resolve } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { parseDevCheckArguments } from './dev-check.ts'
 import type { DevCheckReport } from './dev-check.ts'
@@ -67,7 +67,7 @@ describe('development check command', () => {
     expect(result.status, result.stdout + result.stderr).toBe(0)
     const report = JSON.parse(result.stdout) as DevCheckReport
     expect(report.formatVersion).toBe(1)
-    expect(report.plan.scope.repositoryRoot).toBe(root)
+    expect(normalize(report.plan.scope.repositoryRoot)).toBe(root)
     expect(report.plan.scope.paths.unstaged).toEqual(['docs/example.md'])
     expect(report.automaticStatus).toBe('passed')
     expect(report.execution.gates).toHaveLength(1)
@@ -123,7 +123,11 @@ describe('development check command', () => {
     expect(report.automaticStatus).toBe('failed')
     expect(report.execution.gates.find(gate => gate.id === 'native')).toMatchObject({ status: 'passed' })
     expect(report.execution.gates.find(gate => gate.id === 'native-windows')).toMatchObject({ status: 'failed', exitCode: 9 })
-    expect(report.execution.gates.find(gate => gate.id === 'unit')).toMatchObject({ status: 'skipped' })
+    expect(report.execution.gates.find(gate => gate.id === 'unit')).toMatchObject({
+      status: 'skipped',
+      command: process.execPath,
+      args: [expect.stringMatching(/[\\/]vitest\.mjs$/u), 'run', './packages/subprocess/subprocess-local/tests/native-windows.spec.ts'],
+    })
   })
 
   it('rejects a head from another commit before running checks in the current checkout', () => {

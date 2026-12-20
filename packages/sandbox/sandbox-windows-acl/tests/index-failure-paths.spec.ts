@@ -14,11 +14,13 @@ import { join, resolve } from 'node:path'
 import { Win32Error } from '@deepseek-ai/dsh-win32-process'
 import { ERROR_BROKEN_PIPE } from '@deepseek-ai/dsh-win32-process/src/abi.ts'
 import { processInformationType } from '@deepseek-ai/dsh-win32-process/src/ffi.ts'
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import koffi from 'koffi'
+import { createLocalMemory } from './local-memory.ts'
 
 import type { NativePtr, Win32Bindings } from '../src/ffi.ts'
 import { AclSandbox } from '../src/index.ts'
+import type { AclSandboxChild, AclSandboxChildResult } from '../src/index.ts'
 import * as abi from '../src/win32-abi.ts'
 
 const PVOID = koffi.pointer('void')
@@ -75,6 +77,7 @@ function stubBindings(overrides: Partial<Win32Bindings>): Win32Bindings {
 function happyStubs(): HappyStubs {
   let next = 0n
   const fresh = (): NativePtr => ++next as NativePtr
+  const { localAlloc, localFree } = createLocalMemory()
 
   const openProcess = vi.fn(() => fresh())
   const openProcessToken = vi.fn((_process: unknown, _access: unknown, slot: NativePtr) => {
@@ -105,7 +108,6 @@ function happyStubs(): HappyStubs {
     return 0
   })
   const setNamedSecurityInfoW = vi.fn(() => 0)
-  const localAlloc = vi.fn(() => fresh())
   const initializeAcl = vi.fn(() => 1)
   const addMandatoryAce = vi.fn(() => 1)
   const getTokenInformation = vi.fn((_token: unknown, cls: number, info: Buffer | null, _length: number, needed: NativePtr) => {
@@ -157,10 +159,9 @@ function happyStubs(): HappyStubs {
   const createJobObjectW = vi.fn(() => fresh())
   const setInformationJobObject = vi.fn(() => 1)
   const assignProcessToJobObject = vi.fn(() => 1)
-  const resumeThread = vi.fn(() => 0)
+  const resumeThread = vi.fn(() => 1)
   const terminateProcess = vi.fn(() => 1)
   const getStdHandle = vi.fn(() => fresh())
-  const localFree = vi.fn(() => 0n as NativePtr)
   const closeHandle = vi.fn(() => 1)
   const getLastError = vi.fn(() => ERROR_BROKEN_PIPE) // the drains' clean EOF
   const formatMessageW = vi.fn(() => 0)
@@ -427,6 +428,222 @@ describe('AclSandbox spawn', () => {
     const child = sandbox.spawn({ command: 'probe.exe', stdio: 'inherit' })
     jobHandle = createJobObjectW.mock.results.at(-1)?.value as NativePtr
     await expect(child.wait()).rejects.toMatchObject({ api: 'CloseHandle' })
+  })
+})
+
+describe('AclSandbox child wait settlement', () => {
+  async function initWaitSandbox() {
+    const { api, closeHandle } = state.stubs as HappyStubs
+    const sandbox = new AclSandbox({ writableDirs: [], tempDir: null, mode: 'read-only' })
+    onTestFinished(() => { sandbox.dispose() })
+    await sandbox.init()
+    const processHandle = 2001n as NativePtr
+    const threadHandle = 2002n as NativePtr
+    const jobHandle = 2003n as NativePtr
+    const mocks = {
+      createJobObjectW: vi.spyOn(api, 'createJobObjectW'),
+      createProcessAsUserW: vi.spyOn(api, 'createProcessAsUserW'),
+      waitForSingleObject: vi.spyOn(api, 'waitForSingleObject'),
+      getExitCodeProcess: vi.spyOn(api, 'getExitCodeProcess'),
+      getLastError: vi.spyOn(api, 'getLastError'),
+      peekNamedPipe: vi.spyOn(api, 'peekNamedPipe'),
+    }
+    onTestFinished(() => {
+      for (const mock of Object.values(mocks)) mock.mockRestore()
+    })
+    mocks.createJobObjectW.mockReturnValue(jobHandle)
+    mocks.createProcessAsUserW.mockImplementation((
+      _token, _app, _cmd, _pa, _ta, _inherit, _flags, _env, _cwd, _si, processInfo,
+    ) => {
+      koffi.encode(processInfo, processInformationType(), {
+        hProcess: processHandle, hThread: threadHandle, dwProcessId: 1234, dwThreadId: 5678,
+      })
+      return 1
+    })
+    return { ...mocks, closeHandle, sandbox, processHandle, threadHandle, jobHandle }
+  }
+
+  function expectOneWait(
+    fixture: Awaited<ReturnType<typeof initWaitSandbox>>,
+    stdio: 'pipe' | 'inherit',
+  ): void {
+    expect(fixture.waitForSingleObject).toHaveBeenCalledExactlyOnceWith(fixture.processHandle, 0xFFFFFFFF)
+    for (const handle of [fixture.processHandle, fixture.threadHandle]) {
+      expect(fixture.closeHandle.mock.calls.filter(([closed]) => closed === handle)).toHaveLength(1)
+    }
+    expect(fixture.closeHandle.mock.calls.filter(([closed]) => closed === fixture.jobHandle))
+      .toHaveLength(stdio === 'inherit' ? 1 : 0)
+  }
+
+  async function repeatedFailure(child: AclSandboxChild): Promise<unknown> {
+    const outcomes = await Promise.allSettled([child.wait(), child.wait()])
+    const first = outcomes[0]
+    if (first?.status !== 'rejected') throw new Error('The child wait unexpectedly succeeded')
+    const reason: unknown = first.reason
+    expect(outcomes[1]).toMatchObject({ status: 'rejected', reason })
+    if (outcomes[1]?.status === 'rejected') expect(outcomes[1].reason).toBe(reason)
+    await expect(child.wait()).rejects.toBe(reason)
+    return reason
+  }
+
+  describe.each(['pipe', 'inherit'] as const)('%s stdio', (stdio) => {
+    it.each(['sequential', 'concurrent'] as const)('settles %s waits without repeating native cleanup', async (schedule) => {
+      const fixture = await initWaitSandbox()
+      const child = fixture.sandbox.spawn({ command: 'probe.exe', stdio })
+      const first = child.wait()
+      if (schedule === 'sequential') await first
+      const results = await Promise.all([first, child.wait()])
+      for (const result of results) {
+        expect(result).toEqual({ stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), exitCode: 42 })
+      }
+      expectOneWait(fixture, stdio)
+      expect(fixture.getExitCodeProcess).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not reuse a caller-mutated result object', async () => {
+      const fixture = await initWaitSandbox()
+      const child = fixture.sandbox.spawn({ command: 'probe.exe', stdio })
+      const first = await child.wait()
+      first.exitCode = 7
+      first.stdout = Buffer.from('caller-owned replacement')
+      const next = await child.wait()
+      expect(next).toEqual({ stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), exitCode: 42 })
+      expect(next).not.toBe(first)
+      expectOneWait(fixture, stdio)
+    })
+
+    it.each(['WaitForSingleObject', 'GetExitCodeProcess'] as const)('retains a %s failure after cleanup changes last error', async (failingApi) => {
+      const fixture = await initWaitSandbox()
+      const { closeHandle, processHandle, jobHandle } = fixture
+      const child = fixture.sandbox.spawn({ command: 'probe.exe', stdio })
+      let lastError = 87
+      fixture.getLastError.mockImplementation(() => lastError)
+      if (failingApi === 'WaitForSingleObject') fixture.waitForSingleObject.mockReturnValue(0xFFFFFFFF)
+      else fixture.getExitCodeProcess.mockReturnValue(0)
+      closeHandle.mockImplementation((handle: NativePtr) => {
+        if (handle === processHandle || handle === jobHandle) lastError = 99
+        return 1
+      })
+
+      const error = await repeatedFailure(child)
+      expect(error).toBeInstanceOf(Win32Error)
+      expect(error).toMatchObject({ api: failingApi, win32Code: 87 })
+      expectOneWait(fixture, stdio)
+      expect(fixture.getExitCodeProcess).toHaveBeenCalledTimes(failingApi === 'WaitForSingleObject' ? 0 : 1)
+    })
+
+    it.each([
+      ['an Error', new Error('native wait threw')],
+      ['undefined', undefined],
+    ] as const)('retains a thrown wait value of %s across later callers', async (_label, failure) => {
+      const fixture = await initWaitSandbox()
+      const child = fixture.sandbox.spawn({ command: 'probe.exe', stdio })
+      fixture.waitForSingleObject.mockImplementation(() => { throw failure })
+      expect(await repeatedFailure(child)).toBe(failure)
+      expectOneWait(fixture, stdio)
+      expect(fixture.getExitCodeProcess).not.toHaveBeenCalled()
+    })
+
+    it('joins a wait requested reentrantly by the native binding', async () => {
+      const fixture = await initWaitSandbox()
+      const child = fixture.sandbox.spawn({ command: 'probe.exe', stdio })
+      let reentrant: Promise<AclSandboxChildResult> | undefined
+      fixture.waitForSingleObject.mockImplementationOnce(() => {
+        reentrant = child.wait()
+        return 0
+      })
+      await expect(child.wait()).resolves.toMatchObject({ exitCode: 42 })
+      if (reentrant === undefined) throw new Error('The native wait binding was not reached')
+      await expect(reentrant).resolves.toMatchObject({ exitCode: 42 })
+      expectOneWait(fixture, stdio)
+    })
+  })
+
+  it.each(['returned failure', 'thrown failure'] as const)('retains a Job close %s without retrying the handle', async (kind) => {
+    const fixture = await initWaitSandbox()
+    const child = fixture.sandbox.spawn({ command: 'probe.exe', stdio: 'inherit' })
+    const cleanupFailure = new Error('Job close threw')
+    fixture.getLastError.mockReturnValue(6)
+    fixture.closeHandle.mockImplementation((handle: NativePtr) => {
+      if (handle !== fixture.jobHandle) return 1
+      if (kind === 'thrown failure') throw cleanupFailure
+      return 0
+    })
+
+    const error = await repeatedFailure(child)
+    if (kind === 'thrown failure') expect(error).toBe(cleanupFailure)
+    else expect(error).toMatchObject({ api: 'CloseHandle', win32Code: 6 })
+    expectOneWait(fixture, 'inherit')
+    expect(fixture.getExitCodeProcess).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['returned failure', 'thrown failure'] as const)('keeps the wait error when Job close also has a %s', async (kind) => {
+    const fixture = await initWaitSandbox()
+    const child = fixture.sandbox.spawn({ command: 'probe.exe', stdio: 'inherit' })
+    let lastError = 87
+    fixture.getLastError.mockImplementation(() => lastError)
+    fixture.waitForSingleObject.mockReturnValue(0xFFFFFFFF)
+    fixture.closeHandle.mockImplementation((handle: NativePtr) => {
+      if (handle !== fixture.jobHandle) return 1
+      lastError = 6
+      if (kind === 'thrown failure') throw new Error('Job close threw')
+      return 0
+    })
+
+    expect(await repeatedFailure(child)).toMatchObject({ api: 'WaitForSingleObject', win32Code: 87 })
+    expectOneWait(fixture, 'inherit')
+  })
+
+  it('preserves a thrown undefined even when Job cleanup throws', async () => {
+    const fixture = await initWaitSandbox()
+    const child = fixture.sandbox.spawn({ command: 'probe.exe', stdio: 'inherit' })
+    fixture.waitForSingleObject.mockImplementation(() => { throw undefined })
+    fixture.closeHandle.mockImplementation((handle: NativePtr) => {
+      if (handle === fixture.jobHandle) throw new Error('Job close threw')
+      return 1
+    })
+    expect(await repeatedFailure(child)).toBeUndefined()
+    expectOneWait(fixture, 'inherit')
+  })
+
+  it('keeps the blocking process wait behind both pipe drains', async () => {
+    const fixture = await initWaitSandbox()
+    const releasedPipes = new Set<NativePtr>()
+    let closePipes = false
+    fixture.peekNamedPipe.mockImplementation((pipe, _buffer, _size, _read, available) => {
+      koffi.encode(available, 'uint32', 0)
+      return closePipes || releasedPipes.has(pipe) ? 0 : 1
+    })
+    vi.useFakeTimers()
+    try {
+      const child = fixture.sandbox.spawn({ command: 'probe.exe', stdio: 'pipe' })
+      const waits = [child.wait(), child.wait()]
+      try {
+        await vi.advanceTimersByTimeAsync(0)
+        expect(fixture.waitForSingleObject).not.toHaveBeenCalled()
+        const pipes = [...new Set(fixture.peekNamedPipe.mock.calls.map(([pipe]) => pipe))]
+        expect(pipes).toHaveLength(2)
+        const firstPipe = pipes[0]
+        if (firstPipe === undefined) throw new Error('The stdout drain was not started')
+        releasedPipes.add(firstPipe)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(fixture.closeHandle).toHaveBeenCalledWith(firstPipe)
+        expect(fixture.waitForSingleObject).not.toHaveBeenCalled()
+        closePipes = true
+        await vi.runAllTimersAsync()
+        await expect(Promise.all(waits)).resolves.toEqual([
+          { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), exitCode: 42 },
+          { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), exitCode: 42 },
+        ])
+        expectOneWait(fixture, 'pipe')
+      } finally {
+        closePipes = true
+        await vi.runAllTimersAsync()
+        await Promise.allSettled(waits)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

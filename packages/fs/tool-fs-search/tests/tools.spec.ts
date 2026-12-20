@@ -14,7 +14,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import { join, sep } from 'node:path'
@@ -30,6 +30,7 @@ import { type SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
 import * as ToolFsSearch from '@deepseek-ai/dsh-tool-fs-search'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import * as EverythingSearch from '../src/everything.ts'
 import {
   buildGlobCommand,
   buildGrepCommand,
@@ -197,6 +198,7 @@ class FakeSpill extends SpillStore {
 interface SetupOptions {
   config?: Partial<ToolFsSearch.Config>
   spill?: boolean
+  singleflight?: boolean
 }
 
 const DEFAULT_CONFIG = { sampleOverCapGlobResults: true } satisfies ToolFsSearch.Config
@@ -208,7 +210,7 @@ async function setup(options: SetupOptions = {}) {
   ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await ctx.plugin(ToolRuntime, options.singleflight === undefined ? undefined : { singleflight: options.singleflight })
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(FakeSubprocess)
   const subprocess = ctx.subprocess as FakeSubprocess
@@ -260,6 +262,96 @@ describe('registration', () => {
     expect(prompt).toContain('Use the grep tool')
     const glob = ctx.tools.getAll().find(schema => schema.name === 'glob')
     expect(glob?.description).toContain('sampled across top-level entries')
+  })
+
+  it('keeps the default glob schema free of optional index controls', async () => {
+    const { ctx } = await setup()
+    const glob = ctx.tools.get('glob')!
+    expect(Object.keys(glob.parameters.properties!)).toEqual(['pattern', 'path'])
+    expect(glob.output.schema).toEqual({
+      type: 'object', additionalProperties: false,
+      properties: { root: { type: 'string' }, paths: { type: 'array', items: { type: 'string' } } },
+      required: ['root', 'paths'],
+    })
+    expect(glob.description).toBe('Find files, not directories, whose paths match a glob pattern, including hidden and ignored files. '
+      + 'Returns up to 100 paths in modification-time order; a larger result is sampled across top-level entries '
+      + 'and reports where the complete list was saved.')
+  })
+
+  it('advertises index staleness and live enumeration only when Everything is configured', async () => {
+    const { ctx, subprocess } = await setup({ config: { everythingExecutable: 'C:\\tools\\es.exe' } })
+    const glob = ctx.tools.get('glob')!
+    expect(Object.keys(glob.parameters.properties!)).toEqual(['pattern', 'path', 'fresh'])
+    expect(glob.output.schema).toMatchObject({ properties: { indexed: { type: 'boolean' } } })
+    expect(glob.description).toContain('omits newly created files; use fresh=true for live enumeration')
+    subprocess.handler = () => runResult('a.ts\n')
+    const result = await call(ctx, 'glob', { pattern: '*.ts', fresh: true })
+    expect(result.isError).not.toBe(true)
+    expect(text(result)).toBe('a.ts')
+    expect(subprocess.spawns).toHaveLength(1)
+    expect(subprocess.spawns[0]?.argv[0]).toBe(await resolveRgPath())
+  })
+
+  it('uses the normal Everything fallback path with sharing enabled and prepares explicit live reads', async () => {
+    const { ctx, subprocess } = await setup({
+      config: { everythingExecutable: 'C:\\tools\\es.exe' }, singleflight: true,
+    })
+    try {
+      subprocess.handler = () => runResult('a.ts\n')
+      const glob = (id: string, args: { fresh?: boolean; path?: string }) => ({
+        type: 'tool-call' as const, id: brandString<ToolCallId>(id), name: 'glob',
+        arguments: JSON.stringify({ pattern: '*.ts', ...args }),
+      })
+      const result = await ctx.tools.execute({
+        calls: [glob('index-fallback', {}), glob('fresh', { fresh: true }), glob('rooted', { path: 'src' })],
+        signal: testToolSignal,
+      })
+      expect(result.results.map(item => item.result.value)).toEqual([
+        { root: '.', paths: ['a.ts'] },
+        { root: '.', paths: ['a.ts'] },
+        { root: 'src', paths: ['a.ts'] },
+      ])
+      const packagedRipgrep = await resolveRgPath()
+      expect(subprocess.spawns.map(spec => spec.argv[0])).toEqual([packagedRipgrep, packagedRipgrep, packagedRipgrep])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('uses eligible index results with sharing enabled and keeps the source in the tool output', async () => {
+    const { ctx, subprocess } = await setup({
+      config: { everythingExecutable: 'C:\\tools\\es.exe' }, singleflight: true,
+    })
+    const indexedSearch = vi.spyOn(EverythingSearch, 'tryEverythingGlob').mockResolvedValueOnce(['indexed.ts'])
+    try {
+      const result = await ctx.tools.execute({
+        calls: [{
+          type: 'tool-call', id: brandString<ToolCallId>('indexed'), name: 'glob', arguments: '{"pattern":"*.ts"}',
+        }],
+        signal: testToolSignal,
+      })
+      expect(indexedSearch).toHaveBeenCalledOnce()
+      expect(subprocess.spawns).toEqual([])
+      expect(result.results[0]?.result).toMatchObject({
+        value: { root: '.', paths: ['indexed.ts'], indexed: true },
+        content: [{ type: 'text', text: expect.stringContaining('File index results') }],
+      })
+    } finally {
+      indexedSearch.mockRestore()
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('warms packaged ripgrep without starting a search', async () => {
+    const { ctx, subprocess } = await setup()
+    try {
+      const glob = ctx.tools.get('glob')
+      expect(glob?.prefetch).toBeTypeOf('function')
+      await glob?.prefetch?.({ pattern: '*.ts' }, testToolSignal)
+      expect(subprocess.spawns).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 
   it('declares glob and grep parallel-safe', async () => {

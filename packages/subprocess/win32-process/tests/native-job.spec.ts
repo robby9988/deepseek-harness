@@ -122,4 +122,25 @@ describe('Rust Windows Job boundary', () => {
     native.probeFailure = failure
     expect(() => { probeNativeWindowsJobSupport() }).toThrow(failure)
   })
+
+  it('preserves the primary Win32 code and exposes suspended-child rollback failures', () => {
+    windows()
+    native.probeFailure = new Error(
+      'DSH_WIN32:AssignProcessToJobObject:5:rollback cleanup failed: TerminateProcess failed (Win32 6); WaitForSingleObject failed or returned status 87',
+    )
+    let caught: unknown
+    try {
+      probeNativeWindowsJobSupport()
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(Win32Error)
+    expect(caught).toMatchObject({
+      api: 'AssignProcessToJobObject',
+      win32Code: 5,
+    })
+    expect((caught as Error).message).toContain('rollback cleanup failed')
+    expect((caught as Error).message).toContain('TerminateProcess failed (Win32 6)')
+    expect((caught as Error).message).toContain('WaitForSingleObject')
+  })
 })

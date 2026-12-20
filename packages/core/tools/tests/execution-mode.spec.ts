@@ -23,8 +23,8 @@ async function setup() {
 }
 
 /** Classify through the definitions `ctx.tools` resolves for the call's scope. */
-function pipeline(ctx: Context): ToolExecutionPipeline {
-  return new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) })
+function pipeline(ctx: Context, resourceScheduling = false): ToolExecutionPipeline {
+  return new ToolExecutionPipeline(ctx, { get: (name, scope) => ctx.tools.get(name, scope) }, { resourceScheduling })
 }
 
 function exec(name: string, args: unknown): ToolExecutionInput {
@@ -42,6 +42,26 @@ describe('ToolExecutionPipeline.executionMode', () => {
       async execute() { return [] },
     }))
     expect(pipeline(ctx).executionMode(exec('safe', {}))).toEqual({ kind: 'parallel' })
+    expect(pipeline(ctx, true).executionMode(exec('safe', {}))).toEqual({
+      kind: 'parallel', resources: { mode: 'read', keys: ['*'] },
+    })
+  })
+
+  it('uses a read lease covering every resource when an explicit reader declares no keys', async () => {
+    const ctx = await setup()
+    try {
+      ctx.tools.register({
+        ...defineContentToolFixture({
+          name: 'reader', description: 'Read shared data.', parameters: {}, execute: async () => [],
+        }),
+        accessMode: 'read',
+      })
+      expect(pipeline(ctx, true).executionMode(exec('reader', {}))).toEqual({
+        kind: 'parallel', resources: { mode: 'read', keys: ['*'] },
+      })
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 
   it('defaults to exclusive for a tool with no isConcurrencySafe declaration', async () => {
@@ -143,6 +163,9 @@ describe('ToolExecutionPipeline.executionMode', () => {
   })
 
   it('ToolExecutionMode is the object-tagged union', () => {
-    expectTypeOf<ToolExecutionMode>().toEqualTypeOf<{ kind: 'parallel' } | { kind: 'exclusive' }>()
+    expectTypeOf<ToolExecutionMode>().toEqualTypeOf<
+      | { kind: 'parallel'; resources?: { readonly mode: 'read' | 'write'; readonly keys: readonly string[] } }
+      | { kind: 'exclusive' }
+    >()
   })
 })

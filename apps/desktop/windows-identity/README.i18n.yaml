@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write apps/desktop/windows-identity/README.md
+/:
+  en: 827381f2fdc49057
+  zh: ed35b485ee1180af
+/windows-package-identity:
+  en: 6004f403ceab4be3
+  zh: dee540202b209c00
+/windows-package-identity/scope:
+  en: c8487a09a99c901b
+  zh: a467ec1898c5e5a8
+/windows-package-identity/build-inputs:
+  en: fd42a06743459601
+  zh: 75a405ea47fc9339
+/windows-package-identity/assembly-and-signing:
+  en: 35208606b45ecff2
+  zh: ca660cc5b7475f64
+/windows-package-identity/installation-and-consent:
+  en: 8551b7ed298225e5
+  zh: 929ad9cacf64a482
+/windows-package-identity/verification-limits:
+  en: 04e57917c19349ee
+  zh: bf54c3acac1fd3b7

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for windows-automation.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/user/guide/windows-automation.md
+/enable-windows-desktop-automation:
+  en: abef4975c94d449c
+  zh: c02317e3d645e3ac
+/enable-windows-desktop-automation/start-with-the-optional-composition:
+  en: 38b5dc34e852d2ae
+  zh: f1ac957316575f94
+/enable-windows-desktop-automation/read-desktop-structure-before-capturing-pixels:
+  en: 0fee658119dcfe8c
+  zh: d2021b527b99dea9
+/enable-windows-desktop-automation/enable-native-visual-and-notification-extensions:
+  en: b530eb21dd361b9a
+  zh: 746f14e0f68bc27c
+/enable-windows-desktop-automation/recover-file-edits:
+  en: 6df001a7d4259c7d
+  zh: e4f279609c4adeab
+/enable-windows-desktop-automation/select-advanced-integrations:
+  en: f0c70522788341aa
+  zh: 35c3bf14e2b43fb7
+/enable-windows-desktop-automation/validate-on-the-target-windows-machine:
+  en: ca4f4305aca4418f
+  zh: 1d3cf963a1bb4093

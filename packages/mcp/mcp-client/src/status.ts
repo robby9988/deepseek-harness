@@ -31,10 +31,9 @@ export interface McpConnectionStatusHandle {
    */
   onChange(callback: (status: McpConnectionStatus) => void | Promise<void>): () => void
   /**
-   * Whether this instance currently has one tool definition registered: a tool
-   * of its current generation or, with on-demand loading, its loader tool or a
-   * tool an Agent loaded. A generation swap, reconnection, or unload withdraws
-   * the earlier definitions.
+   * Whether this instance owns a live registration of the definition. The first-use
+   * connect tool stays registered across generation swaps. Discovery tools and tools
+   * loaded by Agents belong to their current generation.
    * @param definition - tool definition to look up by identity.
    * @returns whether the definition is one of this instance's live registrations.
    */

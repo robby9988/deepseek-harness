@@ -14,6 +14,7 @@
     "INSTALLER_LAUNCH": "Launch now",
     "INSTALLER_LAUNCH_FAILED": "DeepSeek Harness could not be launched. Retry, or clear Launch now and close the installer.",
     "INSTALLER_UI_ERROR": "The installer could not initialize its window. Close it and try again.",
+    "INSTALLER_IDENTITY_ERROR": "Windows could not update this app’s package identity. See the installer details before retrying.",
     "INSTALLER_THEME_ERROR": "Use /THEME=auto, /THEME=light or /THEME=dark.",
     "INSTALLER_FAILED": "Installation did not finish. Close this installer and retry. If the problem persists, download the installer again.",
     "INSTALLER_RUNNING": "DeepSeek Harness is running. Quit it from the system tray and try again.",

@@ -63,6 +63,8 @@ sandbox.dispose() // revokes the revocable (temp) grant and label, keeps the sta
 rmSync(tempDir, { recursive: true, force: true })
 ```
 
+Repeated or concurrent `child.wait()` calls reuse the same process-wait outcome, including rejection. With inherited stdio, the Job-close attempt is part of that shared outcome and runs once even when the process wait fails. A failed Job close rejects a successful wait; if both fail, the process-wait error is retained. Piped stdio drains both pipes before starting the blocking process wait. A rejected wait does not establish that the child exited; call `dispose()` only after all children have exited.
+
 The workspace security descriptor edits are granted standing — `dispose()` leaves them, because they are the cross-instance reuse cache — while the distinct temp SID is granted revocably. Each grant is one call carrying the capability-SID allow ACE, the ambient-delete deny, and the Low no-write-up label. The server-side counterpart is the `AclWriteGrant` class: `add(path, standing)` per directory, and `dispose()` revokes the revocable paths and frees the SIDs.
 
 ### What confinement gives you
@@ -74,6 +76,8 @@ Temp isolation is per live session/workspace pair: sessions sharing a workspace 
 ### Failures and recovery
 
 `init()` throws on any Win32 failure — the child is never spawned unrestricted. A runner that fails before executing the command prints `windows-acl-run: <detail>` to stderr and exits 127, which the seam's runner-failure rules classify as a broken sandbox rather than a denial. Cleanup is best-effort by design: `dispose()` attempts every temp revocation and aggregates failures into an `AggregateError`.
+
+ACL grant/revoke operations release their Koffi pointer slots and lock records on exit and attempt to release every acquired security descriptor and generated ACL. DACL/SACL pointers borrowed from a descriptor stay valid while being inspected or consumed by the merge and are never freed separately. Operation failures take precedence over cleanup failures; otherwise the first cleanup failure is reported. Windows error codes are captured before further cleanup runs.
 
 A denial this backend cannot explain is diagnosed by the `diagnose-windows-sandbox-acl` skill bundled in `assets/`. `registerAclDiagnosisSkill` contributes it when `dsh-sandbox-local` uses its built-in Windows runner and a skill registry is available. Registration extracts resources for external PowerShell, including in ASAR and SEA deployments; fiber disposal unregisters the provider and removes its copy. Missing assets fail registration.
 
@@ -97,6 +101,8 @@ This section explains the restricted-token mechanism, the token lists, the runne
 
 The caller's token is duplicated into a `WRITE_RESTRICTED` token whose restricting SIDs carry separate workspace and private-temp capabilities, and that token is lowered to Low integrity. Windows performs the access check twice — once against the normal SIDs, once against the restricting SIDs — and grants write-class access only where both checks pass; separately, the kernel's mandatory-integrity check denies write-class access to every object that is not labeled Low. The write-SID intersection covers only the object's OWN access check: Windows can also authorize a write or a delete from the parent directory's `FILE_DELETE_CHILD` right, which no restricting SID has to co-sign, so a token holding only the intersection could still delete anything its ambient user SIDs control — including files inside ANOTHER granted root, whose Low label clears the integrity check. Each grant therefore also denies `FILE_DELETE_CHILD` to the world SID, leaving the capability ACE's DELETE bit as the only delete authority inside the granted roots, and labels the same directory Low in the one `SetNamedSecurityInfoW` call that applies all three edits. The workspace SID is derived deterministically from the canonical workspace path (`workspaceWriteSid`), so the workspace-root security descriptor edit materializes once per workspace per machine and every later session, call, or restart hits the exact-ACE/exact-deny/exact-label skip. Each live session/workspace pair instead receives a random private temp directory and a SID derived from that path (`tempWriteSid`), so sessions share the intended workspace authority without inheriting one another's temp authority. Every policy-specific Win32 call and every process primitive from [`dsh-win32-process`](../../subprocess/win32-process/README.md) is checked; failures throw `Win32Error` carrying the API name, exact code, system text, and failing context — fail-closed by construction.
 
+Copied logon SIDs and generated well-known SIDs use `LocalAlloc` storage, owned by the receiving grant or sandbox and released with `LocalFree`. Failed SID creation and partial sandbox initialization attempt to release all SIDs already acquired.
+
 ### Modes and token lists
 
 `workspace-write` (logon SID, Everyone, workspace SID, temp SID) grants the workspace and the session's private temp subdirectory separate Write grants; `read-only` (logon SID, Everyone — no write SID) grants none. Both modes spawn a Low-integrity token, and only labeled directories stay writable for it. The keep-alive group (logon SID + Everyone) is present in both modes: without it, early DLL initialization dies with `0xC0000142` and CNG crashes pwsh with `0xE0434352`. The write SID stays out of the read-only list on purpose: the standing workspace grant from an earlier workspace-write period remains inert because the write-restricted pass-2 check grants only what the restricting list carries, while the standing security descriptor edit keeps a re-upgrade free of re-propagation.
@@ -104,6 +110,8 @@ The caller's token is duplicated into a `WRITE_RESTRICTED` token whose restricti
 NUL writes are ambient, not granted: the device DACL grants Everyone read+write+execute (`0x1201BF`), so openers whose mask fits it (cmd `> NUL`, node `\\.\NUL`) can write it in both modes. `Set-Content NUL` fails in both modes (a PowerShell/.NET-layer effect, not the device DACL), while PowerShell's `> $null` redirection keeps working.
 
 Authenticated Users is absent from both lists — the WMI namespace security check fails (`0x80041003`), so CIM cmdlets and `Get-ComputerInfo` are unavailable in every confined mode, and the C:\-root tree-creation escape is closed. INTERACTIVE/LOCAL are absent too: the host's Public tree grants write to INTERACTIVE, so Public writes are denied.
+
+Token opening, restricted-token creation, and default-DACL merging release their temporary pointer and size records before completion. Output token handles transfer only after helper cleanup succeeds; failures attempt to close decoded handles that have not transferred. Default-DACL merging attempts to release its acquired merged ACL on every exit, without freeing the borrowed original ACL. A failed operation retains its original error; otherwise its first cleanup failure is reported, including a non-NULL `LocalFree` result. An output whose first owning-pointer decode fails remains unknown and cannot be safely released.
 
 ### The confinement runner
 

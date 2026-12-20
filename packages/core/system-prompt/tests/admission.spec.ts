@@ -724,7 +724,9 @@ describe('section admission', () => {
         throw new Error('notification failed')
       }
     })
-    expect(() => h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Rejected instructions.' })).toThrow('notification failed')
+    expect(() => h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Rejected instructions.' })).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('notification failed') })]),
+    }))
     off()
     expect(await h.commit()).toEqual(previous ? ['Retired.'] : [''])
   })

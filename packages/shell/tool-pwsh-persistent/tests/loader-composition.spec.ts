@@ -107,7 +107,7 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 }
 
 describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader composition', () => {
-  it('preserves cwd and environment across calls', async () => {
+  it.each([false, true])('preserves cwd, environment, and output with event-driven readiness %s', async (eventDrivenReadiness) => {
     root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-persistent-pwsh-loader-')))
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, [
@@ -149,6 +149,7 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       "- name: '@deepseek-ai/dsh-tool-pwsh-persistent'",
       '  config:',
       '    timeoutMs: 300000',
+      `    eventDrivenReadiness: ${String(eventDrivenReadiness)}`,
       '',
     ].join('\n'))
 
@@ -199,7 +200,10 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       return handle
     })
     const settleReasons: TerminalWaitReason[] = []
+    let submissions = 0
     vi.spyOn(terminals, 'startSend').mockImplementation((owner, id, request) => {
+      if (request.submit) submissions += 1
+      else expect(request.text).toBe('')
       const operation = startSend(owner, id, request)
       timeline.track(operation, request)
       void operation.done.then(
@@ -248,6 +252,9 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
     ))
     expect(hereString).toBe('alpha\nbeta')
 
+    const nonzero = text(await execute('nonzero', 'Write-Output "status"; $global:LASTEXITCODE = 7'))
+    expect(nonzero).toBe('status\n[exit code: 7]')
+
     const large = text(await execute('large-output', '1..12050 | ForEach-Object { $_ }'))
     expect(large.startsWith('1\n2\n3\n')).toBe(true)
     expect(large).toContain('<response clipped>')
@@ -260,16 +267,14 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
     expect(exited).toContain('next pwsh call starts from the workspace')
     expect(text(await execute('after-exit', 'Write-Output "$PWD"'))).toBe(root)
 
-    // Each ordinary command must settle on the prompt, including the next command on the
-    // scrolled shell and the first command after restart. Extra sends can conceal a timeout.
-    // Formatting probes host versions, so only a failed sequence pays that cost.
-    const expected: TerminalWaitReason[] = [
-      'stdin_read', 'stdin_read', 'stdin_read', 'stdin_read',
-      'stdin_read', 'stdin_read', 'session_exit', 'stdin_read',
-    ]
-    const degraded = settleReasons.length !== expected.length
-      || settleReasons.some((reason, index) => reason !== expected[index])
+    // PSReadLine can reach a kernel stdin wait before executing a submitted
+    // line. Empty polling reads are allowed; command replay, silence-tier
+    // readiness, and timeout settlements are not.
+    const degraded = settleReasons.some(reason => reason !== 'stdin_read' && reason !== 'session_exit')
     const failure = degraded ? `${JSON.stringify(settleReasons)}\n${timeline.format()}` : ''
-    expect(settleReasons, failure).toEqual(expected)
+    expect(submissions).toBe(9)
+    expect(settleReasons.length).toBeGreaterThanOrEqual(submissions)
+    expect(settleReasons.filter(reason => reason === 'session_exit')).toHaveLength(1)
+    expect(degraded, failure).toBe(false)
   }, 120_000)
 })

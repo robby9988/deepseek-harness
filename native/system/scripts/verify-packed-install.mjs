@@ -25,7 +25,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { packageCommand } from './package-command.mjs';
 import { entryDirs, packageDirs, platformDirs, readJson, root } from './repo.mjs';
+import { canonicalUiaNotice, uiaNoticePath, uiaPlatformNotice } from './uia-notices.mjs';
 
 const args = process.argv.slice(2);
 const currentPlatformOnly = args.includes('--current-platform-only');
@@ -48,7 +50,9 @@ function tarballPath(manifest) {
 }
 
 function run(command, commandArgs, options = {}) {
-  const result = spawnSync(command, commandArgs, {
+  const invocation = command === 'npm' || command === 'pnpm'
+    ? packageCommand(command, commandArgs) : { command, args: commandArgs };
+  const result = spawnSync(invocation.command, invocation.args, {
     cwd: options.cwd || root,
     stdio: 'inherit',
     env: { ...process.env, ...options.env },
@@ -60,7 +64,9 @@ function run(command, commandArgs, options = {}) {
 }
 
 function runCapture(command, commandArgs) {
-  const result = spawnSync(command, commandArgs, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const invocation = command === 'npm' || command === 'pnpm'
+    ? packageCommand(command, commandArgs) : { command, args: commandArgs };
+  const result = spawnSync(invocation.command, invocation.args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (result.error) throw result.error;
   if (result.status !== 0) {
     process.stderr.write(result.stderr);
@@ -139,6 +145,14 @@ fs.writeFileSync(
 console.log(`Verifying packed install in ${tempRoot}`);
 
 run('npm', ['install', '--offline', '--no-audit', '--no-fund', '--package-lock=false'], { cwd: tempRoot });
+const notice = canonicalUiaNotice(root);
+if (!fs.readFileSync(path.join(packageInstallDir(entryPackageName), uiaNoticePath)).equals(notice)) {
+  throw new Error('installed UIA source notices differ from the canonical source');
+}
+if (currentPlatformEntry?.manifest.os.includes('win32')
+  && !fs.readFileSync(path.join(packageInstallDir(currentPlatformEntry.manifest.name), uiaPlatformNotice)).equals(notice)) {
+  throw new Error('installed UIA platform notices differ from the canonical source');
+}
 if (currentPlatformEntry) {
 
   // Byte-pin: the installed binary must be the workspace build it was packed
@@ -168,6 +182,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { grantArgs, launcherPath, probe } from '@deepseek-ai/node-addon-system/landlock-run';
 import { tryLockExclusive } from '@deepseek-ai/node-addon-system/flock';
+import { UiaSession } from '@deepseek-ai/node-addon-system/uia';
+import { captureSupported, captureWindow } from '@deepseek-ai/node-addon-system/capture';
 
 await assert.rejects(import('@deepseek-ai/node-addon-system'), {
   code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
@@ -207,6 +223,22 @@ if (process.platform === 'linux') {
   assert.ok(!fs.existsSync(resolved), 'Landlock has no executable for this host');
   assert.equal(probe(resolved), 'unusable');
   console.log('non-linux host: fallback resolution and unusable probe verified');
+}
+
+if (process.platform === 'win32') {
+  const session = new UiaSession('packed-install', {
+    connectionTimeoutMs: 1000, transactionTimeoutMs: 1000, snapshotTtlMs: 1000,
+  });
+  session.close();
+  console.log('installed Windows UIA: native constructor and close verified');
+  assert.equal(typeof captureSupported(), 'boolean');
+  console.log('installed Windows capture: native support query verified');
+} else {
+  assert.equal(captureSupported(), false);
+  assert.throws(() => captureWindow({
+    windowHandle: '1', processId: 1, maxFramePixels: 1, maxImagePixels: 1,
+    maxDimension: 1, maxImageBytes: 1, timeoutMs: 1,
+  }), { code: 'CAPTURE_UNSUPPORTED_PLATFORM' });
 }
 
 if (process.platform === 'linux' || process.platform === 'darwin') {

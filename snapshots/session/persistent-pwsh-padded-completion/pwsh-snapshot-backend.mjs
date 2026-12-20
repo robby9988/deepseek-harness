@@ -16,8 +16,11 @@ class SnapshotSession {
     if (!response || !request.submit || !request.text.includes(`[Console]::Out.Write('  ${response.token}  ')`)) {
       throw new Error('unexpected padded-completion snapshot command')
     }
-    const start = /__DSH_PERSISTENT_PWSH_START_[a-f0-9-]+__/.exec(request.text)?.[0]
-    const end = /__DSH_PERSISTENT_PWSH_END_[a-f0-9-]+:/.exec(request.text)?.[0]
+    const prefix = '__DSH_PERSISTENT_PWSH_'
+    const startPart = /'__DSH_PERSISTENT_PWSH_' \+ '(START_[a-f0-9-]+__)'/.exec(request.text)?.[1]
+    const endPart = /'__DSH_PERSISTENT_PWSH_' \+ '(END_[a-f0-9-]+:)'/.exec(request.text)?.[1]
+    const start = startPart === undefined ? undefined : `${prefix}${startPart}`
+    const end = endPart === undefined ? undefined : `${prefix}${endPart}`
     if (!start || !end) throw new Error('padded-completion snapshot requires the actual command markers')
     const viewport = `${request.text}\r\n${start}\r\n  ${response.token}  ${end}${response.code}  \r\n${this.motd}`
     this.scrollback += viewport

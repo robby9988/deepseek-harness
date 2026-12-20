@@ -54,6 +54,8 @@ kind: "package-reference"
 
 两个工具都选择与同批并行安全调用并发调度。搜索不记录文件观察，超出上限的 spill 在按模型顺序执行的 post-execute 阶段运行，工作目录恢复由工作目录服务按会话串行化。
 
+启用[准备后读取共享](../../core/tools/README.zh.md#share-prepared-reads)后，单个根批次内只使用 ripgrep 的相同 `glob` 调用会各自解析工作目录，再共享正在执行的搜索。共享要求解析出的目录及捕获的子进程提供方相同。符合 Everything 查询条件的调用各自读取索引，并在需要时单独回退到 ripgrep。启用[工具预热](../../core/agent-loop/README.zh.md#use-this-package)后，`glob` 会在模型流式响应期间解析打包的 ripgrep 路径。
+
 ### 配置
 
 `sampleOverCapGlobResults` 为必填；其余键是可选的搜索上限，默认值如下。
@@ -71,6 +73,14 @@ kind: "package-reference"
 | `searchMetaMaxBytes` | `65536` | 一次搜索序列化 `presentationMeta` 的字节上限；超出部分丢弃尾部的组/路径 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-fs-search)是每个受支持字段及其 JSDoc 的穷尽式真源。
+
+### 可选 Windows 文件名索引
+
+把 `everythingExecutable` 设置为 Everything 的 `es.exe` 本地绝对路径（ES 1.1.0.37 或更新版本，需支持 `-argv`）。默认空路径继续使用 ripgrep。Everything 必须已安装、运行并为工作区建立索引，插件不会下载或提权运行它。`everythingMaxCandidates` 默认为 `10000`，`everythingTimeoutMs` 默认为 `2000`。子进程使用普通 argv 和有界 UTF-8 CSV 输出，多取一条候选用于检测结果超限。
+
+仅默认搜索根目录下的简单 `*`、`?`、字面量及完整路径段 `**` 模式使用索引。丰富的 ripgrep glob 语法、显式根目录、不支持或远程的执行环境、空或损坏输出、查询失败、过期条目、链接及预算超时均回退到实时 ripgrep。候选结果经过当前根目录、普通文件类型、规范路径、VCS 排除规则与模式匹配校验，再按实时修改时间排序。调用方取消会终止操作，不再发起回退搜索。每次启动的查询在返回或回退前都会终止，并确认其受管进程范围已清空。清理使用独立有界等待；无法确认退出时返回 `SEARCH_FAILED`，不发起回退。
+
+仅配置 `everythingExecutable` 后，`glob` schema 才暴露强制实时枚举的 `fresh: true` 参数和可选的 `indexed` 结果字段。默认仅使用 ripgrep 时，schema 和描述保持不变。成功的索引结果带有 `indexed: true`，并明确告诉模型最近创建的文件可能缺失。索引不能证明结果完整性，穷尽或立即更新的搜索应使用 `fresh`。内容搜索仍使用 ripgrep。原生 ES/Everything 执行需要 Windows 集成验证，跨平台测试覆盖子进程和文件系统边界。
 
 ### 部署要求
 

@@ -1,0 +1,20 @@
+# The recorded model replays; file mutations and recovery remain real.
+- id: llm-deepseek
+  disabled: true
+
+- id: agent-default-model
+  config:
+    provider: checkpoint-fixture
+    model: checkpoint-fixture
+
+- insert:
+    - id: llm-replay
+      name: '@deepseek-ai/dsh-llm-replay'
+      config:
+        providers:
+          - id: checkpoint-fixture
+            name: checkpoint-fixture
+            models:
+              - id: checkpoint-fixture
+                contextWindow: 1000000
+                defaultMaxTokens: 256000

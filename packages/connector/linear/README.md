@@ -61,7 +61,9 @@ Turning the row off in Plugin Manager, or uninstalling the package, ends the reg
 | Field | Default | Meaning |
 |---|---|---|
 | `url` | `https://mcp.linear.app/mcp` | Streamable HTTP MCP endpoint of the Linear server |
-| `toolLoading` | `on-demand` | `on-demand` keeps Linear's tools hidden from each agent until it loads them; `eager` sends every tool definition with every request |
+| `toolLoading` | `on-demand` | `on-demand` supplies Linear's prompt catalog; `search` searches before loading; `eager` sends every tool definition with every request |
+| `toolSearchPageSize` | client default `20` | Maximum results per page in `search` mode, from `1` to `100` |
+| `toolSearchMaxBytes` | client default `16,384` | Complete result UTF-8 byte limit in `search` mode, from `256` to `1,048,576` |
 
 The generated [config catalog](../../../docs/config-catalog.md#deepseek-aidsh-linear) is the exhaustive source of supported fields. Connection and authorization budgets use the manager and mcp-client defaults. The saved grant is bound to `url`; changing it requires connecting the account again.
 
@@ -122,15 +124,15 @@ The guidance is prefix-stable: it changes only when the plugin loads or unloads,
 
 #### What the model sees
 
-After authorization, the model sees Linear's server instructions under `### MCP server: linear` and, with the default `toolLoading: on-demand`, the loader `mcp__linear__load_tools` and a [catalog of Linear's tools](../../mcp/mcp-client/README.md#model-experience) in the system prompt; each tool it loads then appears as `mcp__linear__<tool>` with Linear's description and input schema. With `eager`, every tool appears from the start, as the [MCP client](../../mcp/mcp-client/README.md#model-experience) documents. With `on-demand`, the loader and the catalog appear only once Linear is connected. While the plugin is loaded, including before authorization, the [shared resource tools](../../mcp/mcp-resources/README.md#model-experience) and their server-name prompt list `linear`.
+After authorization, the model sees Linear's server instructions under `### MCP server: linear` and, with the default `toolLoading: on-demand`, the loader `mcp__linear__load_tools` and a [catalog of Linear's tools](../../mcp/mcp-client/README.md#model-experience) in the system prompt; each tool it loads then appears as `mcp__linear__<tool>` with Linear's description and input schema. With `eager`, every tool appears from the start, as the [MCP client](../../mcp/mcp-client/README.md#model-experience) documents. With `on-demand`, the loader and the catalog appear only once Linear is connected. While the plugin is loaded, including before authorization, the [shared resource tools](../../mcp/mcp-resources/README.md#model-experience) and their server-name prompt list `linear`. With `search`, the model sees `mcp__linear__search_tools`, the loader, and fixed discovery instructions. It searches tool names and descriptions, then loads selected raw names for use in the next model step. Omitted result limits use the [MCP client's defaults](../../mcp/mcp-client/README.md#search-tool-discovery).
 
 #### Token effect
 
-Linear's server defines the tool set and instructions, and their size can change without a DSH update. With `on-demand`, a connected Linear costs its instructions, the loader, and a catalog of about 9,600 characters for its 70 tools, plus the definitions an agent has loaded; with `eager`, all definitions, about 97,900 characters, repeat on every request.
+Linear's server defines the tool set and instructions, and their size can change without a DSH update. With `on-demand`, a connected Linear costs its instructions, the loader, and a catalog of about 9,600 characters for its 70 tools, plus the definitions an agent has loaded; with `eager`, all definitions, about 97,900 characters, repeat on every request. With `search`, initial discovery costs two tool definitions and fixed guidance instead of a per-tool catalog; requested search pages and loaded definitions add later context. Server instructions retain their cost.
 
 #### KV Cache effect
 
-Linear's instructions (or, with `eager`, its tools) appear when the connection succeeds and disappear when authorization is withdrawn or the plugin unloads; each change can invalidate reuse from the first changed token. With `on-demand`, the catalog changes only when Linear's tool list does, and each load changes the agent's next tool list, as the [MCP client](../../mcp/mcp-client/README.md#model-experience) documents. The shared resource tools stay unchanged across connection changes.
+Linear's instructions (or, with `eager`, its tools) appear when the connection succeeds and disappear when authorization is withdrawn or the plugin unloads; each change can invalidate reuse from the first changed token. With `on-demand`, the catalog changes only when Linear's tool list does, and each load changes the agent's next tool list, as the [MCP client](../../mcp/mcp-client/README.md#model-experience) documents. The shared resource tools stay unchanged across connection changes. With `search`, discovery instructions remain fixed, search results append to history, and loading still changes the next request's tool list.
 
 ## Known Limitations and Deferred Work
 

@@ -10,6 +10,7 @@ import type { SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-su
 import {
   probeNativeWindowsJobSupport,
 } from '@deepseek-ai/dsh-win32-process'
+import type { WindowsJobLimits } from '@deepseek-ai/dsh-win32-process'
 import type { BoundProcessOwner, ManagedProcessLaunch } from './managed-owner.ts'
 import {
   type SerializedRunnerError,
@@ -128,12 +129,14 @@ class WindowsJobOwner implements BoundProcessOwner {
  * @param spec - ordinary target request.
  * @param targetEnv - validated complete target environment.
  * @param internals - optional runner launch seams used by tests.
+ * @param limits - native Job quotas installed before the target is resumed.
  * @returns direct streams, result, and runner-owned managed range.
  */
 export function launchWindowsJob(
   spec: SubprocessSpawnSpec,
   targetEnv: Record<string, string>,
   internals: WindowsJobInternals = {},
+  limits?: WindowsJobLimits,
 ): ManagedProcessLaunch {
   const invocation = internals.runnerInvocation ?? spawnRunnerInvocation()
   const [command, ...prefix] = invocation
@@ -224,7 +227,10 @@ export function launchWindowsJob(
       if (child.send === undefined) {
         throw new SubprocessError('subprocess-local: Windows runner has no IPC channel', 'SUBPROCESS_RUNNER_IPC_FAILED')
       }
-      child.send({ type: 'start', cwd: spec.cwd, env: targetEnv, ...spec.stdio.control === undefined ? {} : { control: spec.stdio.control } }, (error) => {
+      child.send({ type: 'start', cwd: spec.cwd, env: targetEnv,
+        ...spec.stdio.control === undefined ? {} : { control: spec.stdio.control },
+        ...limits === undefined ? {} : { limits },
+      }, (error) => {
         if (error === null) return
         failInfrastructure(runnerIpcFailure(error))
         owner.terminateForHostExit()

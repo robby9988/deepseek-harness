@@ -4,7 +4,7 @@
  * Tencent Docs plugin, and shows the account on the Plugins page while the
  * account registry runs. The manager owns connection, OAuth authorization,
  * saved grants, and sign-out; once a grant exists, the server's
- * `mcp__tencent-docs__*` tools are listed in the system prompt and each agent
+ * `mcp__tencent-docs__*` tools are listed in the system prompt by default and each agent
  * loads the ones it needs.
  * @module @deepseek-ai/dsh-tencent-docs
  */
@@ -30,15 +30,24 @@ const GUIDANCE = 'Tools named `mcp__tencent-docs__*` come from the Tencent Docs 
 export interface Config {
   /** Streamable HTTP MCP endpoint; defaults to Tencent Docs' hosted server. */
   url: string
-  /** `on-demand` (default) keeps Tencent Docs' tools hidden from each agent until it loads them; `eager` sends all of them. */
-  toolLoading: 'eager' | 'on-demand'
+  /**
+   * `on-demand` (default) lists a prompt catalog; `search` discovers bounded pages;
+   * both load selected tools per agent. `eager` sends all definitions.
+   */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Optional search page item limit; the MCP client defaults to 20. */
+  toolSearchPageSize?: number
+  /** Optional complete search page UTF-8 byte limit; the MCP client defaults to 16384. */
+  toolSearchMaxBytes?: number
 }
 
 /* jscpd:ignore-start -- deliberate twin of dsh-notion and dsh-linear: the same MCP server and guidance registrations. */
 /** Runtime configuration schema for the Tencent Docs plugin. */
 export const Config: z<Partial<Config>, Config> = z.object({
   url: z.string().default('https://docs.qq.com/openapi/mcp'),
-  toolLoading: z.union(['eager', 'on-demand']).default('on-demand'),
+  toolLoading: z.union(['eager', 'on-demand', 'search']).default('on-demand'),
+  toolSearchPageSize: z.natural().min(1).max(100),
+  toolSearchMaxBytes: z.natural().min(256).max(1_048_576),
 })
 
 /**
@@ -54,6 +63,8 @@ export function apply(ctx: Context, config: Config): void {
     url: config.url,
     oauth: { credentialKey: CREDENTIAL_KEY },
     toolLoading: config.toolLoading,
+    ...config.toolSearchPageSize === undefined ? {} : { toolSearchPageSize: config.toolSearchPageSize },
+    ...config.toolSearchMaxBytes === undefined ? {} : { toolSearchMaxBytes: config.toolSearchMaxBytes },
   })
   // Sections at one order sort by name, so `tencent-docs` follows every `mcp…` server section.
   ctx.systemPrompt.section({

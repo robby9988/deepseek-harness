@@ -18,7 +18,7 @@ import type {
   RequestErrorAction,
 } from '@deepseek-ai/dsh-agent'
 import { AgentModel, agentEvents, assembleContextFor } from '@deepseek-ai/dsh-agent'
-import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall, ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import {
   LlmError,
   createAssistantMessage,
@@ -39,6 +39,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ReactLoopInbox, type InboxProjectionState } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
+import { AttemptPrefetcher } from './prefetch.ts'
 
 /** Projected facts consumed by this driver; registration stays with the factory. */
 interface LoopProjections {
@@ -419,6 +420,17 @@ export class ReactLoopAgent implements Agent {
     return true
   }
 
+  private prefetchToolCall(prefetcher: AttemptPrefetcher, toolStep: ToolStep, block: ToolCallBlock): void {
+    const definition = this.loopCtx.tools.get(block.name, this)
+    if (definition?.accessMode !== 'read' || !toolStep.declares(definition)) return
+    const warm = definition.prefetch?.bind(definition)
+    if (warm === undefined) return
+    const args: unknown = JSON.parse(block.arguments)
+    if (args !== null && typeof args === 'object' && !Array.isArray(args)) {
+      prefetcher.offer(block.id, signal => warm(deepFreeze(args), signal))
+    }
+  }
+
   private async step(decision: Extract<PreparedStep, { kind: 'enter' }>): Promise<StepEndReason | null> {
     /* v8 ignore next -- private callers establish the running phase before executing a step */
     if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": step outside running phase`)
@@ -466,6 +478,7 @@ export class ReactLoopAgent implements Agent {
         step,
         (frame) => { this.dispatch.emit('agent/assistant-stream', { frame }) },
       )
+      await using prefetcher = this.loopCtx.agentLoop.config.toolPrefetch ? new AttemptPrefetcher(signal) : undefined
       let started = false
       try {
         const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request)
@@ -475,6 +488,13 @@ export class ReactLoopAgent implements Agent {
         for await (const chunk of stream) {
           signal.throwIfAborted()
           live.push(chunk)
+          if (prefetcher !== undefined && chunk.type === 'block-end' && chunk.block.type === 'tool-call') {
+            try {
+              this.prefetchToolCall(prefetcher, decision.toolStep, chunk.block)
+            } catch (_invalidWarmup) {
+              // The ordinary batch reports tool lookup and argument errors.
+            }
+          }
         }
         signal.throwIfAborted()
       } catch (error: unknown) {
@@ -522,6 +542,7 @@ export class ReactLoopAgent implements Agent {
       try {
         const finish = live.finish
         if (finish.kind === 'error' || finish.kind === 'aborted') {
+          prefetcher?.dispose()
           live.settle(
             'assistant/attempt',
             () => this.session.append('assistant/attempt', { turn, step, stream: live.stream }).seq,

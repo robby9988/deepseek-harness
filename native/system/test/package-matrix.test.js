@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { verifyPlatformBinaries } from '../scripts/repo.mjs';
 
-test('the real Landlock subpath imports without platform packages or dlopen, while the root is unexported', { timeout: 120_000 }, (t) => {
+test('the independent capability subpaths import without platform packages or dlopen, while the root is unexported', { timeout: 120_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'system-landlock-entry-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }), { timeout: 120_000 });
   const entry = fileURLToPath(new URL('../packages/entry/', import.meta.url));
@@ -28,11 +28,19 @@ test('the real Landlock subpath imports without platform packages or dlopen, whi
     try {
       process.dlopen = () => {
         dlopenCalls++;
-        throw new Error('Landlock import attempted dlopen');
+        throw new Error('A capability import attempted dlopen');
       };
       const api = await import('@deepseek-ai/node-addon-system/landlock-run');
       assert.equal(api.LAUNCHER_BIN, 'landlock-run');
       assert.deepEqual(api.grantArgs({}), []);
+      const flock = await import('@deepseek-ai/node-addon-system/flock');
+      const uia = await import('@deepseek-ai/node-addon-system/uia');
+      const capture = await import('@deepseek-ai/node-addon-system/capture');
+      assert.equal(typeof flock.tryLockExclusive, 'function');
+      assert.equal(typeof uia.UiaSession, 'function');
+      assert.equal(typeof capture.captureSupported, 'function');
+      assert.equal(typeof capture.captureWindow, 'function');
+      if (process.platform !== 'win32') assert.equal(capture.captureSupported(), false);
       assert.equal(dlopenCalls, 0);
       await assert.rejects(import('@deepseek-ai/node-addon-system'), {
         code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
@@ -103,7 +111,7 @@ test('accepts the Linux static launcher format', (t) => {
 });
 
 for (const [name, change, expected] of [
-  ['unknown platform', (f) => { f.manifest.os = ['win32']; }, /os\/cpu/],
+  ['unknown platform', (f) => { f.manifest.os = ['freebsd']; }, /os\/cpu/],
   ['mismatched platform', (f) => { f.spec.platform = 'linux-arm64'; }, /disagrees/],
   ['path outside bin', (f) => { f.binary.path = '../system.node'; }, /inside bin/],
   ['duplicate binary', (f) => { f.spec.binaries.push({ ...f.binary }); }, /duplicate/],
@@ -154,33 +162,35 @@ test('rejects a symbolic-link payload', { skip: process.platform === 'win32' }, 
   assert.throws(() => verifyPlatformBinaries(f.dir), /not a regular file/);
 });
 
-test('entry prepack rejects a missing exported flock file even when the Landlock entry exists', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'system-entry-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(dir, 'lib'));
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
-    name: 'entry-fixture',
-    exports: {
-      './landlock-run': { types: './lib/index.d.ts', default: './lib/index.js' },
-      './flock': { types: './lib/flock.d.ts', default: './lib/flock.js' },
-    },
-  }));
-  for (const file of ['index.js', 'index.d.ts', 'flock.d.ts']) fs.writeFileSync(path.join(dir, 'lib', file), '');
-  const script = fileURLToPath(new URL('../scripts/verify-entry-lib.mjs', import.meta.url));
-  const options = {
-    cwd: dir,
-    encoding: 'utf8',
-    timeout: 120_000,
-    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/KEY|TOKEN|SECRET|PASSWORD/i.test(key))),
-  };
-  const missing = spawnSync(process.execPath, [script], options);
-  assert.equal(missing.error, undefined);
-  assert.equal(missing.signal, null);
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /lib\/flock\.js/);
-  fs.writeFileSync(path.join(dir, 'lib/flock.js'), '');
-  const complete = spawnSync(process.execPath, [script], options);
-  assert.equal(complete.error, undefined);
-  assert.equal(complete.signal, null);
-  assert.equal(complete.status, 0, complete.stderr);
-});
+for (const capability of ['flock', 'capture']) {
+  test(`entry prepack rejects a missing exported ${capability} file even when the Landlock entry exists`, (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'system-entry-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(dir, 'lib'));
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+      name: 'entry-fixture',
+      exports: {
+        './landlock-run': { types: './lib/index.d.ts', default: './lib/index.js' },
+        [`./${capability}`]: { types: `./lib/${capability}.d.ts`, default: `./lib/${capability}.js` },
+      },
+    }));
+    for (const file of ['index.js', 'index.d.ts', `${capability}.d.ts`]) fs.writeFileSync(path.join(dir, 'lib', file), '');
+    const script = fileURLToPath(new URL('../scripts/verify-entry-lib.mjs', import.meta.url));
+    const options = {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 120_000,
+      env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !/KEY|TOKEN|SECRET|PASSWORD/i.test(key))),
+    };
+    const missing = spawnSync(process.execPath, [script], options);
+    assert.equal(missing.error, undefined);
+    assert.equal(missing.signal, null);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, new RegExp(`lib/${capability}\\.js`));
+    fs.writeFileSync(path.join(dir, 'lib', `${capability}.js`), '');
+    const complete = spawnSync(process.execPath, [script], options);
+    assert.equal(complete.error, undefined);
+    assert.equal(complete.signal, null);
+    assert.equal(complete.status, 0, complete.stderr);
+  });
+}

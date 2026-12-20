@@ -37,9 +37,19 @@ kind: "package-reference"
 
 `watch(target, changed, signal)` 报告单个文件或目录直接子项的失效通知。观察就绪后，它返回调用方必须等待完成的异步关闭函数。signal 取消初始化；不支持监听的提供方直接拒绝，不使用轮询。
 
+### 可选检查点能力
+
+`supportsCheckpoints` 表示挂载的提供方是否已启用恢复能力。`captureChanges(owner, action)` 在稳定所有者对象下对变更分组，返回 `{ value, checkpoint? }`；不支持的提供方执行回调，但不创建历史。`listCheckpoints(owner)` 只公开该所有者的摘要，包括不透明 ID、受影响路径、原始逻辑字节数、创建时间与 `ready` 或 `unknown` 状态。`rollbackCheckpoint(owner, id, signal, sandboxPolicy)` 请求显式恢复；默认的不支持实现以 `FS_CHECKPOINT_UNAVAILABLE` 拒绝。保留策略、字节上限与存储方案由 [`fs-local`](../fs-local/README.zh.md#optional-file-recovery) 说明。
+
+回调失败不意味着自动回滚：已修改的文件仍可能保留在该所有者的历史中。提供方在恢复前检查所有受影响文件的变更后版本，并依据当前沙箱策略重新授权。预检查冲突以 `FS_CHECKPOINT_CONFLICT` 拒绝；顺序恢复开始后停止，则返回 `status: partial`、已恢复路径，以及失败路径的稳定错误码。调用方必须报告该部分效果，并在继续执行带版本防护的编辑前重新读取已恢复文件。此能力不会使多文件变更或恢复成为原子操作。
+
 -----
 
 <a id="understand-the-implementation"></a>
+## 可选伴生元数据
+
+提供方可选择支持 `supportsCompanionMetadata`、`readCompanionMetadata` 和 `writeCompanionMetadata`。基类报告不支持，并以 `FS_METADATA_UNAVAILABLE` 拒绝调用。记录仅包含可选的 `summary` 与 `indexId`；读取区分 `absent`、`stale` 和 `present`，过期记录不返回描述内容。写入接受版本防护与当前沙箱策略，传入 `null` 清空记录。提供方不得创建不存在的主文件。元数据是可丢弃缓存，不是可信指令，也不属于字节检查点历史。`fs-local` 提供有界 NTFS 数据流，`tool-fs` 提供可选 `file_metadata` 消费工具。
+
 ## 理解实现
 
 <details>
@@ -122,6 +132,7 @@ kind: "package-reference"
 - 字面量编辑、补丁与移动要求 UTF-8 文本；删除也接受二进制普通文件，并对其返回 `before: null`。
 - **字节写入没有 diff 基础。** `writeBytes` 只返回操作类型与产生的版本，需要旧内容的调用方须自行先读。无法存储任意字节的后端保留基类拒绝，而不是把写入降级。
 - 移动是两个效果而非一个事务：`sourceDeleted: false` 表示目标已发布、源仍存在。
+- 检查点是由提供方负责的可选能力。消费方必须检查 `supportsCheckpoints`；不得从此 API 推断持久恢复、Shell 或应用写入捕获，以及多文件事务保证。
 - 已解析目标会跟随符号链接；拒绝符号链接源的调用方在 `resolve` 前使用 `lstat`。复制和递归目录操作不在此 API 范围内。
 - **没有 I/O deadline**：该 seam 不启动超时；取消只是每个原语上尽力而为的可选 `AbortSignal`（见[fs 能力族立场](../README.zh.md)）。
 - **先解析后操作使远程后端每次工具调用需要两次往返**：折叠或缓存解析由这种后端自行决定。

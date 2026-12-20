@@ -30,6 +30,8 @@ import type { McpOAuthConfig } from './oauth-options.ts'
 import type {} from '@deepseek-ai/dsh-tools'
 
 export { createMcpToolDefinition } from './tools.ts'
+export { McpToolDirectory, McpCatalogError } from './catalog.ts'
+export type { McpCatalogConfig, McpCatalogServer, McpCatalogSearch, McpCatalogToolSchema, McpCatalogErrorCode, McpToolSearchPage } from './catalog.ts'
 export { McpLocalError, McpToolError } from './diagnostic.ts'
 export type { McpLocalErrorCode, McpToolErrorCode } from './diagnostic.ts'
 export type { McpResult, McpToolDefinitionOptions } from './tools.ts'
@@ -84,16 +86,26 @@ export interface StdioConfig {
   closeTimeoutMs: number
   /** Resolve `${credential:…}` in transport strings at runtime and redact resolved values from diagnostics (default false). */
   expandTemplates: boolean
-  /** Fail plugin activation when the initial connection or tool synchronization fails. */
+  /** In eager mode, fail activation when the initial connection or tool synchronization fails. */
   failOnStartupError: boolean
   /** Maximum UTF-8 bytes of attributed server instructions (default 32768). */
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
-  /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
+  /** Start transport immediately (`eager`) or wait for the explicit connect tool (`on-demand`, default `eager`). */
+  connectionMode: 'eager' | 'on-demand'
+  /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
   catalogDescriptionMaxLength: number
+  /** Maximum tools returned by one search page (default 20). */
+  toolSearchPageSize: number
+  /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
+  toolSearchMaxBytes: number
+  /** Maximum age in milliseconds of metadata reused on reconnect; 0 disables reuse (default 0). */
+  toolMetadataCacheTtlMs: number
+  /** Maximum UTF-8 bytes of serialized tool metadata retained for reconnects (default 1048576). */
+  toolMetadataCacheMaxBytes: number
 }
 
 /** Config for connecting to an MCP server over Streamable HTTP (SSE). */
@@ -120,16 +132,26 @@ export interface StreamableHttpConfig {
   closeTimeoutMs: number
   /** Resolve `${credential:…}` in transport strings at runtime and redact resolved values from diagnostics (default false). */
   expandTemplates: boolean
-  /** Fail plugin activation when the initial connection or tool synchronization fails. */
+  /** In eager mode, fail activation when the initial connection or tool synchronization fails. */
   failOnStartupError: boolean
   /** Maximum UTF-8 bytes of attributed server instructions (default 32768). */
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
-  /** `on-demand` lists the server's tools for agents to load instead of registering them (default `eager`). */
-  toolLoading: 'eager' | 'on-demand'
-  /** Maximum characters of each tool's summary in an on-demand server's prompt catalog (default 160). */
+  /** Start transport immediately (`eager`) or wait for the explicit connect tool (`on-demand`, default `eager`). */
+  connectionMode: 'eager' | 'on-demand'
+  /** `on-demand` lists tools in the prompt; `search` discovers them in bounded pages before loading (default `eager`). */
+  toolLoading: 'eager' | 'on-demand' | 'search'
+  /** Maximum characters of each tool summary in prompt catalogs and search pages (default 160). */
   catalogDescriptionMaxLength: number
+  /** Maximum tools returned by one search page (default 20). */
+  toolSearchPageSize: number
+  /** Maximum UTF-8 bytes in a complete serialized search page (default 16384). */
+  toolSearchMaxBytes: number
+  /** Maximum age in milliseconds of metadata reused on reconnect; 0 disables reuse (default 0). */
+  toolMetadataCacheTtlMs: number
+  /** Maximum UTF-8 bytes of serialized tool metadata retained for reconnects (default 1048576). */
+  toolMetadataCacheMaxBytes: number
 }
 
 /** Configuration for one stdio or Streamable HTTP MCP server. */
@@ -141,12 +163,12 @@ export const Config = z.union([StdioSchema, StreamableHttpSchema]) as z<ConfigIn
 // ---- Plugin apply ----
 
 /**
- * Connect one MCP server and publish its initial tool generation before activation.
+ * Activate one MCP server, connecting eagerly or publishing its first-use control.
  * This entry remains explicitly `async`: Cordis treats a prototype-bearing
  * ordinary function as a constructor, whose returned Promise is not startup work.
  * @param ctx - plugin context carrying the tool registry.
  * @param config - resolved transport and server namespace configuration.
- * @returns startup readiness after connection and initial tool discovery settle.
+ * @returns activation readiness: the first attempt in eager mode, or the idle control in on-demand mode.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
   if (hasOAuthWithAuthorizationHeader(config)) {
@@ -197,7 +219,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const dispose = (): Promise<void> => stopping ??= connection.dispose()
   // Cordis announces unload before awaiting an unfinished apply(). Closing
   // the transport here releases startup requests that are still awaiting a reply.
-  // oxlint-disable-next-line typescript/no-misused-promises -- Cordis contains observer failures; the effect also awaits this promise.
   ctx.on('internal/plugin', (fiber) => {
     if (fiber !== ctx.fiber || fiber.uid !== null) return
     return dispose()
@@ -205,11 +226,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.effect(() => dispose, 'mcp-client.connection')
   registerServerContext(ctx, config.serverName, connection)
 
-  // Block plugin activation on the initial connection + tool discovery so
-  // Cordis consumers observe the tools immediately after the fiber activates.
-  // When failOnStartupError is true, a failed initial attempt rejects the
-  // fiber (Cordis rolls it back); otherwise the error is logged and the
-  // supervisor applies its reconnect or credential-wait policy.
+  // Eager activation waits for initial discovery and may reject the Fiber.
+  // On-demand activation exposes an idle control; later attempts follow the supervisor's recovery policy.
   const outcome = await connection.ready
   if (outcome.error !== undefined && config.failOnStartupError) {
     throw new Error(`mcp-client(${config.serverName}): initial connection or tool synchronization failed`, { cause: outcome.error })

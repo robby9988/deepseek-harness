@@ -1,0 +1,16 @@
+# Only inference is deterministic; the shipped CLI records real tools and approvals.
+- id: llm-deepseek
+  disabled: true
+
+- id: plugin-package-inventory-deepseek
+  disabled: true
+
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: deepseek-official
+    model: deepseek-v4-flash
+
+- insert:
+    - id: windows-uia-model-fixture
+      name: '../../../packages/connector/windows-desktop/tests/fixtures/uia/model.ts'

@@ -1,0 +1,13 @@
+version: 1
+scenario: windows-uia
+profile: headless
+composition: windows-uia
+recording: authored
+permission: workspace-write
+environment:
+  DEEPSEEK_API_KEY: ''
+header:
+  class: windows-uia
+  pin: true
+workspace:
+  final: true

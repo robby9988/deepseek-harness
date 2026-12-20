@@ -37,6 +37,20 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** Optional tool diagnostics and batch execution optimizations; all are disabled when omitted. */
+export interface Config {
+  /** Removed; choose a native or PTC root registry instead. */
+  mode?: never
+  /** Removed; configure the PTC root registry instead. */
+  maxParallelSubCalls?: never
+  /** Emit scoped `tools/metrics` events for completed pipeline calls. Disabled when omitted. */
+  executionMetrics?: boolean
+  /** Schedule sibling calls using their resource declarations. Disabled when omitted. */
+  resourceScheduling?: boolean
+  /** Share identical in-flight prepared reads within one batch. Disabled when omitted. */
+  singleflight?: boolean
+}
+
 /** One restriction compiled at registration for repeated lookup. */
 interface CompiledToolRestriction {
   readonly allow?: ReadonlySet<string>
@@ -112,9 +126,12 @@ class GuardLayer {
  */
 export class ToolsService extends Service implements ToolRegistry {
   static inject = ['systemPrompt']
-  static Config = z.object({
+  static Config: z<Config> = z.object({
     mode: z.never().description('Removed. Mount a native or PTC root tool registry instead.'),
     maxParallelSubCalls: z.never().description('Moved to the PTC tool registry configuration.'),
+    executionMetrics: z.boolean().default(false).description('Emit process-local tool pipeline timing events.'),
+    resourceScheduling: z.boolean().default(false).description('Schedule sibling tool calls using declared read/write resources.'),
+    singleflight: z.boolean().default(false).description('Share identical active prepared reads within one tool batch.'),
   })
 
   /** Emit `tools/change` from this service's own context, which outlives a caller that unloads. */
@@ -138,7 +155,7 @@ export class ToolsService extends Service implements ToolRegistry {
     getAll: scope => listToolCandidates(this.visible(scope)),
   }
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, readonly config: Config = {}) {
     super(ctx, 'tools')
     ctx.systemPrompt.tools(({ scope, toolStep }) => {
       const declared = toolStep !== undefined && toolStep.agent === scope
@@ -421,14 +438,14 @@ export class ToolsService extends Service implements ToolRegistry {
    * registered directly in a root skips the scope's conflict check, so another
    * definition registered under its name through `ctx.tools` is accepted and
    * the next `ctx.tools.getAll()` throws. Selecting or unloading a root emits
-   * `tools/change`; an observer that throws fails the selection, which
-   * restores the scope's earlier selection, or none, and emits `tools/change`
-   * again.
+   * `tools/change`; every observer runs, and an observer that throws fails the
+   * selection, which restores the scope's earlier selection, or none, and
+   * emits `tools/change` again.
    * @param registry - initialized root owned by the contributing plugin.
    * @returns the effect disposer. Unloading leaves the selection unavailable until it is replaced.
    * @throws Error when the calling scope already has a live root.
    * @throws ToolCompositionError when the root's own entries conflict with the registrations, or when the root reads `ctx.tools`.
-   * @throws the error a `tools/change` observer throws for the selection.
+   * @throws an `AggregateError` whose `errors` holds the observer failures when a `tools/change` observer fails the selection.
    */
   setRoot(registry: ToolRegistry): () => void {
     const scope = scopeOf(this.ctx)
@@ -521,7 +538,7 @@ export class ToolsService extends Service implements ToolRegistry {
           : exec.toolStep.declarations.filter(entry => this.callRoot(() => root.get(entry.name, exec.agent)) === entry)
         return new ToolNotFoundError(exec.name, [...new Set(callable.map(entry => entry.name))])
       },
-    })
+    }, this.config)
     return executeToolBatch(input, pipeline)
   }
 
@@ -562,6 +579,7 @@ export * from './registry.ts'
 export * from './schema.ts'
 export * from './json-schema.ts'
 export * from './presentation.ts'
+export type { ToolExecutionMetrics, ToolExecutionPhases } from './metrics.ts'
 export type { ToolStep } from './step.ts'
 export type { AgentToolRegistry } from './agent-tools.ts'
 export type { NativeToolRegistry } from './native-registry.ts'

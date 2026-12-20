@@ -71,7 +71,7 @@ ctx.tools.register(defineTool({
 
 `ctx.tools` 与每个根注册表都实现 `ToolRegistry`：`register(tool)`、`include(registry)`、`get(name, scope?)` 和 `getAll(scope?)`。`include()` 在每次查询时读取另一个注册表的条目，并返回该引入的 disposer；来源注册表仍拥有其定义。来源的 `getAll()` 可能在同一名称下列出多个定义，因此引入它的注册表通过 `get()` 解析每个名称，或把重复的名称视为冲突。`ctx.tools` 上的注册或引入会送达其作用域选中的根注册表，以及下级作用域选中的根注册表，包括稍后加载的根注册表：较近的注册与引入会遮蔽较远的注册与引入；一个作用域以同一名称提供两个不同定义时，以 `INVALID_TOOL_COMPOSITION` 失败。稍后出现的冲突（例如被引入的注册表为某个 Agent 添加第二个定义，或被引入的注册表读取 `ctx.tools`）会使触及该冲突的查找失败；在批次中只有受影响的调用会失败，其结果告诉模型该工具配置错误，部署日志记录失败的消息；失败是歧义时，该消息会点名相互冲突的定义。`ctx.tools.get()` 与 `getAll()` 按查看方作用域返回选中的根注册表的条目：原生根注册表下是每个可见工具，PTC 根注册表下只有 `run_code`。没有可用的根注册表时，它们与 `execute()` 一样抛出 `TOOL_REGISTRY_UNAVAILABLE`。
 
-`ctx.tools.setRoot(registry)` 为发起调用的作用域安装根注册表，并把其各作用域看到的注册项交给它；不带作用域的调用安装部署默认值。Agent 使用最近的根注册表，每个作用域只允许一个。根注册表不得引入或读取 `ctx.tools`；这样的读取会以 `INVALID_TOOL_COMPOSITION` 失败：要么在 `setRoot()` 中失败，此时该作用域保留先前的选择；要么在之后触及该读取的查找或调用中失败。请通过 `ctx.tools` 注册工具：直接注册到根注册表的工具会跳过作用域的冲突检查，因此之后通过 `ctx.tools` 以同一名称注册另一个定义也会被接受，而下一次 `ctx.tools.getAll()` 会抛出异常。卸载后再次被选中的根注册表仍只保留对注册项的一次引入。选中或卸载根注册表都会发出 `tools/change`；抛出异常的观察者会使这次选择失败；选择失败时会恢复先前的选择，并再次发出 `tools/change`。卸载后的根注册表仍保持选中，但处于不可用状态，因此在安装替代根注册表之前，查找、新批次与提示词组装都会以 `TOOL_REGISTRY_UNAVAILABLE` 失败；已接纳的批次仍通过其根注册表结算。挂载一个根注册表插件：
+`ctx.tools.setRoot(registry)` 为发起调用的作用域安装根注册表，并把其各作用域看到的注册项交给它；不带作用域的调用安装部署默认值。Agent 使用最近的根注册表，每个作用域只允许一个。根注册表不得引入或读取 `ctx.tools`；这样的读取会以 `INVALID_TOOL_COMPOSITION` 失败：要么在 `setRoot()` 中失败，此时该作用域保留先前的选择；要么在之后触及该读取的查找或调用中失败。请通过 `ctx.tools` 注册工具：直接注册到根注册表的工具会跳过作用域的冲突检查，因此之后通过 `ctx.tools` 以同一名称注册另一个定义也会被接受，而下一次 `ctx.tools.getAll()` 会抛出异常。卸载后再次被选中的根注册表仍只保留对注册项的一次引入。选中或卸载根注册表都会发出 `tools/change`；全部观察者都会执行，抛出异常的观察者会使这次选择失败；选择失败时会恢复先前的选择，并再次发出 `tools/change`。卸载后的根注册表仍保持选中，但处于不可用状态，因此在安装替代根注册表之前，查找、新批次与提示词组装都会以 `TOOL_REGISTRY_UNAVAILABLE` 失败；已接纳的批次仍通过其根注册表结算。挂载一个根注册表插件：
 
 ```yaml
 - name: '@deepseek-ai/dsh-tools'
@@ -96,6 +96,41 @@ ctx.tools.register(defineTool({
 `ctx.tools.guard(guard)` 在可扩展的 `tools/pre-execute` waterfall（瀑布式事件）之后注册单调同步守卫：返回的理由会拒绝调用，后续监听器无法把该拒绝重新变为允许。流水线事件给插件更多控制——`tools/pre-execute` 决定允许／拒绝／询问，`tools/execute` 为超时或重试包装分发，`tools/post-execute` 检查或替换结果，`tools/result` 观测冻结的最终结果。
 
 工具的 `projectContent` 在执行后策略之前安装执行期间准备的图文内容。策略仍可替换或阻止这些内容；`finalizeContent` 保留为策略之后的最终内容处理。
+
+### 调度同批次资源
+
+在 `dsh-tools` 配置中设置 `resourceScheduling: true`，即可依据定义中的 `accessMode` 和可选的 `lockKeys(args)` 调度同批次调用。默认值为 `false`，保留 `isConcurrencySafe` 调度方式。显式声明的读取可以并发；访问同一资源的调用在任意一方写入时互斥。不同资源集合可在现有批次并发上限内并发。资源键由工具作者负责：必须包含执行环境的命名空间，并覆盖别名和所有受影响资源。执行器不会从参数名推断路径。缺失或空的键集合覆盖全部资源；全局写入及分类器失败仍作为独占屏障。未声明访问元数据的原有并行工具以读取模式覆盖全部资源。
+
+资源锁由单次 `ctx.tools.execute()` 批次持有，并持续到有序执行后策略、结果最终处理和结果提交完成。冲突请求保持准入顺序；互不相关的请求可以越过受阻请求。取消会移除等待中的请求，并在释放锁之前等待已启动的工作结束。锁不协调不同批次、Agent 或嵌套 PTC 程序调用。工具可用性、审批、守卫和原始结果顺序仍然有效。[批次所有权决策](../../../.agents/notes/implemented/architecture/2026-12-06-batch-resource-scheduling.zh.md)解释了这些限制。
+
+<a id="share-prepared-reads"></a>
+### 共享准备后的读取
+
+设置 `singleflight: true` 可合并单个根批次内相同且仍在执行的读取，默认值为 `false`。符合条件的定义声明 `accessMode: 'read'` 和 `prepareRead(args, exec)`，独立校验和准备每个调用。返回 `undefined` 时为该调用运行 `execute`，返回 `PreparedToolRead` 时共享其读取操作。准备结果的 scope 标识捕获的提供方或权限所有者，其键包含工作目录等已解析输入。其 `run(signal)` 返回与 `execute` 相同的规范值，执行时不使用调用身份，也不产生调用方专属的副作用。
+
+每次调用保留自己的策略、执行包装层、输出校验、渲染、最终结果和指标。最后一个未取消的参与者取消时，共享读取收到取消信号；每个参与者都会等待该读取的工作完全结束，包括自身已经取消的情况。已完成的值和失败均不缓存，新调用不会加入正在取消的读取。只有本来就允许并发的调用才可能命中。共享不跨越批次或 PTC 程序调用。`glob` 工具将工作目录准备与可共享的搜索读取分离；记录文件观察状态的工具保留普通执行路径。
+
+<a id="execution-metrics"></a>
+### 测量工具执行
+
+在 `dsh-tools` 插件配置中设置 `executionMetrics: true`，即可在流水线调用结算后接收 `tools/metrics(metrics)`。流水线在准备每次调用时开始计时。默认值为 `false`，此时会跳过计时对象的分配和时钟读取。监听器采用与其他工具事件相同的 Agent 作用域过滤。每条记录及其阶段耗时均被冻结。注册表会报告监听器失败，工具结果和后续监听器的执行均不受影响。
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `executionMetrics` | `false` | 为已完成的流水线调用发出进程内计时事件。 |
+
+各项测量划分单次调用内经过的墙钟时间。异步等待计入当前阶段；输出校验与渲染不会重复计入外层分发或策略区间。
+
+| `phasesMs` 中的阶段 | 测量区间 |
+|---|---|
+| `prepare` | 定义查找与无损参数快照；工具自身的 schema 校验仍计入 `dispatch`。 |
+| `policy` | 执行前后策略、审批等待与执行守卫。 |
+| `dispatch` | 执行包装层与工具主体，包括提供方准备及主体内的 I/O。 |
+| `finalize` | 流水线输出校验、渲染、内容转换与结果实体化。 |
+| `settlementWait` | 流水线阶段之间的时间，包括等待较早调用按模型顺序结算。 |
+| `total` | 从进入准备阶段到最终结果被冻结，截止于结果及指标观察者运行前。 |
+
+载荷包含调用身份与结果状态，不含参数或结果值。指标既不持久化到 Session，也不进入模型请求。调度器在准备前跳过的调用不发出指标；准备前的等待不计入 `total`。提供方准备与 spill 没有独立计时器，其耗时归入实际执行该工作的流水线阶段。可复现工作负载见[工具执行基线](../../../benchmarks/tool-execution/README.zh.md)，归因与校准限制见[测量决策](../../../.agents/notes/implemented/testing/2026-12-06-tool-execution-baseline.zh.md)。
 
 ### Host 展示描述
 
@@ -126,7 +161,10 @@ ctx.tools.register(defineTool({
 - [`src/native-registry.ts`](src/native-registry.ts) — `NativeToolRegistry`，其条目是可由模型调用的工具。
 - [`src/pipeline.ts`](src/pipeline.ts) — 共享的 `prepare`、`dispatch`、`complete` 阶段、阶段结果类型与批次入口。
 - [`src/batch.ts`](src/batch.ts) — 并发调度、结果顺序与可选 Session 日志.
+- [`src/resource-lock.ts`](src/resource-lock.ts) — 同批调用的原子读写租约。
+- [`src/singleflight.ts`](src/singleflight.ts) — 活跃的准备后获取与参与调用的取消。
 - [`src/events.ts`](src/events.ts) — 共享执行策略事件.
+- [`src/metrics.ts`](src/metrics.ts) — 可选的耗时测量与不可变指标类型。
 - [`src/schema.ts`](src/schema.ts) — 类型化工具定义与面向模型的 schema 投影。
 - [`src/json-schema.ts`](src/json-schema.ts) — 支持的 JSON Schema 校验.
 - [`src/presentation.ts`](src/presentation.ts) — 工具卡片呈现意图.
@@ -142,7 +180,7 @@ ctx.tools.register(defineTool({
 <a id="extension-points"></a>
 ### 扩展点
 
-工具插件调用 `ctx.tools.register()`，其 schema 经由选中的根注册表流入提示词组装。`tools/pre-execute` 是可重排的允许／拒绝／询问门禁；`ctx.tools.guard()` 在其后添加单调的拥有方策略；`tools/execute` 为超时、重试或指标包装规范化后的规范分发；`tools/post-execute` 可以替换内容或值、通过反馈阻止，或附加有序上下文；`tools/result` 观测不可变的最终结果。MCP 服务器发现工具后，用服务器的 schema 调用 `ctx.tools.register()`。
+工具插件调用 `ctx.tools.register()`，其 schema 经由选中的根注册表流入提示词组装。`tools/pre-execute` 是可重排的允许／拒绝／询问门禁；`ctx.tools.guard()` 在其后添加单调的拥有方策略；`tools/execute` 为超时、重试或指标包装规范化后的规范分发；`tools/post-execute` 可以替换内容或值、通过反馈阻止，或附加有序上下文；`tools/result` 观测不可变的最终结果。可选的 `tools/metrics` 事件公开流水线耗时。MCP 服务器发现工具后，用服务器的 schema 调用 `ctx.tools.register()`。
 
 </details>
 

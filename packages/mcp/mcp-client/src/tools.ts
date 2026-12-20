@@ -27,10 +27,29 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { describeError, McpLocalError, mcpRequestError, McpToolError } from './diagnostic.ts'
 import type { McpToolRegistrar } from './status.ts'
 import type { McpToolLoader } from './tool-loading.ts'
+import type { McpCatalogSource } from './catalog-source.ts'
+
+/** Short-lived, connection-instance-owned snapshot of MCP tool metadata. */
+export interface McpToolMetadataCache {
+  /** Invalidation generation captured before a remote list request. */
+  readonly revision: number
+  /** Return the current snapshot when it is still within its TTL. */
+  get(): readonly Tool[] | undefined
+  /** Store a successfully published list only if no invalidation followed its request. */
+  set(tools: readonly Tool[], revision: number): void
+  /** Invalidate the snapshot and any list request already in flight. */
+  clear(): void
+}
 
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
   serverName: string
+  /** Reserved public name for the explicit first-use connection control. */
+  connectName?: string
+  /** Per-instance short-lived metadata cache used on reconnect, never shared across server identities. */
+  metadataCache?: McpToolMetadataCache
+  /** Bypass the metadata cache for a tools/list_changed notification. */
+  refreshMetadata?: boolean
   toolCallTimeoutMs: number
   /** Generation cancellation combined with each tool execution's signal. */
   signal: AbortSignal
@@ -43,6 +62,8 @@ export interface ToolBridgeOptions {
   redact?: (text: string) => string
   /** On-demand loading: the generation is published to this loader instead of the tool registry. */
   loader?: McpToolLoader
+  /** Optional metadata publication owned by the same connection generation. */
+  catalog?: McpCatalogSource
   /** Registers the generation's tools and records them for the instance's status handle. */
   registrar: McpToolRegistrar
   /** Supervised connection: lets a call the server refused for its session be sent once more after the reconnect. */
@@ -170,8 +191,8 @@ export function publicToolName(serverName: string, rawName: string): string {
  *    (network error or duplicate raw name) rejects
  *    and leaves the previous generation registered untouched.
  * 2. Swap: dispose the previous generation, register the new one; an
- *    on-demand server publishes it to its loader, which registers only the
- *    loader tool and the tools agents loaded. A registry
+ *    deferred server publishes it to its loader, which registers the
+ *    discovery controls and the tools agents loaded. A registry
  *    conflict here can only mean a foreign registration squats on this
  *    server's `mcp__<serverName>__` namespace — the partial generation is
  *    rolled back (zero tools from this server), logged, and rejected so the
@@ -200,9 +221,15 @@ export async function syncTools(
   // Phase 1: fetch and build the next generation without touching the registry.
   const definitions = new Map<string, { rawName: string; definition: ToolDefinition }>()
   const sends = new Map<string, McpToolSend>()
-  const response = client.getServerCapabilities()?.tools === undefined
+  const hasTools = client.getServerCapabilities()?.tools !== undefined
+  if (opts.refreshMetadata === true || !hasTools) opts.metadataCache?.clear()
+  const revision = opts.metadataCache?.revision
+  const cached = hasTools && opts.refreshMetadata !== true ? opts.metadataCache?.get() : undefined
+  const response = !hasTools
     ? { tools: [] }
-    : await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.signal })
+    : cached === undefined
+      ? await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.signal })
+      : { tools: [...cached] }
   const outputValidators = new AjvJsonSchemaValidator()
   for (const tool of response.tools) {
     const publicName = publicToolName(opts.serverName, tool.name)
@@ -211,8 +238,16 @@ export async function syncTools(
         `mcp-client(${opts.serverName}): server listed tool "${tool.name}" more than once — invalid tool list`,
       )
     }
+    if (publicName === opts.connectName) {
+      ctx.logger.warn(`mcp-client(${opts.serverName}): server tool "${tool.name}" is not offered because its name is reserved for connection control`)
+      continue
+    }
     if (publicName === opts.loader?.name) {
       ctx.logger.warn(`mcp-client(${opts.serverName}): server tool "${tool.name}" is not offered because its name is the on-demand loader's`)
+      continue
+    }
+    if (publicName === opts.loader?.searchName) {
+      ctx.logger.warn(`mcp-client(${opts.serverName}): server tool "${tool.name}" is not offered because its name is the discovery tool's`)
       continue
     }
     // The bridge checks structured output itself: the SDK reports its local check as a
@@ -276,6 +311,7 @@ export async function syncTools(
   // publish. The listing above is the slow await an abandonment can overtake;
   // state is published at its commit point or not at all.
   if (!eligible()) return previous
+  opts.catalog?.clear()
   for (const dispose of previous.values()) dispose()
   const disposers: ToolDisposers = new Map()
   try {
@@ -295,7 +331,13 @@ export async function syncTools(
     ctx.logger.error(`mcp-client(${opts.serverName}): tool registration failed, no tools registered: ${String(error)}`)
     throw new McpToolRegistrationError('MCP tool registration failed', { cause: error })
   }
+  opts.catalog?.publish(
+    new Map([...definitions.values()].map(({ rawName, definition }) => [rawName, definition])), opts.signal, opts.loader?.discoveryTool,
+  )
   opts.recovery?.publish(sends)
+  if (cached === undefined && hasTools && revision !== undefined && eligible()) {
+    opts.metadataCache?.set(response.tools, revision)
+  }
   return disposers
 }
 

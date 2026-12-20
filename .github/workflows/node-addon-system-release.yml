@@ -41,6 +41,8 @@ jobs:
     name: ${{ matrix.package }}
     needs: matrix
     runs-on: ${{ matrix.runner }}
+    env:
+      DSH_UIA_TEST_FIXTURE: ${{ startsWith(matrix.platform, 'win32-') && format('{0}/native/system/test/bin/uia-window.exe', github.workspace) || '' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.matrix.outputs.prebuilds) }}
@@ -66,18 +68,52 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq musl-tools
 
+      - name: Install pinned Windows Rust toolchain
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pin = Select-String -Path packages/entry/native/uia/rust-toolchain.toml -Pattern '^channel\s*=\s*"([^"]+)"'
+          if ($null -eq $pin) { throw 'UIA Rust toolchain pin is missing' }
+          $toolchain = $pin.Matches[0].Groups[1].Value
+          $target = if ('${{ matrix.platform }}' -eq 'win32-arm64') { 'aarch64-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
+          rustup toolchain install $toolchain --profile minimal --target $target
+
       - name: Build native binaries
         run: pnpm build:native
+
+      - name: Verify locked Windows dependency notices
+        if: runner.os == 'Windows'
+        run: node ./scripts/generate-uia-notices.mjs --check
 
       - name: Verify binary metadata
         run: node ./scripts/verify-launcher-binary.mjs ${{ matrix.dir }}
 
-      - name: Verify the built entry and flock
+      - name: Verify the built entry and package metadata
         run: |
           pnpm build:ts
+          pnpm test:entry
+          pnpm test:packaging
+
+      - name: Verify POSIX flock behavior
+        if: runner.os != 'Windows'
+        run: |
           pnpm build:test-oracle
           pnpm test:flock
-          pnpm test:packaging
+
+      - name: Build the owned UIA test window
+        if: runner.os == 'Windows'
+        run: node ./scripts/build-test-uia.mjs
+
+      - name: UIA and capture native behavior (Node 24, built addon)
+        if: runner.os == 'Windows'
+        run: node --test --test-concurrency=1 ./test/uia-native.test.js ./test/capture-native.test.js
+
+      - name: Verify installed native bytes on their target platform
+        run: |
+          node ./scripts/pack-release.mjs .release/npm --current-platform-only
+          node ./scripts/verify-packed-install.mjs .release/npm --current-platform-only
+        env:
+          NALR_REQUIRE_LANDLOCK: ${{ runner.os == 'Linux' && '1' || '0' }}
 
       - name: Upload prebuild artifact
         uses: actions/upload-artifact@v7.0.1

@@ -7,7 +7,9 @@
 
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { packageDirs, readJson, root } from './repo.mjs';
+import { packageDirs, platformDirs, readJson, root } from './repo.mjs';
+import { uiaVersionFiles } from './uia-release-version.mjs';
+import { uiaNoticePath, uiaPlatformNotice } from './uia-notices.mjs';
 
 const bump = process.argv[2];
 
@@ -35,6 +37,10 @@ run('git', [
   'add',
   'package.json',
   'packages/*/package.json',
+  ...uiaVersionFiles,
+  path.join('packages/entry', uiaNoticePath),
+  ...platformDirs().filter(dir => readJson(path.join(root, dir, 'package.json')).os?.includes('win32'))
+    .map(dir => path.join(dir, uiaPlatformNotice)),
   '../../pnpm-lock.yaml',
 ]);
 run('git', ['commit', '-m', `release(node-addon-system): ${version}`]);
