@@ -13,6 +13,20 @@
   color: var(--dsw-alias-label-primary);
   background: transparent;
   padding: 0 14px;
+  transition: background-color var(--ds-dur-detent, 120ms) var(--ds-ease-in-out), transform var(--ds-dur-detent, 120ms) var(--ds-ease-in-out);
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+  .button:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .button:disabled {

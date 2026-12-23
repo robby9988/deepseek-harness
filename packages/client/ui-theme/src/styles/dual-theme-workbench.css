@@ -1,0 +1,179 @@
+/* Dual-Theme Workbench Canon: Oxford Monograph (Light: warm cotton paper + Prussian
+   deep blue ink & accents) x Machined Chassis (Dark: cold-forged graphite + crisp
+   cinnabar signal red accents). Loaded after design-platform.css and
+   gradient-shadow-text.css so all 62 client UI plugins inherit the dual-theme
+   semantics automatically. */
+
+body {
+  /* Light: Warm Cotton Paper (#F5F0E4) x Prussian Deep Blue (#1A3B7C) */
+  --dsw-static-deepseek-50: rgb(225, 234, 248);
+  --dsw-static-deepseek-100: rgb(206, 221, 244);
+  --dsw-static-deepseek-200: rgb(176, 199, 235);
+  --dsw-static-deepseek-300: rgb(130, 162, 214);
+  --dsw-static-deepseek-400: rgb(34, 74, 150);
+  --dsw-static-deepseek-450: rgb(29, 65, 136);
+  --dsw-static-deepseek-500: rgb(26, 59, 124);
+  --dsw-static-deepseek-600: rgb(19, 45, 97);
+
+  --dsw-alias-bg-base: rgb(245, 240, 228);
+  --dsw-alias-bg-layer-1: rgb(251, 248, 241);
+  --dsw-alias-bg-layer-2: rgb(253, 251, 246);
+  --dsw-alias-bg-layer-3: rgb(238, 233, 222);
+  --dsw-alias-bg-module-platform: rgb(237, 231, 218);
+
+  /* Navy-inked borders so structural lines read crisp blue-slate on warm paper. */
+  --dsw-alias-border-l1: rgba(26, 59, 124, 0.10);
+  --dsw-alias-border-l2-darkmode-thin: rgba(26, 59, 124, 0.18);
+  --dsw-alias-border-l2: rgba(26, 59, 124, 0.18);
+  --dsw-alias-border-l3: rgba(26, 59, 124, 0.28);
+  --dsw-alias-border-l4: rgba(26, 59, 124, 0.38);
+  --dsw-alias-border-selected: rgb(26, 59, 124);
+
+  /* Primary buttons, brand ink, active controls, and links all carry Prussian Deep Blue. */
+  --dsw-alias-brand-primary: rgb(26, 59, 124);
+  --dsw-alias-brand-primary-invert: rgb(26, 59, 124);
+  --dsw-alias-brand-text: rgb(26, 59, 124);
+  --dsw-alias-brand-primary-new-colorprimary-new-color: rgb(26, 59, 124);
+  --dsw-alias-button-primary-fill: rgb(26, 59, 124);
+  --dsw-alias-button-primary-hover: rgb(19, 45, 97);
+  --dsw-alias-button-info-fill: rgb(26, 59, 124);
+  --dsw-alias-button-info-hover: rgb(19, 45, 97);
+  --dsw-alias-button-ghost-active-border: rgb(26, 59, 124);
+  --dsw-alias-button-ghost-active-fill: rgba(26, 59, 124, 0.12);
+  --dsw-alias-button-ghost-active-hover: rgba(26, 59, 124, 0.18);
+  --dsw-alias-label-primary-foreground: rgb(255, 255, 255);
+  --dsw-alias-label-on-color: rgb(255, 255, 255);
+  --dsw-alias-link: rgb(26, 59, 124);
+  --dsw-alias-state-business-primary: rgb(26, 59, 124);
+  --dsw-alias-state-business-tertiary: rgb(216, 228, 247);
+  --dsw-alias-trajectory-accent: rgb(26, 59, 124);
+
+  --dsw-alias-interactive-bg-hover: rgba(26, 59, 124, 0.08);
+  --dsw-alias-interactive-bg-active: rgba(26, 59, 124, 0.15);
+  --dsw-alias-interactive-bg-hover-accent: rgba(26, 59, 124, 0.20);
+  --dsw-alias-interactive-bg-hover-danger: rgba(184, 46, 52, 0.08);
+  --dsw-alias-interactive-bg-hover-solid: rgb(225, 234, 248);
+
+  /* Deep Navy Ink typography (13.5:1 primary, 7.6:1 secondary on #F5F0E4). */
+  --dsw-alias-label-primary: rgb(20, 35, 66);
+  --dsw-alias-label-primary-bluish: rgb(26, 59, 124);
+  --dsw-alias-label-secondary: rgb(54, 74, 112);
+  --dsw-alias-label-tertiary: rgb(95, 114, 148);
+  --dsw-alias-menu-icon: rgb(26, 59, 124);
+
+  --dsw-alias-state-error-primary: rgb(184, 46, 52);
+  --dsw-alias-state-error-secondary: rgb(212, 78, 82);
+  --dsw-alias-state-success-primary: rgb(24, 114, 82);
+  --dsw-alias-state-success-secondary: rgb(46, 146, 108);
+  --dsw-alias-state-success-tertiary: rgb(224, 241, 232);
+  --dsw-alias-state-warn-label: rgb(156, 90, 14);
+  --dsw-alias-state-warn-primary: rgb(176, 104, 18);
+
+  --dsw-alias-markdown-code-block-banner: rgb(228, 234, 244);
+  --dsw-alias-markdown-code-block: rgb(240, 237, 229);
+  --dsw-alias-markdown-code-segment-selected: var(--dsw-alias-bg-layer-2);
+  --dsw-alias-markdown-code-segment-unselected: rgb(230, 235, 244);
+  --dsw-alias-markdown-inline-code: rgb(226, 234, 246);
+
+  /* User bubble & active sidebar row carry crisp soft Prussian tint. */
+  --dsw-specific-bubble: rgb(225, 234, 248);
+  --dsw-specific-bubble-highlight: rgb(198, 214, 238);
+  --dsw-specific-input-major: rgb(251, 248, 241);
+  --dsw-specific-login-input: rgb(251, 248, 241);
+  --dsw-menu-surface-fill: rgba(251, 248, 241, 0.82);
+  --dsw-alias-menu-group-header-fill: rgba(245, 240, 228, 0.94);
+  --dsw-specific-menu: var(--dsw-menu-surface-fill);
+  --dsw-specific-selector: rgb(228, 235, 246);
+  --dsw-specific-sidebar-fill: rgb(235, 228, 212);
+  --dsw-specific-sidebar-nav-item-active-accent: rgb(206, 221, 244);
+  --dsw-specific-sidebar-nav-item-active: rgb(225, 234, 248);
+
+  --dsw-linear-gradient-think: linear-gradient(180deg, var(--dsw-alias-bg-base) 20.19%, color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 100%);
+  --dsw-linear-think-select: linear-gradient(180deg, var(--dsw-alias-bg-layer-1) 20.19%, color-mix(in srgb, var(--dsw-alias-bg-layer-1) 0%, transparent) 100%);
+}
+
+body[data-ds-dark-theme] {
+  /* Dark: Cold-Forged Graphite (#141619) x High-Clarity Cinnabar Red (#D6333B / #F04D54) */
+  --dsw-alias-bg-base: rgb(20, 22, 25);
+  --dsw-alias-bg-layer-1: rgb(27, 30, 35);
+  --dsw-alias-bg-layer-2: rgb(35, 39, 46);
+  --dsw-alias-bg-layer-3: rgb(43, 48, 56);
+  --dsw-alias-bg-module-platform: rgb(25, 28, 33);
+
+  --dsw-alias-border-l1: rgba(237, 234, 228, 0.08);
+  --dsw-alias-border-l2-darkmode-thin: rgba(237, 234, 228, 0.11);
+  --dsw-alias-border-l2: rgba(237, 234, 228, 0.14);
+  --dsw-alias-border-l3: rgba(240, 77, 84, 0.26);
+  --dsw-alias-border-l4: rgba(240, 77, 84, 0.36);
+  --dsw-alias-border-selected: rgb(240, 77, 84);
+
+  /* Primary buttons, active focus, running pulse, and stop/approval carry Cinnabar Signal Red. */
+  --dsw-alias-brand-primary: rgb(214, 51, 59);
+  --dsw-alias-brand-primary-invert: rgb(240, 77, 84);
+  --dsw-alias-brand-text: rgb(240, 77, 84);
+  --dsw-alias-brand-primary-new-colorprimary-new-color: rgb(214, 51, 59);
+  --dsw-alias-button-primary-fill: rgb(214, 51, 59);
+  --dsw-alias-button-primary-hover: rgb(235, 68, 76);
+  --dsw-alias-button-info-fill: rgb(214, 51, 59);
+  --dsw-alias-button-info-hover: rgb(235, 68, 76);
+  --dsw-alias-button-ghost-active-border: rgb(240, 77, 84);
+  --dsw-alias-button-ghost-active-fill: rgba(214, 51, 59, 0.22);
+  --dsw-alias-button-ghost-active-hover: rgba(214, 51, 59, 0.30);
+  --dsw-alias-label-primary-foreground: rgb(255, 255, 255);
+  --dsw-alias-label-on-color: rgb(255, 255, 255);
+  --dsw-alias-state-business-primary: rgb(240, 77, 84);
+  --dsw-alias-state-business-tertiary: rgba(214, 51, 59, 0.22);
+  --dsw-alias-trajectory-accent: rgb(240, 77, 84);
+  --dsw-alias-toast-action: rgb(240, 77, 84);
+  --dsw-alias-link: rgb(245, 112, 118);
+  --dsw-alias-label-deep-diving: color-mix(in srgb, rgb(240, 77, 84) 70%, var(--dsw-alias-label-secondary));
+  --dsw-alias-label-deep-diving-shimmer: color-mix(in srgb, rgb(255, 148, 142) 72%, rgb(240, 77, 84));
+
+  --dsw-alias-interactive-bg-hover: rgba(240, 77, 84, 0.10);
+  --dsw-alias-interactive-bg-active: rgba(240, 77, 84, 0.18);
+  --dsw-alias-interactive-bg-hover-accent: rgba(240, 77, 84, 0.26);
+  --dsw-alias-interactive-bg-hover-solid: rgb(42, 26, 30);
+
+  --dsw-alias-label-primary: rgb(237, 234, 228);
+  --dsw-alias-label-primary-bluish: rgb(245, 112, 118);
+  --dsw-alias-label-secondary: rgb(168, 173, 184);
+  --dsw-alias-label-tertiary: rgb(116, 122, 134);
+
+  --dsw-alias-state-success-primary: rgb(67, 181, 129);
+  --dsw-alias-state-success-secondary: rgb(92, 204, 152);
+  --dsw-alias-state-success-tertiary: rgb(28, 52, 42);
+  --dsw-alias-state-warn-label: rgb(245, 112, 118);
+  --dsw-alias-state-warn-primary: rgb(240, 77, 84);
+  --dsw-alias-state-warn-secondary: rgba(240, 77, 84, 0.52);
+  --dsw-alias-state-warn-tertiary: rgba(214, 51, 59, 0.16);
+
+  --dsw-alias-markdown-code-block-banner: rgb(35, 30, 34);
+  --dsw-alias-markdown-code-block: rgb(24, 27, 32);
+  --dsw-alias-markdown-code-segment-selected: var(--dsw-alias-bg-layer-3);
+  --dsw-alias-markdown-code-segment-unselected: var(--dsw-alias-bg-layer-1);
+  --dsw-alias-markdown-inline-code: rgb(42, 30, 34);
+
+  /* User bubble & active sidebar row carry matte crimson-graphite depth. */
+  --dsw-specific-bubble-highlight: rgba(214, 51, 59, 0.28);
+  --dsw-specific-bubble: rgb(42, 26, 30);
+  --dsw-specific-input-major: rgb(27, 30, 35);
+  --dsw-specific-login-input: rgb(24, 27, 32);
+  --dsw-menu-surface-fill: rgba(35, 39, 46, 0.78);
+  --dsw-alias-menu-group-header-fill: rgba(35, 39, 46, 0.94);
+  --dsw-specific-menu: var(--dsw-menu-surface-fill);
+  --dsw-specific-selector: rgb(42, 28, 32);
+  --dsw-specific-sidebar-fill: rgb(16, 18, 21);
+  --dsw-specific-sidebar-nav-item-active-accent: rgba(214, 51, 59, 0.24);
+  --dsw-specific-sidebar-nav-item-active: rgb(42, 26, 30);
+
+  --dsw-linear-gradient-think: linear-gradient(180deg, var(--dsw-alias-bg-base) 20.19%, color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 100%);
+  --dsw-linear-think-select: linear-gradient(180deg, var(--dsw-alias-bg-layer-1) 20.19%, color-mix(in srgb, var(--dsw-alias-bg-layer-1) 0%, transparent) 100%);
+}
+
+html[data-platform='darwin'] body {
+  --dsw-specific-menu: rgba(251, 248, 241, 0.94);
+}
+
+html[data-platform='darwin'] body[data-ds-dark-theme] {
+  --dsw-specific-menu: rgba(35, 39, 46, 0.94);
+}

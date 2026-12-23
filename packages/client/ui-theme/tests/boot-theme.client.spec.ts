@@ -33,7 +33,7 @@ describe('theme bootstrap row', () => {
     expect(head).toMatchObject({ kind: 'style' })
     expect(body).toMatchObject({ kind: 'script', placement: 'body' })
     if (head?.kind !== 'style') throw new Error('theme head bootstrap row is not a style')
-    expect(head.text).toBe(':root{color-scheme:dark}body{background-color:#141413;--dsh-boot-bg:#141413}')
+    expect(head.text).toBe(':root{color-scheme:dark}body{background-color:#141619;--dsh-boot-bg:#141619}')
     expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(false)
     if (body?.kind !== 'script') throw new Error('theme body bootstrap row is not a script')
     runInNewContext(body.text, { document, matchMedia: globalThis.matchMedia })
@@ -46,7 +46,7 @@ describe('theme bootstrap row', () => {
     mockSystemDark(true)
     const [head] = bootThemeInjections('light')
     if (head?.kind !== 'style') throw new Error('theme head bootstrap row is not a style')
-    expect(head.text).toBe(':root{color-scheme:light}body{background-color:#F6F4EF;--dsh-boot-bg:#F6F4EF}')
+    expect(head.text).toBe(':root{color-scheme:light}body{background-color:#F5F0E4;--dsh-boot-bg:#F5F0E4}')
     executeBootstrap('light')
     expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(false)
   })
@@ -65,8 +65,8 @@ describe('theme bootstrap row', () => {
     const [head] = bootThemeInjections('system')
     if (head?.kind !== 'style') throw new Error('theme head bootstrap row is not a style')
     expect(head.text).toBe(
-      ':root{color-scheme:light}body{background-color:#F6F4EF;--dsh-boot-bg:#F6F4EF}'
-      + '@media(prefers-color-scheme:dark){:root{color-scheme:dark}body{background-color:#141413;--dsh-boot-bg:#141413}}',
+      ':root{color-scheme:light}body{background-color:#F5F0E4;--dsh-boot-bg:#F5F0E4}'
+      + '@media(prefers-color-scheme:dark){:root{color-scheme:dark}body{background-color:#141619;--dsh-boot-bg:#141619}}',
     )
   })
 

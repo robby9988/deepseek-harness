@@ -1,5 +1,5 @@
 /** Session panel section listing the current Session's subagents. */
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { HoverCardGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
@@ -8,6 +8,9 @@ import {
   CatalogTree, deriveCatalogs, levelPreparer, progressOf, type Catalogs, type SubagentCatalogInjected, type SubagentCatalogSnapshot,
 } from './SubagentCatalog.tsx'
 import type { createSubagentsSectionStore } from './subagents-store.ts'
+import { SubagentOpticalPatchbay } from './SubagentOpticalPatchbay.tsx'
+import patchbayCss from './SubagentOpticalPatchbay.module.css'
+import { tPatchbay } from './patchbay-locales.ts'
 import css from './SubagentCatalog.module.css'
 
 /** Full props of the subagents section. */
@@ -96,6 +99,7 @@ export function SubagentsSection({
   sessionId, dismissOverlay, useSessions, useSessionStatus, useStore, actions, openChild, openChildAside, prepareCatalog,
   renderFactorySlot, t,
 }: SubagentsSectionProps) {
+  const [showPatchbay, setShowPatchbay] = useState(false)
   const { catalogs, summaries } = useCatalogs({ useSessions, useSessionStatus })
   const catalog = catalogs[sessionId]
   const unfolded = useStore(state => state.unfolded)
@@ -114,10 +118,27 @@ export function SubagentsSection({
   const label = unfolded ? t('list.less') : t('list.more', { count: ordered.length - FOLD_LIMIT })
   return (
     <div className={css.sectionBody} data-subagents-section="">
+      {ordered.length > 0 && (
+        <div className={patchbayCss.toggleRow}>
+          <button
+            type="button"
+            className={patchbayCss.toggleBtn}
+            aria-pressed={showPatchbay}
+            onClick={() => { setShowPatchbay(v => !v) }}
+          >
+            {tPatchbay('patchbay.toggle')}
+          </button>
+        </div>
+      )}
+      {showPatchbay && (
+        <SubagentOpticalPatchbay
+          entries={ordered}
+          onSelect={(id) => { dismissOverlay(); openChild(id) }}
+        />
+      )}
       {/* Moving between rows swaps their hover cards without another dwell. */}
       <HoverCardGroup>
         <CatalogTree
-          rootSessionId={sessionId}
           catalog={shown}
           catalogs={catalogs}
           summaries={summaries}

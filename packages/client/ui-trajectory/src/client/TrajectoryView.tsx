@@ -28,6 +28,9 @@ import {
 import { trajectoryRecordId } from './trajectory-record.ts'
 import { TrajectorySearchIndex } from './trajectory-search-index.ts'
 import type { TrajectorySnapshot } from './trajectory-contract.ts'
+import { CausalLoomCanvas } from './CausalLoomCanvas.tsx'
+import loomCss from './CausalLoomCanvas.module.css'
+import { tLoom } from './loom-locales.ts'
 import css from './views.module.css'
 
 const EMPTY_TURN_IDS: ReadonlySet<number> = new Set()
@@ -159,6 +162,7 @@ export function TrajectoryView({
   const actualDuration = useDuration(value => value)
   const [actualTime, setActualTime] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [viewMode, setViewMode] = useState<'table' | 'loom'>('table')
   const [searchIndex] = useState(() => new TrajectorySearchIndex())
   const [searchIndexRevision, setSearchIndexRevision] = useState(0)
   const searchIndexTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -404,6 +408,10 @@ export function TrajectoryView({
     ),
     [partialSearchTurns],
   )
+  const streamingCellIndexes = useMemo(
+    () => new Set(streamingCells.map(cell => cell.index)),
+    [streamingCells],
+  )
   const searchMatchRecordIds = useMemo(
     () => searchIndex.search(searchQuery),
     [searchIndex, searchIndexRevision, searchQuery],
@@ -595,7 +603,36 @@ export function TrajectoryView({
         onRecordSelect={handleTimelineRecordSelect}
         onRecordFocus={handleTimelineRecordFocus}
       />
+      <div className={loomCss.modeBar} role="group" aria-label={tLoom('loom.modeSwitcherAria')}>
+        <button
+          type="button"
+          className={loomCss.btn}
+          aria-pressed={viewMode === 'table'}
+          onClick={() => { setViewMode('table') }}
+        >
+          {tLoom('loom.modeTable')}
+        </button>
+        <button
+          type="button"
+          className={loomCss.btn}
+          aria-pressed={viewMode === 'loom'}
+          onClick={() => { setViewMode('loom') }}
+        >
+          {tLoom('loom.modeCanvas')}
+        </button>
+      </div>
       <div className={css.ledger}>
+        {viewMode === 'loom' ? (
+          <CausalLoomCanvas
+            turns={timelineTurns}
+            streamingCells={streamingCellIndexes}
+            selectedIndex={selectedTimelineIndex}
+            onSelectIndex={(index) => {
+              setSelectedTimelineIndex(index)
+              handleTimelineRecordSelect(index)
+            }}
+          />
+        ) : (
         <TrajectoryTable
           t={t}
           watchToolResult={watchToolResult}
@@ -630,6 +667,7 @@ export function TrajectoryView({
           inspectRequest={inspectRequestFocus}
           onInspectApplied={completeViewRequest}
         />
+        )}
       </div>
     </div>
   )
