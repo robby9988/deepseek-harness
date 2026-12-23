@@ -24,6 +24,11 @@ function SidebarFrame({ renderSlot }: PropsRenderSlots<'sidebar'>) {
   return renderSlot('sidebar', { collapsed: false, width: 300, drawer: false, animating: false })
 }
 
+/** Narrow an injected face member to the scheme write without asserting its type. */
+function isSchemeWriter(value: unknown): value is (id: 'light' | 'dark') => void {
+  return typeof value === 'function'
+}
+
 async function bench(declare = true) {
   const root = new Context()
   let ctx: Context | undefined
@@ -34,9 +39,11 @@ async function bench(declare = true) {
   await ctx.plugin(SlotRegistry).await()
   const layout = { toggleSidebar: vi.fn(), selectPanel: vi.fn() }
   const uiWorkspace = { startSession: vi.fn() }
+  const theme = { setTheme: vi.fn() }
   ctx.provide('shortcuts', { catalog: createSnapshotStore([]) } as never)
   ctx.provide('layout', layout)
   ctx.provide('uiWorkspace', uiWorkspace as never)
+  ctx.provide('theme', theme as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const slots = ctx.get('slots') as SlotRegistry
   if (declare) {
@@ -49,7 +56,7 @@ async function bench(declare = true) {
       SidebarFrame,
     )
   }
-  return { ctx, slots, layout, uiWorkspace }
+  return { ctx, slots, layout, uiWorkspace, theme }
 }
 
 describe('ui-sidebar apply', () => {
@@ -58,7 +65,24 @@ describe('ui-sidebar apply', () => {
   })
 
   it('declares only the services it uses', () => {
-    expect(inject).toEqual(['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts'])
+    expect(inject).toEqual(['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts', 'theme'])
+  })
+
+  it('registers the footer quick switcher and routes its write to the theme service', async () => {
+    const b = await bench()
+    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const entry = b.slots.entries('sidebar.footer.action')[0]
+    if (entry === undefined) throw new Error('expected the quick switcher entry')
+    expect(entry.options).toMatchObject({ id: 'theme-quick-toggle' })
+    expect(entry.locale).toBe('sidebar')
+    const face: Record<string, unknown> = entry.inject!(...([] as never[]))
+    const setTheme = face['setTheme']
+    if (!isSchemeWriter(setTheme)) throw new Error('expected a setTheme callback')
+    setTheme('dark')
+    expect(b.theme.setTheme).toHaveBeenCalledExactlyOnceWith('dark')
+    await fiber.dispose()
+    expect(b.slots.entries('sidebar.footer.action')).toEqual([])
   })
 
   it('registers the shell and declares its child seats', async () => {

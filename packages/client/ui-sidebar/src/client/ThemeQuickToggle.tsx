@@ -3,27 +3,15 @@
  * segmented control naming each palette; the collapsed rail renders one icon
  * button that toggles to the other scheme. Selection follows the resolved
  * active color scheme, so `system` preference shows the scheme it resolved to;
- * the Appearance row keeps the three-state preference.
+ * the Appearance row in settings keeps the three-state preference.
  */
 import clsx from 'clsx'
 import { IconDarkOutlineMedium, IconLightOutlineMedium, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ThemeKey } from './locales.ts'
+import type { SidebarKey } from './locales.ts'
 import css from './ThemeQuickToggle.module.css'
 
-declare module '@deepseek-ai/dsh-client-ui-slots/client' {
-  interface SlotMap {
-    /**
-     * The sidebar foot's action slot, which ui-sidebar declares and owns. This
-     * package contributes to it without depending on ui-sidebar, whose project
-     * reference would close a cycle through ui-layout, so the entry is restated
-     * here type-only; the runtime declaration stays ui-sidebar's alone.
-     */
-    'sidebar.footer.action': { kind: 'list'; scope: 'root'; owner: { wide: boolean } }
-  }
-}
-
-/** Injected business face: the preference write. */
+/** Injected business face: the theme preference write. */
 export interface ThemeQuickToggleInjected {
   /** Switch the theme preference to one resolved scheme. */
   setTheme: (id: 'light' | 'dark') => void
@@ -31,10 +19,10 @@ export interface ThemeQuickToggleInjected {
 
 /** Full component props: runtime share + locale seat + injected face. */
 export type ThemeQuickToggleComponentProps =
-  PropsRuntime<'sidebar.footer.action'> & PropsLocale<'settings.theme'> & ThemeQuickToggleInjected
+  PropsRuntime<'sidebar.footer.action'> & PropsLocale<'sidebar'> & ThemeQuickToggleInjected
 
 /** The two schemes the quick switcher writes, in control order. */
-const SCHEMES: readonly { id: 'light' | 'dark'; labelKey: ThemeKey; Icon: typeof IconLightOutlineMedium }[] = [
+const SCHEMES: readonly { id: 'light' | 'dark'; labelKey: SidebarKey; Icon: typeof IconLightOutlineMedium }[] = [
   { id: 'light', labelKey: 'quickToggle.light', Icon: IconLightOutlineMedium },
   { id: 'dark', labelKey: 'quickToggle.dark', Icon: IconDarkOutlineMedium },
 ]

@@ -12,6 +12,9 @@ export const zh = {
   'navigation.label': '导航',
   'panels.more': '更多',
   'version.copied': '版本号复制成功',
+  'quickToggle.label': '切换主题',
+  'quickToggle.light': '象牙白',
+  'quickToggle.dark': '石墨黑',
 } satisfies Record<string, string>
 
 /** The sidebar namespace key union. */
@@ -29,6 +32,9 @@ export const en = {
   'navigation.label': 'Navigation',
   'panels.more': 'More',
   'version.copied': 'Version copied',
+  'quickToggle.label': 'Switch theme',
+  'quickToggle.light': 'Ivory',
+  'quickToggle.dark': 'Graphite',
 } satisfies Record<SidebarKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -43,6 +49,9 @@ export const ja = {
   'navigation.label': 'ナビゲーション',
   'panels.more': 'その他',
   'version.copied': 'バージョンをコピーしました',
+  'quickToggle.label': 'テーマを切り替え',
+  'quickToggle.light': 'アイボリー',
+  'quickToggle.dark': 'グラファイト',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -57,6 +66,9 @@ export const es = {
   'navigation.label': 'Navegación',
   'panels.more': 'Más',
   'version.copied': 'Versión copiada',
+  'quickToggle.label': 'Cambiar tema',
+  'quickToggle.light': 'Marfil',
+  'quickToggle.dark': 'Grafito',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -71,6 +83,9 @@ export const fr = {
   'navigation.label': 'Navigation',
   'panels.more': 'Plus',
   'version.copied': 'Version copiée',
+  'quickToggle.label': 'Changer de thème',
+  'quickToggle.light': 'Ivoire',
+  'quickToggle.dark': 'Graphite',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -85,6 +100,9 @@ export const de = {
   'navigation.label': 'Navigation',
   'panels.more': 'Mehr',
   'version.copied': 'Version kopiert',
+  'quickToggle.label': 'Design wechseln',
+  'quickToggle.light': 'Elfenbein',
+  'quickToggle.dark': 'Graphit',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -99,6 +117,9 @@ export const ru = {
   'navigation.label': 'Навигация',
   'panels.more': 'Ещё',
   'version.copied': 'Версия скопирована',
+  'quickToggle.label': 'Сменить тему',
+  'quickToggle.light': 'Слоновая кость',
+  'quickToggle.dark': 'Графит',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -113,4 +134,7 @@ export const pt = {
   'navigation.label': 'Navegação',
   'panels.more': 'Mais',
   'version.copied': 'Versão copiada',
+  'quickToggle.label': 'Mudar tema',
+  'quickToggle.light': 'Marfim',
+  'quickToggle.dark': 'Grafite',
 } satisfies Record<keyof typeof en, string>

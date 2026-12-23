@@ -9,11 +9,15 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the Session root standard-props merge.
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+// Type-only: pulls the theme service's Context merge (ctx.theme).
+import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SidebarPanelMetadata, SidebarRootInjected, SidebarSectionInjected } from './contract/slots.ts'
 import { createPanelPins } from './panel-pins.ts'
 import { HeaderLeadingControls } from './HeaderLeadingControls.tsx'
 import { SidebarRoot } from './SidebarRoot.tsx'
 import { PanelIcon, PanelTrailing } from './PanelIcon.tsx'
+import type { ThemeQuickToggleInjected } from './ThemeQuickToggle.tsx'
+import { ThemeQuickToggle } from './ThemeQuickToggle.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type SidebarKey } from './locales.ts'
 
 export type {
@@ -44,7 +48,7 @@ interface WorkspaceNavigation {
 }
 
 /** Services required by the sidebar plugin. */
-export const inject = ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts']
+export const inject = ['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts', 'theme']
 
 /** Registers the sidebar shell and its service callbacks.
  * @param ctx - Client root context.
@@ -117,5 +121,15 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: injectProps,
   }, HeaderLeadingControls))
+  // The foot's Day/Night switcher: this package owns the slot, and the write
+  // goes through the theme service ui-theme provides.
+  ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+    name: 'sidebar.footer.action',
+    id: 'theme-quick-toggle',
+    locale: NS,
+    inject: (): ThemeQuickToggleInjected => ({
+      setTheme: (id) => { ctx.theme.setTheme(id) },
+    }),
+  }, ThemeQuickToggle))
   syncPanels()
 }

@@ -14,7 +14,6 @@ import { THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema, type ThemeSettings } fro
 import { AppearanceRow } from '../src/client/AppearanceRow.tsx'
 import type { createAppearanceRowStore, createFontRowStore } from '../src/client/settings-store.ts'
 import { FontSettingsGroup } from '../src/client/FontSettingsGroup.tsx'
-import { ThemeQuickToggle } from '../src/client/ThemeQuickToggle.tsx'
 import type { Shortcuts, ShortcutContext, ShortcutFixedInput, ShortcutGesture, ShortcutPlatform } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { bindingKey, normalizeBinding, presentBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { ShortcutRegistry } from '../../shortcuts/src/client/registry.ts'
@@ -69,11 +68,6 @@ function declareItems(slots: SlotRegistry): () => void {
     { name: 'root', children: { [SLOT]: { kind: 'list', scope: 'root' } } } as never,
     () => null,
   )
-}
-
-/** Narrow an injected face member to the scheme write without asserting its type. */
-function isSchemeWriter(value: unknown): value is (id: 'light' | 'dark') => void {
-  return typeof value === 'function'
 }
 
 /** Mirror the framework's inject choreography: bake a real instance from the
@@ -354,27 +348,6 @@ describe('ui-theme apply', () => {
     await Promise.resolve()
     expect(after.slots.entries(SLOT).some(e => e.component === AppearanceRow)).toBe(true)
     expect(after.slots.entries(SLOT).some(e => e.component === FontSettingsGroup)).toBe(true)
-  })
-
-  it('registers the sidebar quick switcher and routes its face write to the service', async () => {
-    const b = await bench()
-    const declareFooter = b.slots.register(
-      { name: 'root', children: { 'sidebar.footer.action': { kind: 'list', scope: 'root' } } } as never,
-      () => null,
-    )
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const entry = b.slots.entries('sidebar.footer.action').find(e => e.component === ThemeQuickToggle)
-    if (entry === undefined) throw new Error('expected the quick switcher entry')
-    expect(entry.options).toMatchObject({ id: 'theme-quick-toggle' })
-    expect(entry.locale).toBe(SETTINGS_NS)
-    const face: Record<string, unknown> = entry.inject!(...([] as never[]))
-    const setTheme = face['setTheme']
-    if (!isSchemeWriter(setTheme)) throw new Error('expected a setTheme callback')
-    const theme = b.ctx.get('theme') as ThemeRuntime
-    setTheme('dark')
-    expect(theme.getTheme().preference).toBe('dark')
-    await vi.waitFor(() => { expect(b.mutate).toHaveBeenCalledTimes(1) })
-    declareFooter()
   })
 
   it('projects service snapshots into the row store and routes face writes back', async () => {

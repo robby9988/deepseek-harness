@@ -6,8 +6,7 @@
  * settings scope loads and stores the preference in the user-settings
  * document. The plugin also registers the Appearance and font settings rows
  * into the settings General section — the theme feature owns its own settings
- * surface — and the Day/Night quick switcher into the sidebar footer. Desktop
- * shortcuts adjust text, code, and terminal font sizes together.
+ * surface. Desktop shortcuts adjust text, code, and terminal font sizes together.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { BoundActions, RootStandardSourceContribution, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -24,8 +23,6 @@ import type { AppearanceRowInjected } from './AppearanceRow.tsx'
 import { AppearanceRow } from './AppearanceRow.tsx'
 import type { FontSettingsInjected } from './FontSettingsGroup.tsx'
 import { FontSettingsGroup } from './FontSettingsGroup.tsx'
-import type { ThemeQuickToggleInjected } from './ThemeQuickToggle.tsx'
-import { ThemeQuickToggle } from './ThemeQuickToggle.tsx'
 import { createAppearanceRowStore, createFontRowStore } from './settings-store.ts'
 import { ICON_SYMBOLS, type IconSymbolId } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { installIconSprite, type IconReplacements } from './icon-sprite.ts'
@@ -40,7 +37,6 @@ import {
 
 export type { AppearanceRowComponentProps, AppearanceRowInjected } from './AppearanceRow.tsx'
 export type { FontSettingsGroupProps, FontSettingsInjected } from './FontSettingsGroup.tsx'
-export type { ThemeQuickToggleComponentProps, ThemeQuickToggleInjected } from './ThemeQuickToggle.tsx'
 export type { AppearanceRowState, FontRowState } from './settings-store.ts'
 export type { ThemeKey } from './locales.ts'
 export type { FontFamilies, FontRole, FontSizes, ThemePreference, ThemeSettings } from '../theme-settings.ts'
@@ -682,13 +678,4 @@ export function apply(ctx: ClientContext): void {
       }
     },
   }, FontSettingsGroup))
-
-  ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-    name: 'sidebar.footer.action',
-    id: 'theme-quick-toggle',
-    locale: SETTINGS_NS,
-    inject: (): ThemeQuickToggleInjected => ({
-      setTheme: (id) => { theme.setTheme(id) },
-    }),
-  }, ThemeQuickToggle))
 }

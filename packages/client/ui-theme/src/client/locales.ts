@@ -1,4 +1,4 @@
-/** `settings.theme` namespace dictionaries (the Appearance row, the font settings rows, and the sidebar quick toggle). */
+/** `settings.theme` namespace dictionaries (the Appearance and font settings rows' copy). */
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
@@ -27,9 +27,6 @@ export const zh = {
   'fontFamily.terminal.description': '用于侧栏终端。多个字体用逗号分隔，留空使用默认字体',
   'fontFamily.placeholder': '默认',
   'fontSize.more': '更多字体设置',
-  'quickToggle.label': '切换主题',
-  'quickToggle.light': '象牙白',
-  'quickToggle.dark': '石墨黑',
 } satisfies Record<string, string>
 
 /** The settings.theme namespace key union. */
@@ -62,9 +59,6 @@ export const en = {
   'fontFamily.terminal.description': 'Used for the sidebar terminal. Separate fonts with commas; leave empty for the default',
   'fontFamily.placeholder': 'Default',
   'fontSize.more': 'More font settings',
-  'quickToggle.label': 'Switch theme',
-  'quickToggle.light': 'Ivory',
-  'quickToggle.dark': 'Graphite',
 } satisfies Record<ThemeKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -94,9 +88,6 @@ export const ja = {
   'fontFamily.terminal.description': 'サイドバーのターミナルに使用します。フォントはカンマで区切ります。空欄の場合はデフォルトを使用',
   'fontFamily.placeholder': 'デフォルト',
   'fontSize.more': 'その他のフォント設定',
-  'quickToggle.label': 'テーマを切り替え',
-  'quickToggle.light': 'アイボリー',
-  'quickToggle.dark': 'グラファイト',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -126,9 +117,6 @@ export const es = {
   'fontFamily.terminal.description': 'Se utiliza para el terminal de la barra lateral. Separe las fuentes con comas; dejar vacío por defecto',
   'fontFamily.placeholder': 'Predeterminado',
   'fontSize.more': 'Más configuraciones de fuente',
-  'quickToggle.label': 'Cambiar tema',
-  'quickToggle.light': 'Marfil',
-  'quickToggle.dark': 'Grafito',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -158,9 +146,6 @@ export const fr = {
   'fontFamily.terminal.description': 'Utilisé pour le terminal de la barre latérale. Séparez les polices par des virgules ; laisser vide pour la valeur par défaut',
   'fontFamily.placeholder': 'Par défaut',
   'fontSize.more': 'Plus de paramètres de police',
-  'quickToggle.label': 'Changer de thème',
-  'quickToggle.light': 'Ivoire',
-  'quickToggle.dark': 'Graphite',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -190,9 +175,6 @@ export const de = {
   'fontFamily.terminal.description': 'Wird für das Sidebar-Terminal verwendet. Trennen Sie Schriftarten durch Kommas. Für die Standardeinstellung leer lassen',
   'fontFamily.placeholder': 'Standard',
   'fontSize.more': 'Weitere Schriftarteinstellungen',
-  'quickToggle.label': 'Design wechseln',
-  'quickToggle.light': 'Elfenbein',
-  'quickToggle.dark': 'Graphit',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -222,9 +204,6 @@ export const ru = {
   'fontFamily.terminal.description': 'Используется для терминала боковой панели. Разделяйте шрифты запятыми; оставьте пустым по умолчанию',
   'fontFamily.placeholder': 'По умолчанию',
   'fontSize.more': 'Дополнительные настройки шрифта',
-  'quickToggle.label': 'Сменить тему',
-  'quickToggle.light': 'Слоновая кость',
-  'quickToggle.dark': 'Графит',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -254,7 +233,4 @@ export const pt = {
   'fontFamily.terminal.description': 'Usado para o terminal da barra lateral. Separe as fontes com vírgulas; deixe em branco para o padrão',
   'fontFamily.placeholder': 'Padrão',
   'fontSize.more': 'Mais configurações de fonte',
-  'quickToggle.label': 'Mudar tema',
-  'quickToggle.light': 'Marfim',
-  'quickToggle.dark': 'Grafite',
 } satisfies Record<keyof typeof en, string>

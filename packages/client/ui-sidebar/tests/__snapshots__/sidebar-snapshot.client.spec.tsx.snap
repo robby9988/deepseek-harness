@@ -94,10 +94,29 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         class="footerActions"
       >
         <div
-          data-plugin=""
           data-slot="sidebar.footer.action"
           style="display: contents;"
-        />
+        >
+          <div
+            data-plugin=""
+            data-slot-item=""
+            style="display: contents;"
+          >
+            <button
+              aria-label="Switch theme"
+              class="iconButton"
+              type="button"
+            >
+              <svg
+                aria-hidden="true"
+                data-content="57e83577"
+                data-icon="dsw-icon-dark-outline-medium"
+                height="18"
+                width="18"
+              />
+            </button>
+          </div>
+        </div>
       </div>
       <div
         class="settingsArea"
@@ -267,10 +286,50 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         class="footerActions"
       >
         <div
-          data-plugin=""
           data-slot="sidebar.footer.action"
           style="display: contents;"
-        />
+        >
+          <div
+            data-plugin=""
+            data-slot-item=""
+            style="display: contents;"
+          >
+            <div
+              aria-label="Switch theme"
+              class="group"
+              role="group"
+            >
+              <button
+                aria-pressed="true"
+                class="option selected"
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="b9d5453f"
+                  data-icon="dsw-icon-light-outline-medium"
+                  height="13"
+                  width="13"
+                />
+                Ivory
+              </button>
+              <button
+                aria-pressed="false"
+                class="option"
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="57e83577"
+                  data-icon="dsw-icon-dark-outline-medium"
+                  height="13"
+                  width="13"
+                />
+                Graphite
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
       <div
         class="settingsArea"
@@ -399,10 +458,29 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
         class="footerActions"
       >
         <div
-          data-plugin=""
           data-slot="sidebar.footer.action"
           style="display: contents;"
-        />
+        >
+          <div
+            data-plugin=""
+            data-slot-item=""
+            style="display: contents;"
+          >
+            <button
+              aria-label="Switch theme"
+              class="iconButton"
+              type="button"
+            >
+              <svg
+                aria-hidden="true"
+                data-content="57e83577"
+                data-icon="dsw-icon-dark-outline-medium"
+                height="18"
+                width="18"
+              />
+            </button>
+          </div>
+        </div>
       </div>
       <div
         class="settingsArea"
@@ -572,10 +650,50 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
         class="footerActions"
       >
         <div
-          data-plugin=""
           data-slot="sidebar.footer.action"
           style="display: contents;"
-        />
+        >
+          <div
+            data-plugin=""
+            data-slot-item=""
+            style="display: contents;"
+          >
+            <div
+              aria-label="Switch theme"
+              class="group"
+              role="group"
+            >
+              <button
+                aria-pressed="true"
+                class="option selected"
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="b9d5453f"
+                  data-icon="dsw-icon-light-outline-medium"
+                  height="13"
+                  width="13"
+                />
+                Ivory
+              </button>
+              <button
+                aria-pressed="false"
+                class="option"
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="57e83577"
+                  data-icon="dsw-icon-dark-outline-medium"
+                  height="13"
+                  width="13"
+                />
+                Graphite
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
       <div
         class="settingsArea"
@@ -745,10 +863,50 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
         class="footerActions"
       >
         <div
-          data-plugin=""
           data-slot="sidebar.footer.action"
           style="display: contents;"
-        />
+        >
+          <div
+            data-plugin=""
+            data-slot-item=""
+            style="display: contents;"
+          >
+            <div
+              aria-label="切换主题"
+              class="group"
+              role="group"
+            >
+              <button
+                aria-pressed="true"
+                class="option selected"
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="b9d5453f"
+                  data-icon="dsw-icon-light-outline-medium"
+                  height="13"
+                  width="13"
+                />
+                象牙白
+              </button>
+              <button
+                aria-pressed="false"
+                class="option"
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  data-content="57e83577"
+                  data-icon="dsw-icon-dark-outline-medium"
+                  height="13"
+                  width="13"
+                />
+                石墨黑
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
       <div
         class="settingsArea"
