@@ -146,7 +146,7 @@ const SURFACE_PROPERTIES = ['background', 'background-color']
  * carries a radius, a shadow, and a fixed size, so shape cannot separate them.
  */
 const SURFACE_TOKEN_PATTERN = /^--dsw-(?:alias-bg-|specific-)/
-/** Translucent elevated surfaces whose colors do not resolve to a palette rung. */
+/** Elevated surfaces whose colors do not resolve to a palette rung. */
 const TRANSLUCENT_ELEVATED_SURFACES = new Set(['--dsw-specific-menu'])
 
 /**
@@ -488,25 +488,26 @@ describe('elevated surface rebinds', () => {
     }
   })
 
-  it('resolves opaque elevated surfaces from the palette ladder and includes translucent elevated surfaces', () => {
+  it('resolves opaque elevated surfaces from the palette ladder and includes the menu material', () => {
     // The set has to come from the palette, not from the sheets that happen to
     // rebind: derived from rebinds it can only confirm what someone already
     // remembered, and a surface nobody has rebound yet — the case the check
     // exists for — would define itself as unelevated. Anchoring it here means a
     // new palette token on an elevated rung is in scope the moment it is
     // defined. `--dsw-specific-tip` is the regression that proved the point: it
-    // resolves to the same dark rung as the input surface, and the Todo panel
-    // scrolled on it unrebound while a rebind-derived set stayed green. The
-    // translucent menu remains explicit because its alpha color has no rung.
+    // resolves to the same dark rung as the layered surfaces, and the Todo panel
+    // scrolled on it unrebound while a rebind-derived set stayed green. The menu
+    // material remains explicit because its fill is not a ladder rung.
     expect(elevatedSurfaces).toContain('--dsw-alias-bg-layer-2')
     expect(elevatedSurfaces).toContain('--dsw-alias-bg-layer-3')
     expect(elevatedSurfaces).toContain('--dsw-specific-menu')
-    expect(elevatedSurfaces).toContain('--dsw-specific-input-major')
     expect(elevatedSurfaces).toContain('--dsw-specific-tip')
     // Base surfaces stay out, or every scroll container would be in scope and
-    // the check would say nothing.
+    // the check would say nothing. The composer card rides the layer-1 rung,
+    // below the ladder the elevated pair is drawn for.
     expect(elevatedSurfaces).not.toContain('--dsw-alias-bg-base')
     expect(elevatedSurfaces).not.toContain('--dsw-alias-bg-layer-1')
+    expect(elevatedSurfaces).not.toContain('--dsw-specific-input-major')
   })
 
   it('every sheet that scrolls on an elevated surface rebinds', () => {

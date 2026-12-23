@@ -1,6 +1,6 @@
 body {
-  --dsw-linear-gradient-think: linear-gradient(180deg, #fff 20.19%, rgba(255, 255, 255, 0) 100%);
-  --dsw-linear-think-select: linear-gradient(180deg, #f5f6f7 20.19%, rgba(245, 246, 247, 0) 100%);
+  --dsw-linear-gradient-think: linear-gradient(180deg, #faf8f3 20.19%, rgba(250, 248, 243, 0) 100%);
+  --dsw-linear-think-select: linear-gradient(180deg, #f1ede4 20.19%, rgba(241, 237, 228, 0) 100%);
   /* 阴影 */
   --dsw-shadow-lv1: 0 2px 4px 0 rgba(0, 0, 0, 0.05);
   --dsw-shadow-lv1-blur: 0 4px 12px 0 rgba(0, 0, 0, 0.02);
@@ -15,9 +15,10 @@ body {
      模糊、更低透明度的柔光。默认色只声明在 body 上，让表面的重绑沿继承
      传给真正消费投影的后代。 */
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l4);
-  /* Blocking masks dim the page; menu backgrounds retain their blur. */
+  /* Blocking masks dim the page; every menu surface stays an opaque matte fill.
+     The property stays owned here so menu sheets keep one shared declaration. */
   --dsw-mask-blur: none;
-  --dsw-menu-backdrop-filter: blur(40px) saturate(150%);
+  --dsw-menu-backdrop-filter: none;
 }
 
 body[data-ds-dark-theme] [data-menu-material] {
@@ -40,8 +41,8 @@ body * {
 }
 
 body[data-ds-dark-theme] {
-  --dsw-linear-gradient-think: linear-gradient(180deg, #151517 20.19%, rgba(21, 21, 23, 0) 100%);
-  --dsw-linear-think-select: linear-gradient(180deg, #232325 20.19%, rgba(35, 35, 37, 0) 100%);
+  --dsw-linear-gradient-think: linear-gradient(180deg, #121316 20.19%, rgba(18, 19, 22, 0) 100%);
+  --dsw-linear-think-select: linear-gradient(180deg, #1b1d22 20.19%, rgba(27, 29, 34, 0) 100%);
 }
 
 /* ---------- 字体 ---------- */
