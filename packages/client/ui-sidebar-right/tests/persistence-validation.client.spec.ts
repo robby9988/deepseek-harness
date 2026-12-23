@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** Saved layouts reject invalid structures and references before either rendering or inventory publication. */
 import { afterEach, expect, it, vi } from 'vitest'
+import { getSplit } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { createSurface, createSidebarRightStore } from '../src/client/stores.ts'
 import { readSidebarLayout, writeSidebarLayout, clearSidebarLayout, sidebarPersistence } from '../src/client/persistence.ts'
 import { SidebarTabInventory } from '../src/client/tab-inventory.ts'
@@ -64,7 +65,9 @@ it('restores a saved two-pane column split', () => {
     ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, axis: 'column' } },
   } } } }))
   const restored = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session).getSnapshot()
-  expect(restored.bySession[session]?.layout.nodes.split3).toMatchObject({ axis: 'column', children: ['pane1', 'pane4'] })
+  const surface = restored.bySession[session]
+  if (surface === undefined) throw new Error('expected the restored surface')
+  expect(getSplit(surface.layout, surface.layout.rootId)).toMatchObject({ axis: 'column', children: ['pane1', 'pane4'] })
 })
 
 it('discards structurally invalid JSON envelopes and keeps an empty saved Session usable', () => {

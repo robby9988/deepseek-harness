@@ -109,7 +109,7 @@ it('resizes the column split along the vertical pointer axis', () => {
     <DockLayout state={state} canSplit={false} intents={intents} labels={TEST_LABELS} renderTab={() => null} />,
   )
   const divider = container.querySelector<HTMLElement>('[data-dockkit-divider]')
-  const layout = divider?.parentElement
+  const layout = divider?.parentElement ?? null
   if (divider === null || layout === null) throw new Error('expected a divider inside its layout')
   // The divider measures the box it splits, which is the layout grid it sits in.
   vi.spyOn(layout, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 420, 600))

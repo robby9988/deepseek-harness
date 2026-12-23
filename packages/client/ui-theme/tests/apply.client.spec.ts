@@ -8,7 +8,7 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as settingsApply, inject as settingsInject } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { apply, inject, SETTINGS_NS, ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { AppearanceRowInjected, FontSettingsInjected, ThemeQuickToggleInjected, ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
+import type { AppearanceRowInjected, FontSettingsInjected, ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema, type ThemeSettings } from '../src/theme-settings.ts'
 import { AppearanceRow } from '../src/client/AppearanceRow.tsx'
@@ -69,6 +69,11 @@ function declareItems(slots: SlotRegistry): () => void {
     { name: 'root', children: { [SLOT]: { kind: 'list', scope: 'root' } } } as never,
     () => null,
   )
+}
+
+/** Narrow an injected face member to the scheme write without asserting its type. */
+function isSchemeWriter(value: unknown): value is (id: 'light' | 'dark') => void {
+  return typeof value === 'function'
 }
 
 /** Mirror the framework's inject choreography: bake a real instance from the
@@ -358,12 +363,15 @@ describe('ui-theme apply', () => {
       () => null,
     )
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const entry = b.slots.entries('sidebar.footer.action').find(e => e.component === ThemeQuickToggle)!
+    const entry = b.slots.entries('sidebar.footer.action').find(e => e.component === ThemeQuickToggle)
+    if (entry === undefined) throw new Error('expected the quick switcher entry')
     expect(entry.options).toMatchObject({ id: 'theme-quick-toggle' })
     expect(entry.locale).toBe(SETTINGS_NS)
-    const face = entry.inject!(...([] as never[])) as ThemeQuickToggleInjected
+    const face: Record<string, unknown> = entry.inject!(...([] as never[]))
+    const setTheme = face['setTheme']
+    if (!isSchemeWriter(setTheme)) throw new Error('expected a setTheme callback')
     const theme = b.ctx.get('theme') as ThemeRuntime
-    face.setTheme('dark')
+    setTheme('dark')
     expect(theme.getTheme().preference).toBe('dark')
     await vi.waitFor(() => { expect(b.mutate).toHaveBeenCalledTimes(1) })
     declareFooter()
