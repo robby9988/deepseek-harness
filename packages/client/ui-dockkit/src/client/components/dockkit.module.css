@@ -176,6 +176,12 @@
   border-left: 0.5px solid var(--dsw-alias-border-l4);
 }
 
+/* A column split stacks both panes on the surface boundary's left edge: the
+   seam between them is horizontal, so no divider draws that edge. */
+.tabLayout[data-dockkit-axis='column'] > .tabCell[data-dockkit-host='dock'] > .tabHost {
+  border-left: 0.5px solid var(--dsw-alias-border-l4);
+}
+
 .tabHostHeader {
   flex: none;
 }
@@ -205,6 +211,31 @@
   left: -4px;
   right: -4px;
   background: linear-gradient(to bottom, transparent, var(--dsw-alias-label-caption) 50%, transparent) center / 1px 100% no-repeat;
+}
+
+/* The column split's seam is horizontal: the divider spans the surface width,
+   takes no layout room, and widens its pointer target vertically. */
+.tabLayoutDivider[data-dockkit-axis='column'] {
+  width: auto;
+  height: 0;
+  cursor: row-resize;
+}
+
+.tabLayoutDivider[data-dockkit-axis='column']::before {
+  top: -0.25px;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 0.5px;
+}
+
+.tabLayoutDivider[data-dockkit-axis='column']::after {
+  top: -4px;
+  bottom: -4px;
+  left: 0;
+  right: 0;
+  background: linear-gradient(to right, transparent, var(--dsw-alias-label-caption) 50%, transparent) center / 100% 1px no-repeat;
 }
 
 /* A body that overflows scrolls inside its pane; nothing escapes the pane. */

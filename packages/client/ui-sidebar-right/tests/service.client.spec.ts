@@ -11,7 +11,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
-import { dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import { dockPaneIds, findTabPane, getPane, getSplit } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightCloseHandler } from '../src/client/service.ts'
 import { createSidebarRightStore } from '../src/client/stores.ts'
 import { controllerHarness as harness, SESSION } from './controller-harness.client.ts'
@@ -1002,5 +1002,30 @@ describe('SidebarRightController — page uniqueness for a floating replacement'
     expect(findTabPane(h.layout(), floating.id)).toMatchObject({ id: panel.id, host: 'float' })
     expect(Object.keys(h.layout().tabs)).toHaveLength(tabs)
     expect(h.controller.flashOf(SESSION).getSnapshot()).toBe(flashed)
+  })
+})
+
+describe('SidebarRightController — the vertical split', () => {
+  it('splits along the requested axis and folds a vertical split back into one pane', () => {
+    const h = harness()
+    h.publish()
+    h.expand()
+    const created = h.controller.split(undefined, 'column')
+    expect(created).toBeDefined()
+    expect(getSplit(h.layout(), h.layout().rootId).axis).toBe('column')
+    expect(dockPaneIds(h.layout())).toHaveLength(2)
+
+    h.controller.toggleVerticalSplit()
+
+    expect(dockPaneIds(h.layout())).toHaveLength(1)
+    expect(h.layout().nodes[h.layout().rootId]?.kind).toBe('pane')
+  })
+
+  it('splits to the right by default', () => {
+    const h = harness()
+    h.publish()
+    h.expand()
+    expect(h.controller.split()).toBeDefined()
+    expect(getSplit(h.layout(), h.layout().rootId).axis).toBe('row')
   })
 })

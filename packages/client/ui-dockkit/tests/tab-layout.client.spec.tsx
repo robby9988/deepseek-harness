@@ -271,14 +271,19 @@ it('renders an empty pane and rejects unsupported docked trees', () => {
   if (root.kind !== 'split') throw new Error('expected a split')
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const suppress = (event: ErrorEvent): void => {
-    if (event.error instanceof Error && event.error.message === 'DockLayout requires one pane or two horizontally split panes') {
+    if (event.error instanceof Error && event.error.message === 'DockLayout requires one pane or two split panes') {
       event.preventDefault()
     }
   }
   window.addEventListener('error', suppress)
   try {
-    expect(() =>{  h.redraw({ state: { ...state, nodes: { ...state.nodes, [root.id]: { ...root, axis: 'column' } } } }) })
-      .toThrow('two horizontally split panes')
+    // Both axes render; a third pane along either one is not a shape this
+    // layout draws.
+    const column = { ...root, axis: 'column' } as const
+    expect(() => { h.redraw({ state: { ...state, nodes: { ...state.nodes, [root.id]: column } } }) }).not.toThrow()
+    const wider = { ...root, children: [...root.children, ...root.children], sizes: [0.25, 0.25, 0.25, 0.25] }
+    expect(() => { h.redraw({ state: { ...state, nodes: { ...state.nodes, [root.id]: wider } } }) })
+      .toThrow('one pane or two split panes')
   } finally {
     window.removeEventListener('error', suppress)
   }

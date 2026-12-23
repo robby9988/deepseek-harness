@@ -36,7 +36,7 @@
 import { sidebarTargetFromElement, type SidebarRightTarget } from './focus.ts'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { FloatRect, LayoutState, PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { FloatRect, LayoutState, PaneId, SplitAxis, TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { activeDockPaneId, canSplit, findContentTab, findPaneContentTab, dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { BoundActions } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -293,14 +293,22 @@ export interface ISidebarRight {
    */
   focus(tabId: TabId): void
   /**
-   * Split a docked pane to its right and seed the new pane, under the same
+   * Split a docked pane along one axis and seed the new pane, under the same
    * pane budget and room rule as the strip's split control. Recorded when it
    * splits.
    * @param paneId - the pane to split; defaults to the active docked pane.
+   * @param axis - the axis the new pane is placed along; defaults to a row split.
    * @returns the new pane's id, or `undefined` when nothing was split: the pane
    *   is missing, floating, or empty, the budget is spent, or two halves would not fit.
    */
-  split(paneId?: PaneId): PaneId | undefined
+  split(paneId?: PaneId, axis?: SplitAxis): PaneId | undefined
+  /**
+   * Stack the column's second pane under the first, or fold a vertically split
+   * column back into one pane. The vertical split seats the terminal page in
+   * the lower pane when a terminal page is registered. Recorded when it changes
+   * the surface.
+   */
+  toggleVerticalSplit(): void
   /**
    * Take a docked tab out into a floating panel. Recorded.
    * @param tabId - the tab; one that is missing or already floating is left alone.
@@ -781,11 +789,12 @@ export class SidebarRightController implements ISidebarRight {
   }
 
   /**
-   * Split a docked pane to its right when the budget and the room rule allow.
+   * Split a docked pane along one axis when the budget and the room rule allow.
    * @param paneId - the pane to split; defaults to the active docked pane.
+   * @param axis - the axis the new pane is placed along; defaults to a row split.
    * @returns the new pane's id, or `undefined` when nothing was split.
    */
-  split(paneId?: PaneId): PaneId | undefined {
+  split(paneId?: PaneId, axis: SplitAxis = 'row'): PaneId | undefined {
     const { sessionId, actions } = this.require()
     const layout = this.mountedSurface()?.layout
     if (layout === undefined) return undefined
@@ -795,10 +804,20 @@ export class SidebarRightController implements ISidebarRight {
     if (!canSplit(layout) || dockPaneIds(layout).length >= 2 || !this.canSplitPane(sessionId, target)) return undefined
     let created: PaneId | undefined
     this.host.openWithFocus(sessionId, () => {
-      actions.splitPane(sessionId, target, (id) => { created = id })
+      actions.splitPane(sessionId, target, (id) => { created = id }, axis)
       return created
     })
     return created
+  }
+
+  /**
+   * Stack the column's second pane under the first, or fold a vertically split
+   * column back into one pane. The vertical split seats the terminal page in
+   * the lower pane when a terminal page is registered.
+   */
+  toggleVerticalSplit(): void {
+    const { sessionId, actions } = this.require()
+    actions.toggleVerticalSplit(sessionId)
   }
 
   /**

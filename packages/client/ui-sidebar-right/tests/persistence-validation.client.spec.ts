@@ -37,7 +37,6 @@ it.each([
   ['split cycle', { minted: 4, layout: { ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, children: ['split3', 'pane1'] } } } }],
   ['invalid split sum', { minted: 4, layout: { ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, sizes: [0.4, 0.4] } } } }],
   ['mismatched split sizes', { minted: 4, layout: { ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, sizes: [0.2, 0.3, 0.5] } } } }],
-  ['vertical split', { minted: 4, layout: { ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, axis: 'column' } } } }],
   ['three docked panes', { minted: 5, layout: { ...splitLayout, nodes: {
     ...splitLayout.nodes, pane5: { ...otherPane, id: 'pane5' },
     split3: { ...split, children: ['pane1', 'pane4', 'pane5'], sizes: [0.3, 0.3, 0.4] },
@@ -58,6 +57,14 @@ it.each([
   expect(localStorage.getItem(key)).toBeNull()
   expect(readSidebarLayout('other')).toEqual(empty)
   expect(new SidebarTabInventory().source.getSnapshot()).toEqual([])
+})
+
+it('restores a saved two-pane column split', () => {
+  localStorage.setItem(key, JSON.stringify({ bySession: { [session]: { minted: 4, layout: {
+    ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, axis: 'column' } },
+  } } } }))
+  const restored = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session).getSnapshot()
+  expect(restored.bySession[session]?.layout.nodes.split3).toMatchObject({ axis: 'column', children: ['pane1', 'pane4'] })
 })
 
 it('discards structurally invalid JSON envelopes and keeps an empty saved Session usable', () => {

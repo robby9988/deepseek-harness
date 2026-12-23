@@ -492,3 +492,90 @@ describe('createSidebarRightStore — reveals of floating tabs', () => {
     expect(Object.values(layout().tabs).filter(tab => tab.kind === 'files')).toHaveLength(2)
   })
 })
+
+describe('createSidebarRightStore — the vertical split', () => {
+  /** A surface whose vertical split seats a terminal page, or the default page when no terminal is registered. */
+  function vertical(terminalSeed?: () => { kind: string; title: string } | undefined) {
+    const instance = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' }), terminalSeed).create()
+    instance.actions.open(SESSION)
+    const layout = (): LayoutState => {
+      const held = instance.getSnapshot().bySession[SESSION]
+      if (held === undefined) throw new Error('expected a surface')
+      return held.layout
+    }
+    return { actions: instance.actions, layout }
+  }
+
+  it('stacks a second pane under the first and seats the terminal page in it', () => {
+    const { actions, layout } = vertical(() => ({ kind: 'terminal', title: 'Terminal' }))
+    actions.setExpanded(SESSION, true)
+    actions.toggleVerticalSplit(SESSION)
+
+    const split = getSplit(layout(), layout().rootId)
+    expect(split.axis).toBe('column')
+    const [upper, lower] = split.children
+    if (upper === undefined || lower === undefined) throw new Error('expected two panes')
+    const terminal = Object.values(layout().tabs).find(tab => tab.kind === 'terminal')
+    if (terminal === undefined) throw new Error('expected the terminal page')
+    expect(terminal.contentId).toBe(pageAddress('terminal'))
+    expect(getPane(layout(), lower).tabs).toEqual([terminal.id])
+    expect(getPane(layout(), upper).tabs).toEqual([Object.values(layout().tabs).find(tab => tab.kind === 'guide')?.id])
+  })
+
+  it('seeds the default page in the lower pane when no terminal page is registered', () => {
+    const { actions, layout } = vertical()
+    actions.setExpanded(SESSION, true)
+    actions.toggleVerticalSplit(SESSION)
+
+    const split = getSplit(layout(), layout().rootId)
+    expect(split.axis).toBe('column')
+    const lower = split.children[1]
+    if (lower === undefined) throw new Error('expected two panes')
+    const seeded = getPane(layout(), lower).tabs.map(id => layout().tabs[id])
+    expect(seeded.map(tab => tab?.kind)).toEqual(['guide'])
+  })
+
+  it('seeds the default page when the terminal seed reports no registered page', () => {
+    const { actions, layout } = vertical(() => undefined)
+    actions.setExpanded(SESSION, true)
+    actions.toggleVerticalSplit(SESSION)
+
+    const split = getSplit(layout(), layout().rootId)
+    expect(split.axis).toBe('column')
+    expect(Object.values(layout().tabs).filter(tab => tab.kind === 'terminal')).toHaveLength(0)
+  })
+
+  it('folds a vertically split column back into one pane, keeping the lower pane\'s tabs', () => {
+    const { actions, layout } = vertical(() => ({ kind: 'terminal', title: 'Terminal' }))
+    actions.setExpanded(SESSION, true)
+    actions.toggleVerticalSplit(SESSION)
+    const terminal = Object.values(layout().tabs).find(tab => tab.kind === 'terminal')
+    if (terminal === undefined) throw new Error('expected the terminal page')
+    const before = dockPaneIds(layout())
+
+    actions.toggleVerticalSplit(SESSION)
+
+    expect(dockPaneIds(layout())).toEqual([before[0]])
+    expect(layout().nodes[layout().rootId]?.kind).toBe('pane')
+    const upper = getPane(layout(), layout().rootId)
+    expect(upper.tabs).toContain(terminal.id)
+    expect(layout().tabs[terminal.id]).toBeDefined()
+  })
+
+  it('leaves a two-pane row split and an empty column alone', () => {
+    const { actions, layout } = vertical()
+    // A column with no tab has nothing to stack a second pane under.
+    const empty = layout()
+    actions.toggleVerticalSplit(SESSION)
+    expect(layout()).toBe(empty)
+
+    actions.setExpanded(SESSION, true)
+    actions.splitPane(SESSION, undefined, undefined, 'row')
+    const row = getSplit(layout(), layout().rootId)
+    expect(row.axis).toBe('row')
+    // The pane budget is spent, so the toggle changes nothing.
+    const split = layout()
+    actions.toggleVerticalSplit(SESSION)
+    expect(layout()).toBe(split)
+  })
+})

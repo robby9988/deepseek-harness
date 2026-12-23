@@ -1,9 +1,9 @@
-/** Stable tab siblings in one horizontal Grid, including viewport-positioned floats. */
+/** Stable tab siblings in one Grid, including viewport-positioned floats. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { RefObject, ReactNode } from 'react'
+import type { CSSProperties, RefObject, ReactNode } from 'react'
 import clsx from 'clsx'
 import type { DockIntents } from '../contract/adapter.ts'
-import type { LayoutState, PaneId, PaneNode, TabId, TabRecord } from '../contract/types.ts'
+import type { LayoutState, PaneId, PaneNode, SplitAxis, TabId, TabRecord } from '../contract/types.ts'
 import { findTabPane, floatRect, getNode, getPane } from '../engine/tree.ts'
 import type { SizePreview } from './PaneTree.tsx'
 import type { PaneCallbacks } from './render.ts'
@@ -27,10 +27,25 @@ interface LayoutProps extends TabRetention {
   readonly intents: DockIntents
 }
 
+/**
+ * Grid cell of one tab host: docked panes take the odd tracks along the split
+ * axis and floats stay on the first track of both.
+ * @param axis - the split's axis.
+ * @param slot - the pane's index among the docked panes.
+ * @param floating - whether the pane is floated.
+ * @returns the inline placement of the host cell.
+ */
+function cellPlacement(axis: SplitAxis, slot: number, floating: boolean): CSSProperties {
+  return axis === 'column'
+    ? { gridColumn: 1, gridRow: floating ? 1 : slot * 2 + 1 }
+    : { gridColumn: floating ? 1 : slot * 2 + 1, gridRow: 1 }
+}
+
 interface TabHostProps extends LayoutProps {
   readonly tab: TabRecord
   readonly pane: PaneNode
   readonly column: number
+  readonly axis: SplitAxis
   readonly floats: ReturnType<typeof useFloatGestures>
   readonly focusRequest: RefObject<{ readonly tabId: TabId; readonly origin: Element | null } | undefined>
   /** Chip-box offsets by pane, read and recorded by each selected tab's strip. */
@@ -38,7 +53,7 @@ interface TabHostProps extends LayoutProps {
 }
 
 /** A tab's ancestors stay identical across selection, pane moves and floating. */
-function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRequest, offsets, keepMounted,
+function TabHost({ state, callbacks, intents, tab, pane, column, axis, floats, focusRequest, offsets, keepMounted,
   active = true }: TabHostProps): ReactNode {
   const floating = pane.host === 'float'
   const selected = floating || pane.activeTabId === tab.id
@@ -81,7 +96,7 @@ function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRe
   return (
     <div className={clsx(css.tabCell, floating && css.floatingCell)} hidden={!selected}
       data-dockkit-host={floating ? 'float' : 'dock'} data-dockkit-column={floating ? undefined : column}
-      style={{ gridColumn: floating ? 1 : column * 2 + 1, gridRow: 1, order: floating ? depth : 0 }}>
+      style={{ ...cellPlacement(axis, column, floating), order: floating ? depth : 0 }}>
       <section ref={host} tabIndex={-1} className={clsx(css.tabHost, floating ? css.float : css.pane)}
         aria-hidden={!visible || undefined}
         data-dockkit-content={tab.id}
@@ -112,10 +127,10 @@ function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRe
 }
 
 /**
- * One or two horizontal panes; CSS resolves content sizes from track fractions.
+ * One or two panes along one axis; CSS resolves content sizes from track fractions.
  * @param props - committed layout, gesture preview and body retention policy.
  * @returns stable tab containers, including floating tabs.
- * @throws if the docked tree is not one pane or two horizontal panes.
+ * @throws if the docked tree is not one pane or a two-pane split.
  */
 export function TabLayout(props: LayoutProps): ReactNode {
   const { state, callbacks, preview } = props
@@ -132,29 +147,34 @@ export function TabLayout(props: LayoutProps): ReactNode {
     },
   }
   const root = getNode(state, state.rootId)
-  if (root.kind === 'split' && (root.axis !== 'row' || root.children.length !== 2)) {
-    throw new Error('DockLayout requires one pane or two horizontally split panes')
+  if (root.kind === 'split' && root.children.length !== 2) {
+    throw new Error('DockLayout requires one pane or two split panes')
   }
   const panes = root.kind === 'pane' ? [root] : root.children.map(id => getPane(state, id))
   const sizes = root.kind === 'split' ? preview?.splitId === root.id ? preview.sizes : root.sizes : [1]
   const floats = useFloatGestures(state, props.intents)
-  const columns = sizes.map(size => `minmax(0, ${size}fr)`).join(' 0px ')
+  const tracks = sizes.map(size => `minmax(0, ${size}fr)`).join(' 0px ')
+  // A row split places its panes side by side on one grid row; a column split
+  // stacks them on one grid column, and its divider moves to the second row.
+  const axis: SplitAxis = root.kind === 'split' ? root.axis : 'row'
   return (
     <div className={css.tabLayout} data-dockkit-split={root.kind === 'split' ? root.id : undefined}
-      style={{ gridTemplateColumns: columns }}>
+      data-dockkit-axis={axis}
+      style={axis === 'column' ? { gridTemplateRows: tracks, gridTemplateColumns: 'minmax(0, 1fr)' } : { gridTemplateColumns: tracks }}>
       {/* Logical order changes must not make React move a connected webview's ancestor. */}
       {Object.values(state.tabs).sort((a, b) => a.id.localeCompare(b.id)).map((tab) => {
         const pane = findTabPane(state, tab.id)
-        return <TabHost key={tab.id} {...props} callbacks={tabCallbacks} tab={tab} pane={pane}
+        return <TabHost key={tab.id} {...props} callbacks={tabCallbacks} tab={tab} pane={pane} axis={axis}
           column={panes.findIndex(candidate => candidate.id === pane.id)} floats={floats} focusRequest={focusRequest} offsets={offsets} />
       })}
       {panes.filter(pane => pane.tabs.length === 0).map(pane => (
-        <div key={pane.id} className={css.emptyTabHost} data-dockkit-empty style={{ gridColumn: panes.indexOf(pane) * 2 + 1, gridRow: 1 }}>
+        <div key={pane.id} className={css.emptyTabHost} data-dockkit-empty style={cellPlacement(axis, panes.indexOf(pane), false)}>
           <TabPanel state={state} pane={pane} callbacks={callbacks} />
         </div>
       ))}
       {root.kind === 'split' && <div className={clsx(css.divider, css.tabLayoutDivider)}
-        data-dockkit-divider={`${root.id}:0`} style={{ gridColumn: 2, gridRow: 1 }}
+        data-dockkit-divider={`${root.id}:0`} data-dockkit-axis={axis}
+        style={axis === 'column' ? { gridColumn: 1, gridRow: 2 } : { gridColumn: 2, gridRow: 1 }}
         onPointerDown={(event) => { callbacks.onDividerPressed(root.id, 0, event) }} />}
     </div>
   )

@@ -177,9 +177,20 @@
   }
 }
 
+.iconButton[aria-pressed='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
 /* The expand button's glyph, so collapse and expand share one affordance. */
 .collapseGlyph {
   transform: scaleX(-1);
+}
+
+/* The compare-split glyph draws its halves side by side; the vertical split
+   stacks them, so the same artwork turns a quarter. */
+.verticalSplitGlyph {
+  transform: rotate(90deg);
 }
 
 .panelBody {

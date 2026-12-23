@@ -29,12 +29,14 @@
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import { clearSidebarLayout, readSidebarLayout, writeSidebarLayout } from './persistence.ts'
 import type {
-  DockMode, DockZone, FloatRect, History, LayoutOp, LayoutState, Mint, PaneId, PlannedTab, SplitId, TabId, TabRecord,
+  DockMode, DockZone, FloatRect, History, LayoutOp, LayoutState, Mint, PaneId, PlannedTab, SplitAxis, SplitId, TabId,
+  TabRecord,
 } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import {
-  activeDockPaneId, createInitialState, dockPaneIds, EMPTY_HISTORY, findContentTab, findPaneContentTab, findTabPane, getPane,
-  planDropTab, planDuplicateTab, planFloatTab, planOpenContent, planPlaceTab, planResizeSplit, planSetExpanded,
-  planSetMode, planSettle, planSplitPane, planUnfloatPane, record, replay, stepBack, stepForward,
+  activeDockPaneId, applyOp, createInitialState, dockPaneIds, EMPTY_HISTORY, findContentTab, findPaneContentTab,
+  findTabPane, getNode, getPane, planDropTab, planDuplicateTab, planFloatTab, planOpenContent, planPlaceTab,
+  planResizeSplit, planSetExpanded, planSetMode, planSettle, planSplitPane, planUnfloatPane, record, replay, stepBack,
+  stepForward,
 } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { GUIDE_KIND, pageAddress, type SidebarRightSeed } from './contract/seed.ts'
 import type { SidebarRightDestination } from './contract/slots.ts'
@@ -220,6 +222,36 @@ function planFocusPane(state: LayoutState, paneId: PaneId): readonly LayoutOp[] 
 }
 
 /**
+ * Fold a two-pane column split back into one pane: every lower-pane tab moves
+ * to the end of the upper pane's strip, and the emptied pane merges away.
+ * @param state - current layout.
+ * @returns the operations, or none when the root is not a two-pane column split.
+ */
+function planFoldColumnSplit(state: LayoutState): readonly LayoutOp[] {
+  const root = getNode(state, state.rootId)
+  if (root.kind !== 'split' || root.axis !== 'column') return []
+  // The root split's children are the docked panes in visual order, so the
+  // upper pane leads and the lower one follows.
+  const [upper, lower] = dockPaneIds(state)
+  if (upper === undefined || lower === undefined) return []
+  const ops: LayoutOp[] = []
+  let current = state
+  for (const tabId of getPane(current, lower).tabs) {
+    // The move is planned against the state the earlier moves produced, so
+    // each arrival lands after the tab before it, and a page whose kind the
+    // upper pane already shows merges into that one.
+    const planned = arriving(current, tabId, upper,
+      () => planPlaceTab(current, tabId, upper, getPane(current, upper).tabs.length))
+    for (const op of planned) {
+      ops.push(op)
+      current = applyOp(current, op).state
+    }
+  }
+  ops.push({ type: 'merge', paneId: lower })
+  return ops
+}
+
+/**
  * Plan a tab's arrival in a docked pane: a page arriving where its kind's page
  * already shows merges into it, anything else plans as the kit does.
  * @param state - current layout.
@@ -281,7 +313,14 @@ type SidebarRightActions = {
   setExpanded: (draft: SidebarRightState, sessionId: string, expanded: boolean) => void
   toggleExpanded: (draft: SidebarRightState, sessionId: string) => void
   setMode: (draft: SidebarRightState, sessionId: string, mode: DockMode) => void
-  splitPane: (draft: SidebarRightState, sessionId: string, paneId?: PaneId, settled?: (paneId: PaneId) => void) => void
+  splitPane: (
+    draft: SidebarRightState,
+    sessionId: string,
+    paneId?: PaneId,
+    settled?: (paneId: PaneId) => void,
+    axis?: SplitAxis,
+  ) => void
+  toggleVerticalSplit: (draft: SidebarRightState, sessionId: string) => void
   openContent: (
     draft: SidebarRightState,
     sessionId: string,
@@ -320,10 +359,15 @@ function stepped(surface: SurfaceState, step: HistoryStepper): SurfaceState {
  * expansion of an empty column needs one, which can be long after the store was
  * built and in a language the user has since changed to.
  * @param seed - the registered default page, read at each mint.
+ * @param terminalSeed - the terminal page the vertical split seats in its
+ *   lower pane, read at each mint; omit it, or return `undefined` from it, when
+ *   no terminal page is registered, and the vertical split seeds the default
+ *   page instead.
  * @returns the handle (spec, type, identity, and factory in one).
  */
 export function createSidebarRightStore(
   seed: () => SidebarRightSeed,
+  terminalSeed?: () => SidebarRightSeed | undefined,
 ): EngineStoreHandle<SidebarRightState, SidebarRightActions> {
   const handle = defineStore<SidebarRightState, SidebarRightActions>({
     init: (): SidebarRightState => ({ bySession: {} }),
@@ -344,12 +388,12 @@ export function createSidebarRightStore(
       },
       // `settled` reports the pane the split created, synchronously, because
       // actions return nothing; it is not called when nothing was split.
-      splitPane: (d, sessionId: string, paneId?: PaneId, settled?: (paneId: PaneId) => void) => {
+      splitPane: (d, sessionId: string, paneId?: PaneId, settled?: (paneId: PaneId) => void, axis: SplitAxis = 'row') => {
         d.bySession = seat(d, sessionId, (s) => {
           const next = advance(s, (state, mint, makeTab) => dockPaneIds(state).length >= 2
             || getPane(state, paneId ?? activeDockPaneId(state)).tabs.length === 0
             ? []
-            : planSplitPane(state, mint, paneId, makeTab), seed)
+            : planSplitPane(state, mint, paneId, makeTab, axis), seed)
           if (settled !== undefined && next !== s) {
             const before = new Set(dockPaneIds(s.layout))
             for (const id of dockPaneIds(next.layout)) {
@@ -358,6 +402,21 @@ export function createSidebarRightStore(
           }
           return next
         })
+      },
+      // The hybrid inspector in one toggle: an unsplit column stacks a second
+      // pane under the first and seats the terminal page there when a terminal
+      // page is registered, and a vertically split column folds the lower
+      // pane's tabs into the upper one and merges the emptied pane away.
+      toggleVerticalSplit: (d, sessionId: string) => {
+        d.bySession = seat(d, sessionId, s => advance(s, (state, mint, makeTab) => {
+          const root = getNode(state, state.rootId)
+          if (root.kind === 'split' && root.axis === 'column') return planFoldColumnSplit(state)
+          if (dockPaneIds(state).length >= 2) return []
+          if (getPane(state, activeDockPaneId(state)).tabs.length === 0) return []
+          const terminal = terminalSeed?.()
+          const seedTab = terminal === undefined ? makeTab : (id: TabId): TabRecord => seedRecord(id, () => terminal)
+          return planSplitPane(state, mint, undefined, seedTab, 'column')
+        }, seed))
       },
       // One entry carries the whole open: revealing the column (an open behind
       // a collapsed panel is not an open) unless it reveals or replaces a
