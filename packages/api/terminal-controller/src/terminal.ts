@@ -1,7 +1,7 @@
 /** One PTY, a bounded terminal emulator and its detachable browser followers. */
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { RemoteError, remoteErrorOf, type RemoteUplinkWindow } from '@deepseek-ai/dsh-typert-protocol'
-import type { Terminal as HeadlessTerminal } from '@xterm/headless'
+import type { IDisposable, Terminal as HeadlessTerminal } from '@xterm/headless'
 import type { SerializeAddon as Serializer } from '@xterm/addon-serialize'
 import type { SubprocessTerminalActivity, SubprocessTerminalForeground, SubprocessTerminalHandle, SubprocessTerminalSignal } from '@deepseek-ai/dsh-subprocess'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
@@ -20,6 +20,8 @@ const requireSerialize = createLazyRequire<typeof import('@xterm/addon-serialize
 /** Process lifetime is independent of follower and component lifetimes. */
 export class BrowserTerminal {
   private readonly screen: HeadlessTerminal
+  private readonly screenData: IDisposable
+  private responseWrites = Promise.resolve()
   private readonly serializer: Serializer
   private readonly followers = new Set<TerminalFollower>()
   private sequence = 0
@@ -54,7 +56,23 @@ export class BrowserTerminal {
     this.screen = new Terminal({ cols: info.cols, rows: info.rows, scrollback, allowProposedApi: true })
     this.serializer = new SerializeAddon()
     this.screen.loadAddon(this.serializer)
+    // xterm generates replies inside a queued screen write. They need an independent queue.
+    this.screenData = this.screen.onData((data) => {
+      if (!this.canReply()) return
+      this.responseWrites = this.responseWrites.then(async () => {
+        if (!this.canReply()) return
+        try {
+          await this.handle.write(data)
+        } catch (_replyFailed) {
+          // A missed reply can time out at the PTY. Replaying it could feed a later command.
+        }
+      })
+    })
     this.drained = this.consume()
+  }
+
+  private canReply(): boolean {
+    return this.controller === undefined && !this.exited && this.closing === undefined && !this.screenDisposed
   }
 
   /**
@@ -325,7 +343,7 @@ export class BrowserTerminal {
 
   /**
    * Terminate the complete provider-owned process range before releasing its screen.
-   * @returns after process cleanup and final output drainage; failures remain retryable.
+   * @returns after process cleanup, final output drainage and pending protocol replies settle. Cleanup failures remain retryable.
    */
   close(): Promise<void> {
     return this.retention?.close() ?? this.closeProcess()
@@ -342,6 +360,8 @@ export class BrowserTerminal {
     this.closing = (async () => {
       await this.handle.terminate()
       await this.drained
+      this.screenData.dispose()
+      await this.responseWrites
       await this.release()
       for (const follower of this.followers) follower.finish()
       this.followers.clear()

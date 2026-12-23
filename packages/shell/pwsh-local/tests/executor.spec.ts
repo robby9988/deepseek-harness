@@ -239,8 +239,11 @@ describe('spawn construction (pure, every platform)', () => {
     const { argv } = subprocess.specs[0]!
     expect(argv.slice(0, 5)).toEqual([expect.any(String), '-NoLogo', '-NoProfile', '-NonInteractive', '-Command'])
     expect(argv[5]).toBe(`${ENCODING_PREAMBLE}Write-Output 你好`)
-    expect(ENCODING_PREAMBLE).toContain('[Console]::OutputEncoding')
-    expect(ENCODING_PREAMBLE).toContain('$OutputEncoding')
+    expect(ENCODING_PREAMBLE).toBe(
+      "if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') { "
+      + '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); '
+      + '$OutputEncoding = [System.Text.UTF8Encoding]::new($false) }; ',
+    )
   })
 
   it('reports both unread stderr and an asynchronous provider rejection exactly once', async () => {
@@ -624,6 +627,7 @@ describe.skipIf(!hasPwsh)('PwshLocalExecutor.start (background process handles)'
     const { bash } = await setup()
     const proc = (await start(bash, bash.resolve({ command: 'Write-Output out; [Console]::Error.WriteLine("err")' })))
     await proc.done
+    expect(lf(proc.observed.stderr.readFrom(0).text)).toBe('err\n')
     expect(lf(proc.readOutput().delta)).toBe('out\n[stderr]\nerr\n')
   })
 

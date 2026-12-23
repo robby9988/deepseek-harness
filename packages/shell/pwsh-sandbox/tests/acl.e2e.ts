@@ -79,6 +79,7 @@ describe.skipIf(!isWin32 || !pwshAvailable())('pwsh-sandbox real ACL confinement
     ].join('')
     const result = await run(executor, executor.resolve({ command: probe, sandboxPolicy: policy }))
     expect(result.exitCode, `stderr: ${result.stderr.text}`).toBe(0)
+    expect(result.stderr.text).toBe('')
     expect(result.stdout.text).toContain('TARGET-WRITE: DENIED')
     expect(result.stdout.text).toContain('TEMP-WRITE: DENIED')
     expect(result.stdout.text).toContain('ESCAPE-WRITE: DENIED')

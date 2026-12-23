@@ -29,7 +29,7 @@ Mount the provider beside its consumers and start processes exactly as the subpr
 
 ### Mounting the provider
 
-Load the provider in the same composition as its consumers. Optional Windows settings apply consistently to ordinary and terminal children. `terminalEnvironment()` reads a nonempty `SHELL` on POSIX, falling back to the account login shell, or a nonempty `ComSpec` on Windows. Empty values are omitted so the consumer can choose its platform fallback.
+Load the provider in the same composition as its consumers. Optional Windows settings apply consistently to ordinary and terminal children. `terminalEnvironment()` reads a nonempty `SHELL` on POSIX, falling back to the account login shell, or a nonempty `ComSpec` on Windows. Empty values are omitted so the consumer can choose its platform fallback. On Windows, `resolveExecutable()` accepts executable Microsoft Store aliases on `PATH` even when `stat` gets `EACCES` for the target.
 
 `supportsHostNodeWorkers` is true: managed workers use this Node host's executable and absolute module paths in the same execution environment. The [host worker guarantee](../../../docs/subsystems/subprocess.md#host-node-workers) does not change explicit spawn requests or process teardown requirements.
 

@@ -5,7 +5,7 @@
  * @module session-format-guard-snapshot
  */
 
-import { join, dirname } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
@@ -69,6 +69,13 @@ async function seedSession(root: string, cwd: string, version: number, events: S
   }
 }
 
+// macOS can report the temporary directory through its /private symlink parent.
+function sessionPathSuffix(path: string): string {
+  const start = path.indexOf(`${sep}.sessions${sep}`)
+  expect(start).toBeGreaterThanOrEqual(0)
+  return path.slice(start)
+}
+
 function closedTurn(): SessionEvent[] {
   return [
     { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
@@ -111,10 +118,10 @@ describe('session format guard through the assembled app', () => {
           version: SESSION_FORMAT_VERSION,
         })
         expect(current.trimEnd().split('\n').length).toBeGreaterThan(closedTurn().length + 1)
-        // `session.lock` is the write handle's kernel lock file, published
-        // with the first materializing write and kept across release.
+        // Windows holds a named semaphore. POSIX keeps the lock file after release.
+        const lockFiles = process.platform === 'win32' ? [] : ['session.lock']
         expect((await readdir(dirname(sourcePath))).sort())
-          .toEqual(['session.jsonl', 'session.lock', generationLogFilename(SESSION_FORMAT_VERSION, 'none')])
+          .toEqual(['session.jsonl', ...lockFiles, generationLogFilename(SESSION_FORMAT_VERSION, 'none')])
       },
     })
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)
@@ -138,10 +145,8 @@ describe('session format guard through the assembled app', () => {
     expect(result.stderr).toContain(
       `session "${sessionId}" uses log format v${SESSION_FORMAT_VERSION + 99}, but this harness reads only v${SESSION_FORMAT_VERSION}: the log was written by a newer harness — upgrade the harness to open it`,
     )
-    // macOS reports the temp dir via the /private symlink parent; assert the
-    // stable path suffix instead of the realpath-dependent prefix.
     expect(result.stderr).toContain('(raw log: ')
-    expect(result.stderr).toContain(sessionPath.slice(sessionPath.indexOf('/.sessions/')))
+    expect(result.stderr).toContain(sessionPathSuffix(sessionPath))
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)
 
   it('refuses unaudited V2 queued content before resume without publishing a successor', async () => {
@@ -189,7 +194,7 @@ describe('session format guard through the assembled app', () => {
       'format v2 team/message/queued at seq 2 data.message.content[0]: cannot safely transform unclassified message content kind "future-message-block"',
     )
     expect(result.stderr).toContain('source v2 artifact remains unchanged')
-    expect(result.stderr).toContain(sourcePath.slice(sourcePath.indexOf('/.sessions/')))
+    expect(result.stderr).toContain(sessionPathSuffix(sourcePath))
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)
 
   it('refuses to resume a log with an unknown required event type', async () => {
@@ -214,9 +219,7 @@ describe('session format guard through the assembled app', () => {
     expect(result.stderr).toContain(
       `session "${sessionId}" contains event type "future/event" (seq 2) unknown to this harness and not marked ignorable; refusing to interpret the log — it was likely written by a newer harness`,
     )
-    // macOS reports the temp dir via the /private symlink parent; assert the
-    // stable path suffix instead of the realpath-dependent prefix.
     expect(result.stderr).toContain('(raw log: ')
-    expect(result.stderr).toContain(sessionPath.slice(sessionPath.indexOf('/.sessions/')))
+    expect(result.stderr).toContain(sessionPathSuffix(sessionPath))
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)
 })

@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 挂载提供方
 
-在与消费方相同的组合中加载本提供方。可选 Windows 设置一致地应用于普通子进程和终端子进程。`terminalEnvironment()` 在 POSIX 读取非空的 `SHELL`，缺失时使用账户登录 shell；在 Windows 读取非空的 `ComSpec`。空值会被省略，由消费者选择平台回退。
+在与消费方相同的组合中加载本提供方。可选 Windows 设置一致地应用于普通子进程和终端子进程。`terminalEnvironment()` 在 POSIX 读取非空的 `SHELL`，缺失时使用账户登录 shell；在 Windows 读取非空的 `ComSpec`。空值会被省略，由消费者选择平台回退。在 Windows 上，即使对目标调用 `stat` 返回 `EACCES`，`resolveExecutable()` 也能识别 `PATH` 中可执行的 Microsoft Store 别名。
 
 `supportsHostNodeWorkers` 为 true：受管理 worker 在同一执行环境中使用当前 Node 宿主的可执行文件与绝对模块路径。[宿主 worker 保证](../../../docs/subsystems/subprocess.zh.md#host-node-workers)不改变显式 spawn 请求或进程清理要求。
 

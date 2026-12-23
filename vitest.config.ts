@@ -53,7 +53,6 @@ const windowsUnsupportedTests = process.platform === 'win32'
   ? [
       ...windowsUnsupportedPackages.map(path => `${path}/tests/**/*.spec.ts`),
       'packages/subprocess/subprocess/tests/**/*.spec.ts',
-      'packages/subprocess/subprocess-local/tests/local.spec.ts',
       'packages/subprocess/subprocess-local/tests/process-inspector.spec.ts',
       'packages/subprocess/subprocess-local/tests/spawn.spec.ts',
       'packages/subprocess/subprocess-local/tests/terminal.spec.ts',
@@ -83,7 +82,7 @@ const nonLinuxWebWorkerTests = process.platform === 'linux'
 const platformUnsupportedTests = [...windowsUnsupportedTests, ...nonLinuxWebWorkerTests]
 
 const windowsUnsupportedCoveragePackages = process.platform === 'win32'
-  ? [...windowsUnsupportedPackages, 'packages/subprocess/*']
+  ? [...windowsUnsupportedPackages, 'packages/subprocess/!(subprocess-local)']
   : []
 
 // Windows-only packages: their sources execute exclusively on win32 (koffi
@@ -107,6 +106,8 @@ const windowsOnlyCoverageExclusions = process.platform !== 'win32'
 // tests/runner.spec.ts, which spawns the real entry through tsx.
 const windowsRunnerCoverageExclusions = process.platform === 'win32'
   ? [
+      // The local provider entry runs on Windows. POSIX process and PTY suites cover its platform helpers.
+      'packages/subprocess/subprocess-local/src/!(index).ts',
       'packages/sandbox/sandbox-windows-acl/src/runner.ts',
       // The session write lock's POSIX face (fs-ext flock plus inode
       // verification) executes only off-Windows: the Linux lanes hold its

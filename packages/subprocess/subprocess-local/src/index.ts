@@ -9,7 +9,7 @@
  */
 
 import { constants } from 'node:fs'
-import { access, stat } from 'node:fs/promises'
+import { access, lstat, stat } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { delimiter, extname, isAbsolute, resolve } from 'node:path'
 import type { Duplex } from 'node:stream'
@@ -421,9 +421,15 @@ export class LocalSubprocessRuntime extends SubprocessRuntime {
   }
 }
 
-/** Whether `path` is a regular file the current user may execute; rejects when `path` cannot be inspected. */
+/** Accept executable files and Windows app execution aliases whose targets deny stat. */
 async function isExecutableFile(path: string): Promise<boolean> {
-  if (!(await stat(path)).isFile()) return false
+  try {
+    if (!(await stat(path)).isFile()) return false
+  } catch (error) {
+    if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EACCES') throw error
+    const entry = await lstat(path)
+    if (!entry.isSymbolicLink() && !entry.isFile()) return false
+  }
   await access(path, constants.X_OK)
   return true
 }

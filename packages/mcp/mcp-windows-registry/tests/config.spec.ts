@@ -66,9 +66,9 @@ describe('Windows registry config', () => {
 })
 
 describe('Windows registry plugin activation', () => {
-  it('returns without discovery when no server is selected', async () => {
+  it.each([{}, { server: null }])('returns without discovery for an inactive selection %j', async (input) => {
     const { ctx, subprocess, manager } = setup()
-    await expect(Registry.apply(ctx, Registry.Config({ cwd: 'C:\\Windows' }))).resolves.toBeUndefined()
+    await expect(Registry.apply(ctx, Registry.Config({ cwd: 'C:\\Windows', ...input }))).resolves.toBeUndefined()
     expect(subprocess.spawns).toBe(0)
     expect(manager.register).not.toHaveBeenCalled()
   })
