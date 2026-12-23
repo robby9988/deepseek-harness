@@ -9,7 +9,7 @@ import type { DockIntents } from '../src/client/contract/adapter.ts'
 import type { LayoutState } from '../src/client/contract/types.ts'
 import { DockLayout } from '../src/client/components/DockSurface.tsx'
 import { applyOp } from '../src/client/engine/operations.ts'
-import { planSplitPane } from '../src/client/engine/planner.ts'
+import { planSplitPane, planFloatTab } from '../src/client/engine/planner.ts'
 import { dockPaneIds, getNode, getPane } from '../src/client/engine/tree.ts'
 import { seedTab, seededState, TEST_LABELS } from './fixtures.client.ts'
 
@@ -46,6 +46,16 @@ function columnState(): LayoutState {
   return applyAll(expanded, planSplitPane(expanded, minter.next, undefined, seedTab, 'column'))
 }
 
+/** The same surface with one tab floated out of the upper pane. */
+function columnStateWithFloat(): LayoutState {
+  const { state, minter } = seededState()
+  const expanded = applyOp(state, { type: 'setExpanded', expanded: true }).state
+  const column = applyAll(expanded, planSplitPane(expanded, minter.next, undefined, seedTab, 'column'))
+  const [first] = Object.values(column.tabs)
+  if (first === undefined) throw new Error('expected a seeded tab')
+  return applyAll(column, planFloatTab(column, minter.next, first.id).ops)
+}
+
 /** The pane cells the layout draws, in visual order. */
 function cells(container: HTMLElement): HTMLElement[] {
   return [...container.querySelectorAll<HTMLElement>('[data-dockkit-host="dock"]')]
@@ -77,6 +87,17 @@ it('stacks the two panes on one grid column and puts the divider between them', 
   expect(divider.dataset.dockkitAxis).toBe('column')
   expect(divider.style.gridRow).toBe('2')
   expect(divider.style.gridColumn).toBe('1')
+})
+
+it('keeps a floating panel on the first track of a column split', () => {
+  const state = columnStateWithFloat()
+  const { container } = render(
+    <DockLayout state={state} canSplit={false} intents={spyIntents()} labels={TEST_LABELS} renderTab={() => null} />,
+  )
+  const floating = container.querySelector<HTMLElement>('[data-dockkit-host="float"]')
+  if (floating === null) throw new Error('expected a floating cell')
+  expect(floating.style.gridRow).toBe('1')
+  expect(floating.style.gridColumn).toBe('1')
 })
 
 it('resizes the column split along the vertical pointer axis', () => {

@@ -222,18 +222,25 @@ function planFocusPane(state: LayoutState, paneId: PaneId): readonly LayoutOp[] 
 }
 
 /**
+ * The two docked panes of a split surface, in visual order, or `undefined`
+ * while the surface holds a single docked pane.
+ * @param state - current layout.
+ * @returns the upper and lower pane of a two-pane surface.
+ */
+function dockedPair(state: LayoutState): readonly [PaneId, PaneId] | undefined {
+  const [upper, lower] = dockPaneIds(state)
+  return upper === undefined || lower === undefined ? undefined : [upper, lower]
+}
+
+/**
  * Fold a two-pane column split back into one pane: every lower-pane tab moves
  * to the end of the upper pane's strip, and the emptied pane merges away.
  * @param state - current layout.
- * @returns the operations, or none when the root is not a two-pane column split.
+ * @param upper - the pane that survives the fold.
+ * @param lower - the pane whose tabs move up and which then merges away.
+ * @returns the operations.
  */
-function planFoldColumnSplit(state: LayoutState): readonly LayoutOp[] {
-  const root = getNode(state, state.rootId)
-  if (root.kind !== 'split' || root.axis !== 'column') return []
-  // The root split's children are the docked panes in visual order, so the
-  // upper pane leads and the lower one follows.
-  const [upper, lower] = dockPaneIds(state)
-  if (upper === undefined || lower === undefined) return []
+function planFoldColumnSplit(state: LayoutState, upper: PaneId, lower: PaneId): readonly LayoutOp[] {
   const ops: LayoutOp[] = []
   let current = state
   for (const tabId of getPane(current, lower).tabs) {
@@ -410,7 +417,10 @@ export function createSidebarRightStore(
       toggleVerticalSplit: (d, sessionId: string) => {
         d.bySession = seat(d, sessionId, s => advance(s, (state, mint, makeTab) => {
           const root = getNode(state, state.rootId)
-          if (root.kind === 'split' && root.axis === 'column') return planFoldColumnSplit(state)
+          const pair = dockedPair(state)
+          if (root.kind === 'split' && root.axis === 'column' && pair !== undefined) {
+            return planFoldColumnSplit(state, pair[0], pair[1])
+          }
           if (dockPaneIds(state).length >= 2) return []
           if (getPane(state, activeDockPaneId(state)).tabs.length === 0) return []
           const terminal = terminalSeed?.()
