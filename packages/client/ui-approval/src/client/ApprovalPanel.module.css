@@ -9,7 +9,9 @@
   overflow: hidden;
   width: 100%;
   max-width: var(--dsh-chat-content-width);
-  border: 1px solid var(--dsw-alias-state-warn-secondary);
+  /* A state-colored border stays a real border beside the elevation shadow;
+     the amber keeps the approval card apart from the accent primary actions. */
+  border: 1px solid var(--dsw-alias-state-warn-primary);
   border-radius: var(--dsw-radius-xl);
   background: var(--dsw-specific-input-major);
   box-shadow: var(--dsw-shadow-lv2);

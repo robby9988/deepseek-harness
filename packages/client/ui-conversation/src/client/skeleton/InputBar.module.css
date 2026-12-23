@@ -118,6 +118,13 @@
   pointer-events: none;
 }
 
+/* A focused composer frames itself with the accent stroke. The stroke stays a
+   shadow layer, so the card keeps `border: 0` and the hairline contract; the
+   workspace-trigger state rebinds its own stroke away and is left alone. */
+.card:not(.cardWorkspaceTrigger):focus-within {
+  --dsw-elevation-stroke-color: var(--dsw-alias-brand-primary);
+}
+
 @media (hover: hover) {
   .cardWorkspaceTrigger:hover::after {
     color: var(--dsw-alias-state-business-primary);
@@ -197,7 +204,7 @@
   overflow-wrap: anywhere;
   outline: none;
   color: var(--dsw-alias-label-primary);
-  /* Business blue, not brand-primary: that token resolves to ink in this sheet. */
+  /* The caret rides the business accent of the active palette. */
   caret-color: var(--dsw-alias-state-business-primary);
 }
 
@@ -389,7 +396,8 @@
   cursor: default;
 }
 
-/* The send control keeps its semantic primary fill in both palettes. */
+/* The send control is the composer's primary action: the accent fill with the
+   on-accent ink in both palettes. */
 .primary {
   display: grid;
   place-items: center;
@@ -399,10 +407,8 @@
   border: none;
   border-radius: 999px;
   corner-shape: round;
-  background: var(--dsw-alias-button-info-fill);
-  /* On-color ink, not the foreground token: the arrow stays white on the blue
-     fill in both themes (design 34:10465). */
-  color: var(--dsw-alias-label-on-color);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
   cursor: pointer;
   transition: background-color 100ms ease;
 }
@@ -414,7 +420,7 @@
 
 @media (hover: hover) {
   .primary:hover:not(:disabled) {
-    background: var(--dsw-alias-button-info-hover);
+    background: var(--dsw-alias-button-primary-hover);
   }
 }
 
