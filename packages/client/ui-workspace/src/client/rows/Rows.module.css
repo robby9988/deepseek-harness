@@ -23,6 +23,12 @@
 
 .sessionRow.selected {
   background-color: var(--dsw-alias-interactive-bg-hover);
+  /* The active session carries a 2px accent bar on its leading edge; the
+     padding-box clip keeps it inside the row's paint inset. */
+  background-image: linear-gradient(var(--dsw-alias-brand-primary), var(--dsw-alias-brand-primary));
+  background-repeat: no-repeat;
+  background-size: 2px calc(100% - 12px);
+  background-position: 0 6px;
 }
 
 .dragPreview {

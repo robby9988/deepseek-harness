@@ -1,0 +1,67 @@
+/* Sidebar footer Day/Night quick switcher: an opaque two-segment pill in the
+   wide column and one icon control in the collapsed rail. */
+
+.group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-module-platform);
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .option:hover:not(.selected) {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+/* The pressed segment sits on the brighter surface of the two palettes and
+   carries the accent ink, so the active scheme reads from the accent alone. */
+.selected {
+  background: light-dark(var(--dsw-alias-bg-layer-1), var(--dsw-alias-bg-layer-3));
+  color: var(--dsw-alias-brand-text);
+  font-weight: 500;
+  box-shadow: var(--dsw-elevation-stroke);
+}
+
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .iconButton:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}

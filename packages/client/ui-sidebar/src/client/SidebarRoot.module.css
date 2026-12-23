@@ -308,11 +308,14 @@
   min-width: 0;
 }
 
+/* The official whale fills with currentColor, so the accent token recolors it
+   per palette. */
 .brandMark {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--dsw-alias-brand-primary);
 }
 
 .brandName {
@@ -415,6 +418,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--dsw-alias-brand-primary);
 }
 
 /* Rail icons ride the primary ink (figma rail spec); expanded keeps the
@@ -448,8 +452,9 @@
   margin: 0 calc(var(--dsh-sidebar-paint-inset) + 1px) 6px;
 }
 
-/* New Session: 38px bar, 12px radius (figma 133:7634 geometry, squared-off
-   corners); collapsed it renders as the rail's plain icon control. */
+/* New Session: 38px primary bar in the accent fill with the on-accent ink
+   (figma 133:7634 geometry); collapsed it renders as the rail's plain icon
+   control and drops back to the neutral ink. */
 .newSession {
   container-type: inline-size;
   position: relative;
@@ -463,10 +468,10 @@
   padding: 8px 12px;
   margin: 0;
   box-sizing: border-box;
-  border: 0.5px solid var(--dsw-alias-border-l3);
+  border: 0.5px solid transparent;
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-button-elevated-fill);
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
   font-size: 14px;
   font-weight: 500;
   line-height: 22px;
@@ -476,7 +481,7 @@
 
 @media (hover: hover) {
   .newSession:hover {
-    background: var(--dsw-alias-button-floating-hover);
+    background: var(--dsw-alias-button-primary-hover);
   }
 }
 
@@ -490,6 +495,7 @@
    paints the opaque Web sidebar fill, so the Web control fills return. */
 :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])) .newSession {
   background: var(--dsw-specific-sidebar-glass-fill);
+  color: var(--dsw-alias-label-primary);
 }
 
 @media (hover: hover) {
@@ -515,6 +521,7 @@
   gap: 0;
   border-color: transparent;
   background: transparent;
+  color: var(--dsw-alias-label-primary);
 }
 
 @media (hover: hover) {
@@ -564,6 +571,8 @@
   display: inline-flex;
   flex: none;
   pointer-events: none;
+  /* The keycap rides the on-accent ink; tertiary ink would vanish on the fill. */
+  color: var(--dsw-alias-label-primary-foreground);
   font-weight: 400;
 }
 
@@ -692,6 +701,19 @@
 .panelEntryActive,
 .panelEntry:has(:focus-visible) {
   background-color: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* The active panel row carries a 2px accent bar on its leading edge, so the
+   active entry reads from the accent alone. */
+.panelEntryActive::before {
+  content: '';
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-brand-primary);
+  pointer-events: none;
 }
 
 .panelUnpin {

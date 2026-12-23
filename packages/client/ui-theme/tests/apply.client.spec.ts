@@ -8,12 +8,13 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as settingsApply, inject as settingsInject } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { apply, inject, SETTINGS_NS, ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { AppearanceRowInjected, FontSettingsInjected, ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
+import type { AppearanceRowInjected, FontSettingsInjected, ThemeQuickToggleInjected, ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema, type ThemeSettings } from '../src/theme-settings.ts'
 import { AppearanceRow } from '../src/client/AppearanceRow.tsx'
 import type { createAppearanceRowStore, createFontRowStore } from '../src/client/settings-store.ts'
 import { FontSettingsGroup } from '../src/client/FontSettingsGroup.tsx'
+import { ThemeQuickToggle } from '../src/client/ThemeQuickToggle.tsx'
 import type { Shortcuts, ShortcutContext, ShortcutFixedInput, ShortcutGesture, ShortcutPlatform } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { bindingKey, normalizeBinding, presentBinding } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { ShortcutRegistry } from '../../shortcuts/src/client/registry.ts'
@@ -348,6 +349,24 @@ describe('ui-theme apply', () => {
     await Promise.resolve()
     expect(after.slots.entries(SLOT).some(e => e.component === AppearanceRow)).toBe(true)
     expect(after.slots.entries(SLOT).some(e => e.component === FontSettingsGroup)).toBe(true)
+  })
+
+  it('registers the sidebar quick switcher and routes its face write to the service', async () => {
+    const b = await bench()
+    const declareFooter = b.slots.register(
+      { name: 'root', children: { 'sidebar.footer.action': { kind: 'list', scope: 'root' } } } as never,
+      () => null,
+    )
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const entry = b.slots.entries('sidebar.footer.action').find(e => e.component === ThemeQuickToggle)!
+    expect(entry.options).toMatchObject({ id: 'theme-quick-toggle' })
+    expect(entry.locale).toBe(SETTINGS_NS)
+    const face = entry.inject!(...([] as never[])) as ThemeQuickToggleInjected
+    const theme = b.ctx.get('theme') as ThemeRuntime
+    face.setTheme('dark')
+    expect(theme.getTheme().preference).toBe('dark')
+    await vi.waitFor(() => { expect(b.mutate).toHaveBeenCalledTimes(1) })
+    declareFooter()
   })
 
   it('projects service snapshots into the row store and routes face writes back', async () => {

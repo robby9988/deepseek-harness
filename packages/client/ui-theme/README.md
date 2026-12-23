@@ -35,6 +35,10 @@ The plugin registers Appearance preference cubes and the text font-size stepper 
 
 Desktop's fixed `Cmd`/`Ctrl` + `+` (or `=`) and `Cmd`/`Ctrl` + `-` shortcuts change the text, code, and terminal font sizes together by 1 px, each within its own range. Each physical key press saves the changed fields in one settings mutation; holding a key does not repeat the adjustment. The actions appear in the shortcut reference and work in the main document, including dialogs and text inputs, unless a local control consumes the input; terminal input retains its own key handling. Web retains the browser's zoom shortcuts.
 
+### Sidebar quick switcher
+
+The plugin also registers a Day/Night switcher into the sidebar's `sidebar.footer.action` slot. The wide column draws an opaque two-segment pill naming both palettes, each segment pressed while its scheme is the active one; the collapsed rail draws one icon button that writes the other scheme. Selection follows the resolved `active.colorScheme`, so a `system` preference shows the scheme it resolved to, and the Appearance row keeps the three-state preference. The registration types that slot from its own re-declaration, because a reference to ui-sidebar would close a project-reference cycle through ui-layout.
+
 ### Fonts
 
 Three rows set the text font (interface and conversation text), the code font (code blocks, inline code, and other `--ds-font-family-code` text), and the sidebar terminal font independently. Each field takes comma-separated family names and commits on blur or Enter; an empty field restores the built-in stack. The service normalizes each list by dropping quotes, backslashes, angle brackets, and control characters and double-quoting every name except CSS generic families, then stores it in `textFontFamily`, `codeFontFamily`, or `terminalFontFamily`. The user list precedes the role's built-in stack, so a font missing on the machine falls back to the default. The field accepts any installed font name; it does not enumerate local fonts.
