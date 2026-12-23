@@ -3184,8 +3184,8 @@ export interface Config {
   maxBytes: number
   /** Maximum accepted registry manifests; defaults to 256. */
   maxServers: number
-  /** One reviewed registry entry; omit to keep this row inactive. Use one Loader row per server. */
-  server?: SelectedServer
+  /** One reviewed registry entry. Omission or null keeps this row inactive. Use one Loader row per server. */
+  server?: SelectedServer | null
   /** Managed server tool exposure; bounded search is the default. */
   toolLoading: 'search' | 'on-demand' | 'eager'
 }

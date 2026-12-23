@@ -26,7 +26,7 @@ export interface PanelBackendServices {
 export type StartupOptions = Pick<Config, 'startupSilenceMs' | 'startupTimeoutMs' | 'probeIntervalMs' | 'maxReadBytes'>
 
 /**
- * Wait until the shell has printed, gone silent and owns the foreground, then render the screen.
+ * Start measuring silence at the first nonempty screen and wait for the shell to own the foreground when observable.
  * @param terminal - newly opened Agent terminal.
  * @param options - startup thresholds and screen byte bound.
  * @param signal - cancellation of unpublished setup.
@@ -36,9 +36,8 @@ export async function startup(terminal: PanelTerminal, options: StartupOptions, 
   const startedAt = now()
   const deadline = startedAt + options.startupTimeoutMs
   let revision = terminal.revision
-  // A screen printed before startup began counts as output; the revision alone also advances on attachment state.
-  const printed = terminal.read({ offset: 0, count: Number.MAX_SAFE_INTEGER, maxBytes: options.maxReadBytes }).text !== ''
-  let lastChange = printed ? startedAt : undefined
+  const screenText = (): string => terminal.read({ offset: 0, count: Number.MAX_SAFE_INTEGER, maxBytes: options.maxReadBytes }).text
+  let lastChange = screenText() === '' ? undefined : startedAt
   let lastProbe = -Infinity
   for (;;) {
     signal.throwIfAborted()
@@ -62,11 +61,12 @@ export async function startup(terminal: PanelTerminal, options: StartupOptions, 
       : Math.min(deadline, Math.max(lastChange + options.startupSilenceMs, lastProbe + options.probeIntervalMs))
     if (await changedWithin(terminal, revision, wake - now(), signal)) {
       revision = terminal.revision
-      lastChange = now()
+      // Attachment changes and terminal queries can advance the revision on a blank screen.
+      if (lastChange !== undefined || screenText() !== '') lastChange = now()
     }
   }
   await terminal.drain()
-  return terminal.read({ offset: 0, count: Number.MAX_SAFE_INTEGER, maxBytes: options.maxReadBytes }).text
+  return screenText()
 }
 
 /**

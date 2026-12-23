@@ -37,7 +37,7 @@ kind: "package-reference"
     toolLoading: search
 ```
 
-省略 `server` 时不执行发现。每个选定服务器使用单独的 Loader 行，以便独立配置、禁用与卸载。选定服务器后，默认 `command: odr.exe` 执行 `odr mcp list`；若已安装的预览版实现的是 `odr list`，请明确设置 `dialect: legacy`。适配器不会试探执行不同命令。[Microsoft ODR CLI 参考](https://learn.microsoft.com/en-us/windows/ai/mcp/odr-tool)与[宿主快速入门](https://learn.microsoft.com/en-us/windows/ai/mcp/quickstart-mcp-host)说明了这些仍在演进的预览接口；启用前请核对已安装的 Windows 版本、注册表 CLI、包身份和权限。
+省略 `server` 或将其设为 `null` 时，发现功能保持关闭。每个选定服务器使用单独的 Loader 行，以便独立配置、禁用与卸载。选定服务器后，默认 `command: odr.exe` 执行 `odr mcp list`；若已安装的预览版实现的是 `odr list`，请明确设置 `dialect: legacy`。适配器不会试探执行不同命令。[Microsoft ODR CLI 参考](https://learn.microsoft.com/en-us/windows/ai/mcp/odr-tool)与[宿主快速入门](https://learn.microsoft.com/en-us/windows/ai/mcp/quickstart-mcp-host)说明了这些仍在演进的预览接口；启用前请核对已安装的 Windows 版本、注册表 CLI、包身份和权限。
 
 `timeoutMs` 默认 10,000，`shutdownTimeoutMs` 默认 5,000，`graceMs` 默认 1,000，`maxBytes` 默认 262,144，`maxServers` 默认 256。列表必须返回完整、有界的 JSON。适配器只接受已经解析的 `manifest.server.mcp_config` stdio 命令；重复名称、未解析变量、非空环境变量字典和平台覆盖配置均会被拒绝。需要这些功能的条目，应继续把凭证保留在正常的 Host 侧 MCP 配置中。
 

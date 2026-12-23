@@ -160,6 +160,18 @@ describe('startup', () => {
     expect(motd).toBe('$')
   })
 
+  it('waits for visible text when a revision during startup leaves the screen empty', async () => {
+    const terminal = new FakeTerminal()
+    terminal.screen = ['']
+    const ready = startup(terminal, options, new AbortController().signal)
+    terminal.output('')
+    await vi.advanceTimersByTimeAsync(options.startupSilenceMs + 1)
+    expect(terminal.inspectForeground).not.toHaveBeenCalled()
+    terminal.output('PS>')
+    await vi.advanceTimersByTimeAsync(options.startupSilenceMs)
+    expect(await ready).toBe('PS>')
+  })
+
   it('accepts silence alone when the foreground cannot be observed', async () => {
     const terminal = new FakeTerminal()
     terminal.foreground = undefined

@@ -334,9 +334,50 @@ it('preserves the current controller when a queued attachment is cancelled durin
 describe('agent access', () => {
   const agentInfo = { origin: 'agent', control: 'agent', sandboxMode: 'workspace-write' } as const
 
-  it('passes control to the person on typed input and not on terminal-protocol replies', async () => {
-    const { terminal, handle } = fixture(agentInfo)
+  it('answers device attributes queries without an attached browser and keeps agent control', async () => {
+    const { terminal, output, handle } = fixture(agentInfo)
+    output.write('\x1b[c')
+    await terminal.changed(0, new AbortController().signal)
+    expect(handle.write).toHaveBeenCalledExactlyOnceWith('\x1b[?1;2c')
+    expect(terminal.info.control).toBe('agent')
+  })
+
+  it('continues answering queries after a rejected protocol reply', async () => {
+    const { terminal, output, handle } = fixture(agentInfo)
+    handle.write.mockRejectedValueOnce(new Error('reply refused'))
+    output.write('\x1b[c\x1b[c')
+    await expect.poll(() => handle.write.mock.calls).toEqual([['\x1b[?1;2c'], ['\x1b[?1;2c']])
+    expect(terminal.info).toMatchObject({ state: 'running', control: 'agent' })
+  })
+
+  it('joins an in-flight reply on close and drops queued replies after termination', async () => {
+    const { terminal, output, handle } = fixture(agentInfo)
+    const reply = Promise.withResolvers<undefined>()
+    handle.write.mockImplementationOnce(() => reply.promise)
+    const { signal } = new AbortController()
+    try {
+      output.write('\x1b[c\x1b[c')
+      const revision = await terminal.changed(0, signal)
+      expect(handle.write).toHaveBeenCalledOnce()
+      const closing = terminal.close()
+      await terminal.changed(revision, signal)
+      await terminal.drain()
+      expect(terminal.screenReleased).toBe(false)
+      reply.resolve(undefined)
+      await closing
+      expect(terminal.screenReleased).toBe(true)
+      expect(handle.write).toHaveBeenCalledOnce()
+    } finally {
+      reply.resolve(undefined)
+    }
+  })
+
+  it('leaves protocol replies to the attached browser and passes control only on typed input', async () => {
+    const { terminal, handle, output } = fixture(agentInfo)
     const view = await attach(terminal)
+    output.write('\x1b[c')
+    expect(await readFrame(view.iterator)).toMatchObject({ type: 'output', data: '\x1b[c' })
+    expect(handle.write).not.toHaveBeenCalled()
     view.input.push({ type: 'write', sequence: 1, data: '\x1b[?1;2c' })
     expect(await readFrame(view.iterator)).toEqual({ type: 'ack', sequence: 1 })
     expect(terminal.info.control).toBe('agent')

@@ -39,8 +39,8 @@ export interface Config {
   maxBytes: number
   /** Maximum accepted registry manifests; defaults to 256. */
   maxServers: number
-  /** One reviewed registry entry; omit to keep this row inactive. Use one Loader row per server. */
-  server?: SelectedServer
+  /** One reviewed registry entry. Omission or null keeps this row inactive. Use one Loader row per server. */
+  server?: SelectedServer | null
   /** Managed server tool exposure; bounded search is the default. */
   toolLoading: 'search' | 'on-demand' | 'eager'
 }
@@ -62,7 +62,7 @@ export const Config = z.object({
     serverName: z.string().pattern(/^[A-Za-z0-9_-]{1,32}$/).required(),
     command: z.string().required(),
     args: z.array(String).required(),
-  }) as z<SelectedServer | undefined>).default(undefined),
+  }) as z<SelectedServer | null | undefined>).default(undefined),
   toolLoading: z.union(['search', 'on-demand', 'eager']).default('search'),
 }) as z<ConfigInput, Config>
 
@@ -74,7 +74,7 @@ export const Config = z.object({
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const selection = config.server
-  if (selection === undefined) return
+  if (selection == null) return
   for (const value of [config.command, config.cwd, selection.registryName, selection.command]) {
     if (value.trim().length === 0 || value.includes('\0')) throw new McpWindowsRegistryError('Registry command, working directory and selections must be nonempty.', 'MCP_WINDOWS_REGISTRY_PROTOCOL')
   }

@@ -40,7 +40,7 @@ kind: "package-reference"
 
 ### Agent 终端
 
-`terminal_open` 按 bash 工具的方式解析 Session 的沙箱策略，并为调用它的 Agent 打开终端：受限模式在沙箱内运行 shell，`danger-full-access` 直接运行，终端里的命令不能申请更多权限。shell 会一直保留这一策略；Session 解析出的策略一旦不同（例如人切换了沙箱模式），`terminal_send` 就会失败并提示模型另开终端，读取、发送信号和关闭照常可用。终端以 `name` 参数或会话 id 为标题，从请求的目录或 Session 工作目录启动。shell 输出过内容、静默 `startupSilenceMs` 并占据前台后，工具才返回，并把渲染后的屏幕作为启动输出；人的启动文件会先运行。
+`terminal_open` 按 bash 工具的方式解析 Session 的沙箱策略，并为调用它的 Agent 打开终端：受限模式在沙箱内运行 shell，`danger-full-access` 直接运行，终端里的命令不能申请更多权限。shell 会一直保留这一策略；Session 解析出的策略一旦不同（例如人切换了沙箱模式），`terminal_send` 就会失败并提示模型另开终端，读取、发送信号和关闭照常可用。终端以 `name` 参数或会话 id 为标题，从请求的目录或 Session 工作目录启动。屏幕首次显示文本时开始计算启动静默时长。用户的启动文件运行后，shell 静默 `startupSilenceMs` 并占据前台时，工具返回渲染后的屏幕内容。
 
 `terminal_send` 写入文本和回车，在输出静默 `promptSilenceMs`、且 shell 或正在等待终端输入的程序占据前台时返回 `stdin_read`。安静的命令在 `idleSilenceMs` 后返回 `inferred_idle`，忙碌的命令在 `timeoutMs` 后返回 `timeout`，终端退出或关闭时返回 `session_exit`。取消发送会中断由这次输入启动的命令。结果从发送开始的那一行渲染屏幕，并拼接软换行；`terminal_read` 按页读取包括滚动缓冲区在内的渲染屏幕。
 

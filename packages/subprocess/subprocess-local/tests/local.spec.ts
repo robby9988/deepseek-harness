@@ -3,7 +3,8 @@ import os from 'node:os'
 import { syncBuiltinESMExports } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
 import { basename, dirname, join, relative, resolve } from 'node:path'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { constants, mkdtempSync, rmSync } from 'node:fs'
+import fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
 import type { IPtyForkOptions, IWindowsPtyForkOptions } from 'node-pty'
@@ -14,7 +15,7 @@ import { LinuxScopeNotStartedError, signalLinuxDirectProcess } from '../src/linu
 
 function mockWin32ForIsolatedRuntime(): void {
   vi.doMock('@deepseek-ai/dsh-win32-process', () => ({
-    probeNativeWindowsJobSupport: vi.fn(),
+    probeNativeWindowsJobSupport: () => { throw new Error('native Job unavailable') },
   }))
 }
 
@@ -40,7 +41,7 @@ function spec(command: string, overrides: Partial<SubprocessSpawnSpec> = {}): Su
   const argv = process.platform === 'win32'
     ? [process.execPath, '-e', {
       'echo managed': 'console.log("managed")',
-      'sleep 60': 'setTimeout(() => {}, 60000)',
+      'echo ready; sleep 60': 'console.log("ready"); setTimeout(() => {}, 60000)',
       'true': '',
     }[command] ?? command]
     : ['bash', '-c', command]
@@ -270,6 +271,38 @@ describe('LocalSubprocessRuntime', () => {
     await expect(ctx.subprocess.resolveExecutable(process.execPath, {}, AbortSignal.abort('stop')))
       .rejects.toBe('stop')
     await fiber.dispose()
+  })
+
+  it('accepts executable Windows app aliases only when stat fails with EACCES', async () => {
+    const ctx = new Context()
+    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-app-alias-'))
+    const alias = join(dir, 'pwsh.exe')
+    const denied = Object.assign(new Error('access denied'), { code: 'EACCES' })
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    const stat = vi.spyOn(fs, 'stat').mockRejectedValue(denied)
+    const access = vi.spyOn(fs, 'access')
+    try {
+      syncBuiltinESMExports()
+      await fs.symlink(process.execPath, alias, 'file')
+      await expect(ctx.subprocess.resolveExecutable('pwsh', { PATH: dir, PATHEXT: '.exe' })).resolves.toBe(alias)
+      expect(access).toHaveBeenCalledWith(alias, constants.X_OK)
+      await expect(ctx.subprocess.resolveExecutable(process.execPath)).resolves.toBe(process.execPath)
+      await expect(ctx.subprocess.resolveExecutable(dir)).rejects.toThrow('is not an executable file')
+      access.mockRejectedValueOnce(denied)
+      await expect(ctx.subprocess.resolveExecutable(alias)).rejects.toThrow('is not an executable file')
+      stat.mockRejectedValueOnce(Object.assign(new Error('missing target'), { code: 'ENOENT' }))
+      await expect(ctx.subprocess.resolveExecutable(alias)).rejects.toThrow('is not an executable file')
+      platform.mockReturnValue('linux')
+      await expect(ctx.subprocess.resolveExecutable(alias)).rejects.toThrow('is not an executable file')
+    } finally {
+      platform.mockRestore()
+      stat.mockRestore()
+      access.mockRestore()
+      syncBuiltinESMExports()
+      rmSync(dir, { recursive: true, force: true })
+      await fiber.dispose()
+    }
   })
 
   it('builds Windows executable candidates with case-insensitive overrides', async () => {
@@ -529,7 +562,7 @@ describe('LocalSubprocessRuntime', () => {
     }
   })
 
-  it('uses the shipped console host when the explicit Windows Job fallback is selected', async () => {
+  it('uses the shipped console host on Windows and prepares shell activity only on POSIX fallback', async () => {
     const exitListeners: ((event: { exitCode: number; signal?: number }) => void)[] = []
     const terminal = {
       pid: 123,
@@ -573,13 +606,14 @@ describe('LocalSubprocessRuntime', () => {
       const spawn = async (platform: NodeJS.Platform): Promise<SubprocessTerminalHandle> => {
         runtime.internals = { platform }
         return runtime.spawnTerminal({
-          argv: ['shell'], cwd: process.cwd(), rows: 24, cols: 80, terminalType: 'dumb', graceMs: 1,
+          argv: ['bash', '-i'], shellActivity: true, cwd: process.cwd(), rows: 24, cols: 80, terminalType: 'dumb', graceMs: 1,
         })
       }
 
       const windows = await spawn('win32')
-      expect(nodePtySpawn).toHaveBeenLastCalledWith('shell', [], expect.objectContaining({ useConptyDll: true }))
+      expect(nodePtySpawn).toHaveBeenLastCalledWith('bash', ['-i'], expect.objectContaining({ useConptyDll: true }))
       const posix = await spawn('darwin')
+      expect(nodePtySpawn.mock.calls.at(-1)?.[1]).toEqual(['--rcfile', expect.any(String), '-i'])
       expect(nodePtySpawn.mock.calls.at(-1)?.[2]).not.toHaveProperty('useConptyDll')
 
       for (const listener of exitListeners) listener({ exitCode: 0 })
@@ -1266,6 +1300,13 @@ describe('LocalSubprocessRuntime', () => {
       expect(windowsSelect('ordinary')).toBe('windows-job')
       expect(windowsSelect('ordinary')).toBe('windows-job')
       expect(probeWindowsJob).toHaveBeenCalledTimes(3)
+
+      const required = new Context()
+      fibers.push(await required.plugin(IsolatedLocalSubprocessRuntime, { windowsJobRequired: true }))
+      const runtime = required.subprocess as InstanceType<typeof IsolatedLocalSubprocessRuntime>
+      runtime.internals.platform = 'win32'
+      probeWindowsJob.mockReturnValueOnce(false)
+      expect(() => runtime.spawn(spec('true'))).toThrow('requires the native Job owner')
     } finally {
       for (const fiber of fibers.reverse()) await fiber.dispose()
       vi.doUnmock('../src/linux-scope.ts')
@@ -1278,10 +1319,14 @@ describe('LocalSubprocessRuntime', () => {
   it('disposal kills still-running processes and awaits their exit', async () => {
     const ctx = new Context()
     const fiber = await ctx.plugin(LocalSubprocessRuntime)
-    const handle = ctx.subprocess.spawn(spec('sleep 60'))
-    await fiber.dispose()
+    const handle = ctx.subprocess.spawn(spec('echo ready; sleep 60'))
+    try {
+      await expect.poll(() => handle.collected.stdout!.readFrom(0).text).toContain('ready')
+    } finally {
+      await fiber.dispose()
+    }
     const outcome = await handle.done
-    // Windows teardown terminates through taskkill, which reports no signal.
+    // Windows Job termination reports no signal.
     expect(outcome.signal).toBe(process.platform === 'win32' ? null : 'SIGTERM')
   })
 

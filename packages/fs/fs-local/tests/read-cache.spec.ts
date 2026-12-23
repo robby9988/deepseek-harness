@@ -269,6 +269,8 @@ describe('cache admission races and mutations', () => {
     pending.push(read)
     await loaded.reached
     await writeFile(join(root, 'file'), 'other')
+    const next = new Date(Date.now() + 5000)
+    await utimes(join(root, 'file'), next, next)
     loaded.release()
     expect(await read).toBe('first')
     expect(admitted).not.toHaveBeenCalled()
