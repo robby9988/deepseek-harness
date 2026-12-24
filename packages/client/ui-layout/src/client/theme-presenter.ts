@@ -51,6 +51,10 @@ export class ThemePresenter {
   /** The single metadata node this presenter inserts and removes. */
   private readonly themeColorMeta: HTMLMetaElement
   private styleObserver: MutationObserver | undefined
+  /** The scheme the last write put on the document; undefined until the first apply. */
+  private appliedScheme: 'light' | 'dark' | undefined
+  /** The cross-reveal in flight, so a new scheme interrupts it instead of stacking. */
+  private activeTransition: { skipTransition?: () => void; finished?: Promise<unknown> } | undefined
 
   /** Create the presenter-owned metadata node before the first snapshot arrives. */
   constructor() {
@@ -80,6 +84,23 @@ export class ThemePresenter {
    */
   apply(snapshot: ThemeSnapshot): void {
     const scheme = snapshot.active.colorScheme
+    const schemeChanged = this.appliedScheme !== undefined && this.appliedScheme !== scheme
+    const canAnimate = schemeChanged && typeof document.startViewTransition === 'function'
+      && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+    // A new scheme arriving mid-flight skips the running cross-reveal, so only
+    // the newest snapshot reaches the screen and the old one never finishes late.
+    if (schemeChanged) { this.activeTransition?.skipTransition?.(); this.activeTransition = undefined }
+    if (!canAnimate) { this.writeSnapshot(snapshot); return }
+    const transition = document.startViewTransition(() => { this.writeSnapshot(snapshot) })
+    this.activeTransition = transition
+    const clear = (): void => { if (this.activeTransition === transition) this.activeTransition = undefined }
+    void transition.finished.then(clear, clear)
+  }
+
+  /** One synchronous DOM write of a resolved theme; the cross-reveal wraps it. */
+  private writeSnapshot(snapshot: ThemeSnapshot): void {
+    const scheme = snapshot.active.colorScheme
+    this.appliedScheme = scheme
     document.documentElement.style.colorScheme = scheme
     document.documentElement.setAttribute(THEME_SOURCE_ATTRIBUTE,
       snapshot.preference === 'system' ? 'system' : scheme)
@@ -113,6 +134,9 @@ export class ThemePresenter {
    * attribute, token variables, the font sizes, font lists, and the owned metadata node.
    */
   dispose(): void {
+    this.activeTransition?.skipTransition?.()
+    this.activeTransition = undefined
+    this.appliedScheme = undefined
     this.styleObserver?.disconnect()
     this.styleObserver = undefined
     document.documentElement.style.removeProperty('color-scheme')

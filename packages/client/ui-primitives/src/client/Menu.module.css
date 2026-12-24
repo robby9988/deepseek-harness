@@ -23,6 +23,12 @@
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   --dsh-menu-row-height: 34px;
+  /* Directional entry: the starting-style block below supplies the opening
+     values, and the card settles back to identity on the shared curve. */
+  opacity: 1;
+  scale: 1;
+  translate: 0 0;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out), scale var(--dsh-motion-fast) var(--dsh-ease-out), translate var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 /* Primary cards grow with their content between compact and readable bounds. */
@@ -33,6 +39,22 @@
   z-index: 100;
   min-width: min(144px, calc(100vw - 24px));
   max-width: min(360px, calc(100vw - 24px));
+}
+
+/* Cards opening upward enter from below their resting edge, so the motion
+   always reads as growing away from the trigger. */
+@starting-style {
+  .list,
+  .submenu {
+    opacity: 0;
+    scale: 0.98;
+    translate: 0 -4px;
+  }
+
+  .list.sideTop,
+  .portal[data-anchor-side='top'] {
+    translate: 0 4px;
+  }
 }
 
 /* Legacy slots can render no rows; keep empty context popups out of layout. */
@@ -217,6 +239,7 @@
   line-height: 20px;
   color: var(--dsw-alias-label-primary);
   text-align: left;
+  transition: background-color var(--dsh-motion-instant) var(--dsh-ease-out), color var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
@@ -488,4 +511,11 @@
 .list[data-context-menu].scrollable {
   max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 24px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list,
+  .submenu {
+    transition: none;
+  }
 }

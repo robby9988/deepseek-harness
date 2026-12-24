@@ -13,11 +13,16 @@
   color: var(--dsw-alias-label-primary);
   background: transparent;
   padding: 0 14px;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out), border-color var(--dsh-motion-fast) var(--dsh-ease-out), opacity var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 .button:disabled {
   cursor: not-allowed;
   opacity: 0.4;
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.975);
 }
 
 .md {
@@ -81,4 +86,14 @@
   height: 16px;
   align-items: center;
   justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .button:active:not(:disabled) {
+    transform: none;
+  }
 }

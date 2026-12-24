@@ -257,6 +257,34 @@
   touch-action: none;
 }
 
+/* The handle still draws no resting pill: a 2px accent rail appears down its
+   centre only while the pointer is on the grab target or a drag is running, so
+   the border announces itself when it is reachable and stays quiet otherwise.
+   The rail is centred in the 8px hit strip (3px + 2px + 3px). */
+.handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: var(--dsw-alias-brand-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out);
+}
+
+@media (hover: hover) {
+  .handle:hover::after {
+    opacity: 1;
+  }
+}
+
+.frame[data-dragging] .handle::after {
+  opacity: 1;
+  transition: none;
+}
+
 /* Rides the same curve as the tracks so the pill stays on the moving border
    during collapse/expand; instant at steady state (viewport-driven moves)
    and while dragging. */
@@ -278,6 +306,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .frame[data-animating] .handle {
+    transition: none;
+  }
+
+  .handle::after {
     transition: none;
   }
 }

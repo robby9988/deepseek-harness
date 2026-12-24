@@ -203,3 +203,123 @@ describe('ThemePresenter', () => {
     expect(meta?.isConnected).toBe(false)
   })
 })
+
+/**
+ * The Day ↔ Night cross-reveal: a scheme flip runs the DOM write inside a View
+ * Transition, every other apply stays synchronous, and a newer scheme or a
+ * dispose interrupts whatever is still in flight.
+ */
+describe('ThemePresenter cross-reveal', () => {
+  type Started = (update: () => void) => { skipTransition?: ReturnType<typeof vi.fn>; finished: Promise<void> }
+
+  const originalMatchMedia = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia')
+
+  function install(started: Started): void {
+    Object.defineProperty(document, 'startViewTransition', { configurable: true, writable: true, value: started })
+  }
+
+  function deferred(): { promise: Promise<void>; resolve: () => void; reject: (reason: unknown) => void } {
+    let resolve!: () => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<void>((settle, fail) => { resolve = settle; reject = fail })
+    return { promise, resolve, reject }
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'startViewTransition')
+    if (originalMatchMedia === undefined) Reflect.deleteProperty(globalThis, 'matchMedia')
+    else Object.defineProperty(globalThis, 'matchMedia', originalMatchMedia)
+  })
+
+  it('cross-fades a scheme flip but leaves the first apply on the synchronous path', async () => {
+    const started = vi.fn((update: () => void) => { update(); return { skipTransition: vi.fn(), finished: Promise.resolve() } })
+    install(started)
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('light'))
+    expect(started).not.toHaveBeenCalled()
+    expect(document.documentElement.style.colorScheme).toBe('light')
+    presenter.apply(snapshot('dark'))
+    expect(started).toHaveBeenCalledTimes(1)
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+    await Promise.resolve()
+    presenter.dispose()
+  })
+
+  it('leaves a font-size edit on the synchronous path', () => {
+    const started = vi.fn((update: () => void) => { update(); return { skipTransition: vi.fn(), finished: Promise.resolve() } })
+    install(started)
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('light'))
+    presenter.apply(snapshot('light', {}, 17))
+    expect(started).not.toHaveBeenCalled()
+    expect(document.body.style.getPropertyValue('--dsh-content-font-size')).toBe('17px')
+    presenter.dispose()
+  })
+
+  it('interrupts a running cross-reveal when a newer scheme arrives, and swallows a skipped transition', async () => {
+    const first = deferred()
+    const second = deferred()
+    const skipFirst = vi.fn()
+    const skipSecond = vi.fn()
+    const started = vi.fn((update: () => void) => {
+      update()
+      return started.mock.calls.length === 1
+        ? { skipTransition: skipFirst, finished: first.promise }
+        : { skipTransition: skipSecond, finished: second.promise }
+    })
+    install(started)
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('light'))
+    presenter.apply(snapshot('dark'))
+    presenter.apply(snapshot('light'))
+    expect(skipFirst).toHaveBeenCalledTimes(1)
+    expect(skipSecond).not.toHaveBeenCalled()
+    expect(started).toHaveBeenCalledTimes(2)
+    expect(document.documentElement.style.colorScheme).toBe('light')
+    first.reject(new Error('skipped mid-flight'))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(document.documentElement.style.colorScheme).toBe('light')
+    second.resolve()
+    await Promise.resolve()
+    expect(document.documentElement.style.colorScheme).toBe('light')
+    presenter.dispose()
+  })
+
+  it('skips the cross-reveal under reduced motion and still runs it without matchMedia', () => {
+    const started = vi.fn((update: () => void) => { update(); return { skipTransition: vi.fn(), finished: Promise.resolve() } })
+    install(started)
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('light'))
+    Object.defineProperty(globalThis, 'matchMedia', { configurable: true, writable: true, value: () => ({ matches: true }) })
+    presenter.apply(snapshot('dark'))
+    expect(started).not.toHaveBeenCalled()
+    expect(document.documentElement.style.colorScheme).toBe('dark')
+    // A host that never reports a motion preference still cross-fades.
+    Object.defineProperty(globalThis, 'matchMedia', { configurable: true, writable: true, value: undefined })
+    presenter.apply(snapshot('light'))
+    expect(started).toHaveBeenCalledTimes(1)
+    expect(document.documentElement.style.colorScheme).toBe('light')
+    presenter.dispose()
+  })
+
+  it('cancels a running cross-reveal when disposed', () => {
+    const skip = vi.fn()
+    install((update: () => void) => { update(); return { skipTransition: skip, finished: new Promise<void>(() => {}) } })
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('light'))
+    presenter.apply(snapshot('dark'))
+    presenter.dispose()
+    expect(skip).toHaveBeenCalledTimes(1)
+  })
+
+  it('tolerates a transition that exposes no skipTransition', () => {
+    install((update: () => void) => { update(); return { finished: Promise.resolve() } })
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('light'))
+    presenter.apply(snapshot('dark'))
+    presenter.apply(snapshot('light'))
+    expect(document.documentElement.style.colorScheme).toBe('light')
+    presenter.dispose()
+  })
+})

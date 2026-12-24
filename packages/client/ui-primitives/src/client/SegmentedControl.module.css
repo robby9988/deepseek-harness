@@ -30,7 +30,7 @@
   background: var(--dsw-alias-bg-layer-1);
   box-shadow: var(--dsw-elevation-soft);
   transform: translateX(calc(var(--dsh-segment-index) * (100% + 2px)));
-  transition: transform 160ms ease;
+  transition: transform var(--dsh-motion-normal) var(--dsh-ease-in-out);
   pointer-events: none;
 }
 
@@ -50,7 +50,7 @@
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 120ms ease;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 .tab[aria-selected='true'] {
@@ -61,6 +61,10 @@
   .tab:hover:not(:disabled) {
     color: var(--dsw-alias-label-primary);
   }
+}
+
+.tab:active:not(:disabled) {
+  transform: scale(0.975);
 }
 
 .tab:disabled {
@@ -77,5 +81,9 @@
   .indicator,
   .tab {
     transition: none;
+  }
+
+  .tab:active:not(:disabled) {
+    transform: none;
   }
 }

@@ -6,6 +6,7 @@
  * the Appearance row in settings keeps the three-state preference.
  */
 import clsx from 'clsx'
+import type { CSSProperties } from 'react'
 import { IconDarkOutlineMedium, IconLightOutlineMedium, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SidebarKey } from './locales.ts'
@@ -50,7 +51,13 @@ export function ThemeQuickToggle({ wide, t, useTheme, setTheme }: ThemeQuickTogg
     )
   }
   return (
-    <div className={css.group} role="group" aria-label={t('quickToggle.label')}>
+    <div
+      className={css.group}
+      role="group"
+      aria-label={t('quickToggle.label')}
+      style={{ '--dsh-quick-toggle-index': colorScheme === 'dark' ? '1' : '0' } as CSSProperties}
+    >
+      <span className={css.indicator} aria-hidden="true" />
       {SCHEMES.map(({ id, labelKey, Icon }) => (
         <button
           key={id}

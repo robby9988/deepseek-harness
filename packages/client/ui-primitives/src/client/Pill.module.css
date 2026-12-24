@@ -15,12 +15,17 @@
 
 .interactive {
   cursor: pointer;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
   .interactive:hover:where(:not(:disabled):not(.active)) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
+}
+
+.interactive:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .active {
@@ -37,4 +42,14 @@
 .interactive:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interactive {
+    transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .interactive:active:not(:disabled) {
+    transform: none;
+  }
 }

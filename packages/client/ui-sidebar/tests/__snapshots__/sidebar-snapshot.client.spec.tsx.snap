@@ -298,7 +298,12 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
               aria-label="Switch theme"
               class="group"
               role="group"
+              style="--dsh-quick-toggle-index: 0;"
             >
+              <span
+                aria-hidden="true"
+                class="indicator"
+              />
               <button
                 aria-pressed="true"
                 class="option selected"
@@ -662,7 +667,12 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
               aria-label="Switch theme"
               class="group"
               role="group"
+              style="--dsh-quick-toggle-index: 0;"
             >
+              <span
+                aria-hidden="true"
+                class="indicator"
+              />
               <button
                 aria-pressed="true"
                 class="option selected"
@@ -875,7 +885,12 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
               aria-label="切换主题"
               class="group"
               role="group"
+              style="--dsh-quick-toggle-index: 0;"
             >
+              <span
+                aria-hidden="true"
+                class="indicator"
+              />
               <button
                 aria-pressed="true"
                 class="option selected"

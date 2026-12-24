@@ -10,8 +10,8 @@
  * Emphasis — the drop caret, the drop-zone hint — takes the platform's accent
  * (`--dsw-alias-brand-primary-new-colorprimary-new-color`), not
  * `--dsw-alias-brand-primary`, which this platform binds to its near-black
- * (light) or near-white (dark) foreground. A hovered divider takes the
- * caption label ink instead, reading as a handle rather than a highlight.
+ * (light) or near-white (dark) foreground. A hovered divider takes the same
+ * accent, so the seam a pointer can grab reads as an interactive rail.
  */
 
 .split {
@@ -98,13 +98,13 @@
   bottom: -4px;
 }
 
-/* Hover: a 1px grip fades in over the hairline, its caption ink deepest at
+/* Hover: a 2px accent grip fades in over the hairline, its brand ink deepest at
    its middle and fading toward both ends. The grip is painted on the `::after`
    hit target, centred on the seam, and crossfaded through opacity, because a
    gradient cannot transition from the hairline's solid colour. */
 .divider::after {
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
@@ -114,11 +114,11 @@
 }
 
 .splitRow > .divider::after {
-  background: linear-gradient(to bottom, transparent, var(--dsw-alias-label-caption) 50%, transparent) center / 1px 100% no-repeat;
+  background: linear-gradient(to bottom, transparent, var(--dsw-alias-brand-primary) 50%, transparent) center / 2px 100% no-repeat;
 }
 
 .splitColumn > .divider::after {
-  background: linear-gradient(to right, transparent, var(--dsw-alias-label-caption) 50%, transparent) center / 100% 1px no-repeat;
+  background: linear-gradient(to right, transparent, var(--dsw-alias-brand-primary) 50%, transparent) center / 100% 2px no-repeat;
 }
 
 /* Both floors: a flex item's minimum is its content's, and a body's longest
@@ -210,7 +210,7 @@
   bottom: 0;
   left: -4px;
   right: -4px;
-  background: linear-gradient(to bottom, transparent, var(--dsw-alias-label-caption) 50%, transparent) center / 1px 100% no-repeat;
+  background: linear-gradient(to bottom, transparent, var(--dsw-alias-brand-primary) 50%, transparent) center / 2px 100% no-repeat;
 }
 
 /* The column split's seam is horizontal: the divider spans the surface width,
@@ -235,7 +235,7 @@
   bottom: -4px;
   left: 0;
   right: 0;
-  background: linear-gradient(to right, transparent, var(--dsw-alias-label-caption) 50%, transparent) center / 100% 1px no-repeat;
+  background: linear-gradient(to right, transparent, var(--dsw-alias-brand-primary) 50%, transparent) center / 100% 2px no-repeat;
 }
 
 /* A body that overflows scrolls inside its pane; nothing escapes the pane. */
@@ -365,6 +365,10 @@
   width: 0.5px;
   height: 14px;
   background: var(--dsw-alias-border-l4);
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    width var(--dsh-motion-fast) var(--dsh-ease-out),
+    height var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 /* The active chip is a filled tab and needs no rule against it: the two
@@ -402,6 +406,16 @@
   cursor: pointer;
   touch-action: none;
   user-select: none;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    opacity var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+/* A pressed chip yields a little; a quiet chip is a label, so it never does. */
+.tab:not(.tabQuiet):active {
+  transform: scale(0.98);
 }
 
 /* A flex row with a 5px gap, so an embedder's leading glyph (`renderTabTitle`)
@@ -455,6 +469,11 @@
   border-radius: var(--dsw-radius-sm);
   cursor: pointer;
   opacity: 0;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    opacity var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
   /* Hidden means untouchable too: without this a touch press on the chip's
      trailing 20px would close the tab instead of activating it. */
   pointer-events: none;
@@ -490,6 +509,10 @@
   border: none;
   border-radius: var(--dsw-radius-sm);
   cursor: pointer;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
@@ -551,6 +574,10 @@
   border: none;
   border-radius: var(--dsw-radius-sm);
   cursor: pointer;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 .iconButton svg {
@@ -571,6 +598,13 @@
 
 .iconButton[data-dockkit-split-blocked] {
   pointer-events: none;
+}
+
+/* The strip's controls give a little under a press. */
+.tabClose:active:not(:disabled),
+.addTab:active:not(:disabled),
+.iconButton:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 /*
@@ -602,6 +636,9 @@
   border: none;
   border-radius: var(--dsw-radius-md);
   cursor: pointer;
+  transition:
+    background-color var(--dsh-motion-instant) var(--dsh-ease-out),
+    color var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
@@ -633,9 +670,9 @@
 }
 
 /* The drop hint is a scrim and, over it, one box pair per landing region.
-   The scrim (`.dockScrim`) covers the whole body with the translucent, blurred
-   ground, so the insets between and around the cards dim the body's content
-   instead of letting it show through raw. The outer box (`.dockHint`) is the
+   The scrim (`.dockScrim`) covers the whole body with a translucent ground, so
+   the insets between and around the cards dim the body's content instead of
+   letting it show through raw. The outer box (`.dockHint`) is the
    region a release fills — the whole body, or 40% (edge bands) or 50%
    (horizontal halves) of it — and draws nothing; it is a padded frame that
    keeps the card inside it 8px clear of the body's edges and, between two
@@ -651,9 +688,9 @@
   pointer-events: none;
   /* The ground the panes sit on, not a raised layer: in dark mode `bg-layer-2`
      is a lighter bluish step than the column's `bg-base`, which tinted the
-     whole scrim away from the content beneath it. */
-  background: color-mix(in srgb, var(--dsw-alias-bg-base) 72%, transparent);
-  backdrop-filter: blur(6px);
+     whole scrim away from the content beneath it. The ground alone dims the
+     body; it never blurs it. */
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 86%, transparent);
   animation: dockScrimIn 140ms ease-out;
 }
 
@@ -887,5 +924,26 @@
 
   .floatResize:hover::after {
     border-color: var(--dsw-alias-label-tertiary);
+  }
+}
+
+/* The grip fades, the chip fills and the press detents are motion; a reader
+   who asks for less of it keeps every resting state, without the easing. */
+@media (prefers-reduced-motion: reduce) {
+  .divider::after,
+  .tab,
+  .tabClose,
+  .addTab,
+  .iconButton,
+  .menuItem,
+  .slot::before {
+    transition: none;
+  }
+
+  .tab:not(.tabQuiet):active,
+  .tabClose:active:not(:disabled),
+  .addTab:active:not(:disabled),
+  .iconButton:active:not(:disabled) {
+    transform: none;
   }
 }

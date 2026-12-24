@@ -7,6 +7,7 @@
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1);
+  transition: border-color var(--dsh-motion-fast) var(--dsh-ease-out), background-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .wrap:focus-within {

@@ -360,6 +360,21 @@
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-interactive-bg-hover-solid);
   cursor: pointer;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.older button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .older button {
+    transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .older button:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .older button > span {
@@ -457,11 +472,37 @@
   box-shadow: var(--dsw-elevation-panel);
   cursor: pointer;
   pointer-events: auto;
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), opacity var(--dsh-motion-fast) var(--dsh-ease-out), translate var(--dsh-motion-fast) var(--dsh-ease-out), scale var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+@starting-style {
+  .toBottom {
+    opacity: 0;
+    translate: 0 6px;
+    scale: 0.94;
+  }
+}
+
+.toBottom:active {
+  transform: scale(0.93);
 }
 
 @media (hover: hover) {
   .toBottom:hover {
     background: var(--dsw-alias-button-floating-hover);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toBottom {
+    transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .toBottom:active {
+    transform: none;
   }
 }
 

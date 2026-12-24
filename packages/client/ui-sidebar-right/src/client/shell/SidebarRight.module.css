@@ -164,6 +164,16 @@
   border: none;
   border-radius: var(--dsw-radius-sm);
   cursor: pointer;
+  /* The press detent rides the individual `scale` property, so the glyph's own
+     `transform` (`.verticalSplitGlyph`) is untouched. */
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    scale var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.iconButton:active {
+  scale: 0.93;
 }
 
 .iconButton svg {
@@ -312,5 +322,13 @@
   .panel :global([data-dockkit-pane][data-sidebar-right-flash])::after,
   .panel :global([data-dockkit-float][data-sidebar-right-flash]) {
     animation-timing-function: step-end;
+  }
+
+  .iconButton {
+    transition: none;
+  }
+
+  .iconButton:active {
+    scale: none;
   }
 }
