@@ -81,14 +81,21 @@ function statusKey(status: A2UIChatNodeData['status']): 'status.active' | 'statu
   }
 }
 
-/** Top-level scalar members of the data model, in declaration order. */
+/** Scalar summary entries of the data model (flattening nested plain objects up to two levels). */
 function summaryPairs(dataModel: Readonly<Record<string, JsonValue>>): readonly (readonly [string, string])[] {
   const pairs: (readonly [string, string])[] = []
-  for (const [key, value] of Object.entries(dataModel)) {
-    if (pairs.length >= SUMMARY_LIMIT) break
-    if (value !== null && typeof value === 'object') continue
-    pairs.push([key, value === null ? '' : String(value)])
+  const collect = (record: Readonly<Record<string, JsonValue>>, prefix: string, depth: number): void => {
+    for (const [key, value] of Object.entries(record)) {
+      if (pairs.length >= SUMMARY_LIMIT) break
+      const label = prefix === '' ? key : `${prefix}.${key}`
+      if (value === null || typeof value !== 'object') {
+        pairs.push([label, value === null ? '' : String(value)])
+      } else if (!Array.isArray(value) && depth < 2) {
+        collect(value, label, depth + 1)
+      }
+    }
   }
+  collect(dataModel, '', 0)
   return pairs
 }
 

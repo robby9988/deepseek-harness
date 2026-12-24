@@ -952,3 +952,35 @@ describe('chart edge cases', () => {
     expect(screen.getByText('0')).toBeTruthy()
   })
 })
+
+describe('local recovery and nested simple summary', () => {
+  it('keeps a setData reset button enabled when a surface check blocks event submission', () => {
+    const view = props(surface({
+      type: 'Column',
+      checks: [{ condition: { call: 'gt', args: [{ path: '/gpus' }, 0] }, message: 'Need at least 1 GPU' }],
+      children: [
+        { type: 'Button', props: { label: 'Reset local' }, action: { kind: 'setData', patches: [{ path: '/gpus', value: 4 }] } },
+        { type: 'Button', props: { label: 'Submit' }, action: { kind: 'event', name: 'submit' } },
+      ],
+    }, { gpus: 0 }))
+    render(<A2UISurfaceView {...view} />)
+    const resetBtn = screen.getByRole('button', { name: 'Reset local' }) as HTMLButtonElement
+    const submitBtn = screen.getByRole('button', { name: 'Submit' }) as HTMLButtonElement
+    expect(resetBtn.disabled).toBe(false)
+    expect(submitBtn.disabled).toBe(true)
+    fireEvent.click(resetBtn)
+    expect(view.onPatches).toHaveBeenCalledWith([{ path: '/gpus', value: 4 }])
+  })
+
+  it('flattens nested plain objects for the Simple summary and skips arrays beyond two levels', () => {
+    const view = props(surface({ type: 'Text', props: { text: 'body' } }, {
+      config: { quant: 'fp8', gpus: 4, deep: { a: 1, ignored: { hidden: 2 } } },
+      tags: ['a', 'b'],
+    }))
+    render(<A2UISurfaceView {...view} presentationMode="simple" />)
+    expect(screen.getByText('config.quant')).toBeTruthy()
+    expect(screen.getByText('fp8')).toBeTruthy()
+    expect(screen.getByText('config.deep.a')).toBeTruthy()
+    expect(screen.queryByText('config.deep.ignored.hidden')).toBeNull()
+  })
+})

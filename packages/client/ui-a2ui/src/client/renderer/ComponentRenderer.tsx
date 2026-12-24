@@ -532,7 +532,8 @@ function ActionButton({ component, ctx }: NodeProps) {
   const action = component.action
   const declaredVariant = propText(component, 'variant', ctx)
   const variant: ButtonVariant = declaredVariant === 'primary' || declaredVariant === 'outline' ? declaredVariant : 'ghost'
-  const disabled = ctx.disabled || ctx.blocked || ctx.surfaceBlocked
+  const blocksAction = action?.kind !== 'setData' && (ctx.blocked || ctx.surfaceBlocked)
+  const disabled = ctx.disabled || blocksAction
     || propBoolean(component, 'disabled', ctx) === true
   const label = propText(component, 'label', ctx) ?? ''
   const commit = (): void => {
