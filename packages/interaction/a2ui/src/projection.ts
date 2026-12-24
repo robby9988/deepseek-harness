@@ -1,13 +1,16 @@
 /** Fold of the `a2ui/*` Session events into the renderable surface set, and its Session projection. */
 
 import { z } from 'zod'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionLogOffset as SessionLogOffsetType } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { applyA2UIDataPatches } from '@deepseek-ai/dsh-util-a2ui-protocol'
-import type { A2UIFlatComponent } from '@deepseek-ai/dsh-util-a2ui-protocol'
+import type {
+  A2UIAction, A2UICheckRule, A2UIComponentId, A2UIDynamicValue, A2UIFlatComponent, A2UISurfaceId,
+} from '@deepseek-ai/dsh-util-a2ui-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type {
   A2UIActionRecord, A2UIProjectedSurface, A2UISurfaceCreateEvent, A2UISurfaceDeleteEvent,
   A2UISurfaceProjectionView, A2UISurfaceUpdateEvent,
@@ -21,21 +24,39 @@ const jsonSchema: z.ZodType<JsonValue> = z.lazy(() => z.union([
   z.string(), z.number(), z.boolean(), z.null(), z.array(jsonSchema), z.record(z.string(), jsonSchema),
 ]))
 
-const componentSchema = z.object({
+/** One validation rule of a restored component, narrowed to the protocol's rule type. */
+const checkSchema: z.ZodType<A2UICheckRule> = z.object({
+  condition: z.unknown(),
+  message: z.string(),
+  severity: z.union([z.literal('error'), z.literal('warning')]).optional(),
+}).strict().transform(check => ({
+  condition: check.condition as A2UIDynamicValue,
+  message: check.message,
+  ...check.severity === undefined ? {} : { severity: check.severity },
+}))
+
+/** One restored component, narrowed to the protocol's compiled component type. */
+const componentSchema: z.ZodType<A2UIFlatComponent> = z.object({
   id: z.string().min(1),
   type: z.string(),
   props: z.record(z.string(), jsonSchema).optional(),
   visible: z.unknown().optional(),
-  checks: z.array(z.object({
-    condition: z.unknown(),
-    message: z.string(),
-    severity: z.union([z.literal('error'), z.literal('warning')]).optional(),
-  }).strict()).optional(),
+  checks: z.array(checkSchema).optional(),
   action: z.unknown().optional(),
   children: z.array(z.string().min(1)).optional(),
-}).strict()
+}).strict().transform(component => ({
+  id: brandString<A2UIComponentId>(component.id),
+  type: component.type,
+  ...component.props === undefined ? {} : { props: component.props },
+  ...component.visible === undefined ? {} : { visible: component.visible as A2UIDynamicValue },
+  ...component.checks === undefined ? {} : { checks: component.checks },
+  ...component.action === undefined ? {} : { action: component.action as A2UIAction },
+  ...component.children === undefined
+    ? {}
+    : { children: component.children.map(child => brandString<A2UIComponentId>(child)) },
+}))
 
-const projectedSurfaceSchema = z.object({
+const projectedSurfaceSchema: z.ZodType<A2UIProjectedSurface> = z.object({
   surfaceId: z.string().min(1),
   catalogId: z.string(),
   title: z.string(),
@@ -54,12 +75,26 @@ const projectedSurfaceSchema = z.object({
     context: z.record(z.string(), jsonSchema),
     time: z.number(),
   }).strict().optional(),
-}).strict()
+}).strict().transform(surface => ({
+  surfaceId: brandString<A2UISurfaceId>(surface.surfaceId),
+  catalogId: surface.catalogId,
+  title: surface.title,
+  placement: surface.placement,
+  root: brandString<A2UIComponentId>(surface.root),
+  components: surface.components,
+  dataModel: surface.dataModel,
+  status: surface.status,
+  turn: surface.turn,
+  step: surface.step,
+  ...surface.callId === undefined ? {} : { callId: brandString<ToolCallId>(surface.callId) },
+  revision: surface.revision,
+  ...surface.lastAction === undefined ? {} : { lastAction: surface.lastAction },
+}))
 
 /** Every surface one Session retains, as every Client reads it. */
-const projectionViewSchema = z.object({
+const projectionViewSchema: z.ZodType<A2UISurfaceProjectionView> = z.object({
   surfaces: z.array(projectedSurfaceSchema),
-}).strict() as z.ZodType<A2UISurfaceProjectionView>
+}).strict()
 
 /** The context one steered action message carries. */
 const actionPayloadSchema = z.object({
