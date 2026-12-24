@@ -20,6 +20,9 @@
  * `.agents/notes/implemented/architecture/2026-08-30-retain-ignorable-external-session-events.md`.
  */
 export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'a2ui/create',
+  'a2ui/delete',
+  'a2ui/update',
   'action-cards/decision',
   'agent-preset/selected',
   'agent/inbox/spliced',
