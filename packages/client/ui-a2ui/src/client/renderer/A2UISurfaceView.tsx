@@ -59,7 +59,7 @@ function dotOf(status: A2UIChatNodeData['status']): StateDotState {
   switch (status) {
     case 'awaiting_action': return 'warning'
     case 'closed': return 'idle'
-    default: return 'ongoing'
+    default: return 'done'
   }
 }
 
@@ -153,7 +153,7 @@ export function A2UISurfaceView(props: A2UISurfaceViewProps) {
       <header className={css.header}>
         <span className={css.titleRow}>
           <StateDot state={dotOf(data.status)} />
-          <h3 className={css.title}>{data.title}</h3>
+          <span className={css.title} role="heading" aria-level={3}>{data.title}</span>
           <Tag tone={toneOf(data.status)}>{t(statusKey(data.status))}</Tag>
         </span>
         <span className={css.actions}>

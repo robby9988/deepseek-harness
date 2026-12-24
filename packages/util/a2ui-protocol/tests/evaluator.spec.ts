@@ -157,6 +157,7 @@ describe('string and format functions', () => {
   it('joins and formats text', () => {
     expect(value(call('concat', 'a', 1, true, null, path('/missing'), path('/pair')))).toBe('a1true{"a":1}')
     expect(value(call('formatString', 'Hello {} and {}', 'you', 'me'))).toBe('Hello you and me')
+    expect(value(call('formatString', 'TP={0} ({1})', 4, 'FP8'))).toBe('TP=4 (FP8)')
     expect(value(call('formatString', 'Only {}', 'one', 'two'))).toBe('Only one')
     expect(value(call('formatString', 'No args'))).toBe('No args')
     expect(value(call('formatString', 5))).toBeNull()

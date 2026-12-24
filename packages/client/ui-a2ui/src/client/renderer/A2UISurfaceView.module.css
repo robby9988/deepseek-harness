@@ -18,20 +18,45 @@
 }
 
 .root::before {
-  position: absolute;
-  border: 1px solid transparent;
-  border-radius: inherit;
   content: '';
+  position: absolute;
   inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
   pointer-events: none;
-}
-
-.root[data-focus-within='true']::before {
-  border-color: var(--dsw-alias-border-l2);
+  opacity: 0;
+  transition: opacity 320ms var(--dsh-ease-out);
+  background: conic-gradient(
+    from calc(var(--dsh-flow-origin, 0deg) + var(--dsh-flow-angle)) at 50% 50%,
+    transparent 0deg 55deg,
+    color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) 95deg,
+    var(--dsw-alias-brand-primary) 180deg,
+    color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) 265deg,
+    transparent 305deg 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--dsw-alias-brand-primary) 48%, transparent));
+  animation: dsh-a2ui-flow-angle 2.4s linear infinite paused;
 }
 
 .root[data-focus-flow='active']::before {
-  border-color: var(--dsw-alias-brand-primary);
+  opacity: 1;
+  animation-play-state: running;
+}
+
+@keyframes dsh-a2ui-flow-angle {
+  to {
+    --dsh-flow-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root::before {
+    animation: none;
+  }
 }
 
 .header {

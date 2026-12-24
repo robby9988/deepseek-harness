@@ -713,13 +713,17 @@ function CheckBox({ component, ctx }: NodeProps) {
 function ToggleSwitch({ component, ctx }: NodeProps) {
   const pointer = bindPointer(propText(component, 'bind', ctx), ctx)
   const value = pointer === null ? undefined : readBound(ctx, pointer)
+  const label = propText(component, 'label', ctx) ?? ctx.t('input.unnamed')
   return (
-    <Switch
-      checked={value === true}
-      label={propText(component, 'label', ctx) ?? ctx.t('input.unnamed')}
-      disabled={ctx.disabled}
-      onChange={(next) => { if (pointer !== null) writeBound(ctx, pointer, next) }}
-    />
+    <div className={css.switchField}>
+      <Switch
+        checked={value === true}
+        label={label}
+        disabled={ctx.disabled}
+        onChange={(next) => { if (pointer !== null) writeBound(ctx, pointer, next) }}
+      />
+      <span className={css.switchLabel}>{label}</span>
+    </div>
   )
 }
 

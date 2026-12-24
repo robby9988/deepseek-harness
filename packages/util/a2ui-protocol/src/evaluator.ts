@@ -232,10 +232,10 @@ function applyFunction(name: A2UIFunctionName, args: readonly Evaluated[]): Json
       const template = stringOf(first)
       if (template === null) return null
       let index = 0
-      return template.replaceAll('{}', () => {
-        const rendered = stringify(args[index + 1])
-        index += 1
-        return rendered
+      return template.replace(/\{(\d*)\}/g, (_match, pos: string) => {
+        const argIndex = pos === '' ? index : Number(pos)
+        if (pos === '') index += 1
+        return stringify(args[argIndex + 1])
       })
     }
     case 'formatNumber':
