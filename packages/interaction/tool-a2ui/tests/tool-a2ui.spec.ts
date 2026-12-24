@@ -194,12 +194,19 @@ describe('render_ui', () => {
     })
     ctx.a2ui.dispatchAction(agent, {
       surfaceId: surfaceIdOf('panel'), actionName: 'submit', sourceComponentId: 'n0',
+      context: { attempt: 1 }, dataPatches: [{ path: '/draft', value: 'typed' }],
     })
 
     const result = await waiting
     expect(result).toMatchObject({
       isError: false,
-      value: { status: 'action', surfaceId: 'panel', placement: 'inline', componentCount: 2 },
+      value: {
+        status: 'action', surfaceId: 'panel', placement: 'inline', componentCount: 2,
+        action: {
+          surfaceId: 'panel', actionName: 'submit', sourceComponentId: 'n0',
+          context: { attempt: 1 }, dataPatches: [{ path: '/draft', value: 'typed' }],
+        },
+      },
     })
     expect(result.content[0]?.type === 'text' ? result.content[0].text : '').toContain('"actionName":"submit"')
   })

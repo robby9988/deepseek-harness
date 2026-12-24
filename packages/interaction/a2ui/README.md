@@ -84,10 +84,9 @@ One user message per dispatched action, growing with the context the renderer ev
 
 Append-only: the steered message enters the next request after the surface events it follows, so earlier requests stay prefix-stable.
 
------
+## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-## Known Limitations and Deferred Work
 
 - **No browser renderer ships here** — this package owns the seam, the projection, and the Remote dispatch; a Client renders the surfaces it projects.
 - **Writes need the projection** — a context without `ctx.sessionProjections` still reads catalogs, but a surface write fails as `PROJECTION_UNAVAILABLE` instead of recording a position.

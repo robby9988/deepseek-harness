@@ -220,7 +220,7 @@ describe('compileA2UISurface', () => {
   })
 
   it('validates event actions, unknown functions, and the expression depth', () => {
-    const invalid = compile({
+    const invalid = compile(rawInput(JSON.stringify({
       surfaceId: 'panel',
       title: 'Panel',
       placement: 'inline',
@@ -236,7 +236,7 @@ describe('compileA2UISurface', () => {
         },
         props: { deep: { call: 'add', args: [] } },
       }],
-    }, { limits: { maxComponents: 200, maxDepth: 16, maxDataBytes: 131_072, maxExpressionDepth: 0 } })
+    })), { limits: { maxComponents: 200, maxDepth: 16, maxDataBytes: 131_072, maxExpressionDepth: 0 } })
     expect(codes(invalid)).toContain('UNKNOWN_FUNCTION')
     expect(codes(invalid)).toContain('INVALID_POINTER')
     expect(codes(invalid)).toContain('MAX_EXPRESSION_DEPTH_EXCEEDED')

@@ -8,7 +8,7 @@ import {
   applyA2UISurfaceEvent,
   foldA2UISurfaces,
 } from '../src/projection.ts'
-import type { A2UISurfaceProjectionView } from '../src/types.ts'
+import type { A2UIComponentId, A2UISurfaceId, A2UISurfaceProjectionView } from '../src/types.ts'
 
 function event<K extends SessionEvent['type']>(seq: number, type: K, data: SessionEvent<K>['data']): SessionEvent {
   return { type, seq: SessionSeq(seq), time: seq, data } as SessionEvent
@@ -16,14 +16,14 @@ function event<K extends SessionEvent['type']>(seq: number, type: K, data: Sessi
 
 function created(seq: number, surfaceId: string, waitForAction?: boolean, callId?: string): SessionEvent {
   return event(seq, 'a2ui/create', {
-    surfaceId: brandString(surfaceId),
+    surfaceId: brandString<A2UISurfaceId>(surfaceId),
     turn: 1,
     step: 1,
     catalogId: 'dsh.a2ui.v1',
     title: `Title ${surfaceId}`,
     placement: 'inline',
-    root: brandString('root'),
-    components: [{ id: brandString('root'), type: 'Column' }],
+    root: brandString<A2UIComponentId>('root'),
+    components: [{ id: brandString<A2UIComponentId>('root'), type: 'Column' }],
     dataModel: { a: 1 },
     ...(waitForAction === undefined ? {} : { waitForAction }),
     ...(callId === undefined ? {} : { callId: brandString<ToolCallId>(callId) }),
@@ -46,7 +46,7 @@ function actionMessage(seq: number, surfaceId: string, context: unknown = { ok: 
   return event(seq, 'user/message', createUserMessage({
     source: {
       kind: 'a2ui-action',
-      surfaceId: brandString(surfaceId),
+      surfaceId: brandString<A2UISurfaceId>(surfaceId),
       actionName: 'submit',
       sourceComponentId: 'root',
       callId: brandString<ToolCallId>('call_1'),
@@ -83,14 +83,14 @@ describe('applyA2UISurfaceEvent', () => {
   it('applies an update, its patches, and its revision', () => {
     const view = applyA2UISurfaceEvent(empty, created(0, 'one'))
     const updated = applyA2UISurfaceEvent(view, event(1, 'a2ui/update', {
-      surfaceId: brandString('one'),
+      surfaceId: brandString<A2UISurfaceId>('one'),
       turn: 2,
       step: 3,
       callId: brandString<ToolCallId>('call_2'),
       title: 'Renamed',
       placement: 'float',
-      root: brandString('next'),
-      components: [{ id: brandString('next'), type: 'Text' }],
+      root: brandString<A2UIComponentId>('next'),
+      components: [{ id: brandString<A2UIComponentId>('next'), type: 'Text' }],
       replaceComponents: true,
       dataPatches: [{ path: '/b', value: 2 }],
       replaceDataModel: { a: 1 },
@@ -105,10 +105,10 @@ describe('applyA2UISurfaceEvent', () => {
   it('upserts components by id and keeps a data model the patch rejects', () => {
     const view = applyA2UISurfaceEvent(empty, created(0, 'one'))
     const updated = applyA2UISurfaceEvent(view, event(1, 'a2ui/update', {
-      surfaceId: brandString('one'),
+      surfaceId: brandString<A2UISurfaceId>('one'),
       turn: 1,
       step: 1,
-      components: [{ id: brandString('root'), type: 'Text' }, { id: brandString('extra'), type: 'Row' }],
+      components: [{ id: brandString<A2UIComponentId>('root'), type: 'Text' }, { id: brandString<A2UIComponentId>('extra'), type: 'Row' }],
       dataPatches: [{ path: 'bad', value: 1 }],
     }))
     expect(updated.surfaces[0]?.components.map(component => component.id)).toEqual(['root', 'extra'])
@@ -117,13 +117,13 @@ describe('applyA2UISurfaceEvent', () => {
 
   it('ignores an update or delete that names no retained surface', () => {
     const view = applyA2UISurfaceEvent(empty, created(0, 'one'))
-    expect(applyA2UISurfaceEvent(view, event(1, 'a2ui/update', { surfaceId: brandString('ghost'), turn: 1, step: 1 }))).toBe(view)
-    expect(applyA2UISurfaceEvent(view, event(1, 'a2ui/delete', { surfaceId: brandString('ghost'), turn: 1, step: 1 }))).toBe(view)
+    expect(applyA2UISurfaceEvent(view, event(1, 'a2ui/update', { surfaceId: brandString<A2UISurfaceId>('ghost'), turn: 1, step: 1 }))).toBe(view)
+    expect(applyA2UISurfaceEvent(view, event(1, 'a2ui/delete', { surfaceId: brandString<A2UISurfaceId>('ghost'), turn: 1, step: 1 }))).toBe(view)
   })
 
   it('closes a surface and keeps its revision history', () => {
     const view = applyA2UISurfaceEvent(empty, created(0, 'one'))
-    const closed = applyA2UISurfaceEvent(view, event(1, 'a2ui/delete', { surfaceId: brandString('one'), turn: 2, step: 2 }))
+    const closed = applyA2UISurfaceEvent(view, event(1, 'a2ui/delete', { surfaceId: brandString<A2UISurfaceId>('one'), turn: 2, step: 2 }))
     expect(closed.surfaces[0]).toMatchObject({ status: 'closed', revision: 2, turn: 2 })
   })
 
@@ -144,7 +144,7 @@ describe('applyA2UISurfaceEvent', () => {
   it('records an action that carries no context', () => {
     const view = applyA2UISurfaceEvent(empty, created(0, 'one'))
     const acted = applyA2UISurfaceEvent(view, event(1, 'user/message', createUserMessage({
-      source: { kind: 'a2ui-action', surfaceId: brandString('one'), actionName: 'go', sourceComponentId: 'root' },
+      source: { kind: 'a2ui-action', surfaceId: brandString<A2UISurfaceId>('one'), actionName: 'go', sourceComponentId: 'root' },
       content: [{ type: 'text', text: JSON.stringify({ kind: 'a2ui_user_action' }) }],
     })))
     expect(acted.surfaces[0]?.lastAction?.context).toEqual({})
@@ -166,7 +166,7 @@ describe('applyA2UISurfaceEvent', () => {
   it('keeps the recorded action when an update lands', () => {
     const acted = applyA2UISurfaceEvent(applyA2UISurfaceEvent(empty, created(0, 'one')), actionMessage(1, 'one'))
     const updated = applyA2UISurfaceEvent(acted, event(2, 'a2ui/update', {
-      surfaceId: brandString('one'), turn: 1, step: 1, title: 'Later',
+      surfaceId: brandString<A2UISurfaceId>('one'), turn: 1, step: 1, title: 'Later',
     }))
     expect(updated.surfaces[0]?.lastAction?.actionName).toBe('submit')
   })
@@ -178,19 +178,19 @@ describe('applyA2UISurfaceEvent', () => {
       content: [{ type: 'text', text: 'hello' }],
     })))).toBe(view)
     expect(applyA2UISurfaceEvent(view, event(2, 'user/message', createUserMessage({
-      source: { kind: 'a2ui-action', surfaceId: brandString('ghost'), actionName: 'go', sourceComponentId: 'root' },
+      source: { kind: 'a2ui-action', surfaceId: brandString<A2UISurfaceId>('ghost'), actionName: 'go', sourceComponentId: 'root' },
       content: [{ type: 'text', text: '{}' }],
     })))).toBe(view)
     expect(applyA2UISurfaceEvent(view, event(3, 'user/message', createUserMessage({
-      source: { kind: 'a2ui-action', surfaceId: brandString('one'), actionName: 'go', sourceComponentId: 'root' },
+      source: { kind: 'a2ui-action', surfaceId: brandString<A2UISurfaceId>('one'), actionName: 'go', sourceComponentId: 'root' },
       content: [{ type: 'text', text: 'not json' }],
     })))).toBe(view)
     expect(applyA2UISurfaceEvent(view, event(4, 'user/message', createUserMessage({
-      source: { kind: 'a2ui-action', surfaceId: brandString('one'), actionName: 'go', sourceComponentId: 'root' },
+      source: { kind: 'a2ui-action', surfaceId: brandString<A2UISurfaceId>('one'), actionName: 'go', sourceComponentId: 'root' },
       content: [],
     })))).toBe(view)
     expect(applyA2UISurfaceEvent(view, event(5, 'user/message', createUserMessage({
-      source: { kind: 'a2ui-action', surfaceId: brandString('one'), actionName: 'go', sourceComponentId: 'root' },
+      source: { kind: 'a2ui-action', surfaceId: brandString<A2UISurfaceId>('one'), actionName: 'go', sourceComponentId: 'root' },
       content: [{ type: 'text', text: JSON.stringify({ kind: 'other' }) }],
     })))).toBe(view)
   })
@@ -209,7 +209,7 @@ describe('surface bounds', () => {
       events.push(created(seq, `s${String(index)}`))
       seq += 1
       if (index % 2 === 0) {
-        events.push(event(seq, 'a2ui/delete', { surfaceId: brandString(`s${String(index)}`), turn: 1, step: 1 }))
+        events.push(event(seq, 'a2ui/delete', { surfaceId: brandString<A2UISurfaceId>(`s${String(index)}`), turn: 1, step: 1 }))
         seq += 1
       }
     }
@@ -267,12 +267,69 @@ describe('a2uiSurfaceProjectionDefinition', () => {
   it('restores a checkpoint and replays its suffix to the same view', () => {
     const prefix = [created(0, 'one'), created(1, 'two')]
     const suffix = [event(2, 'a2ui/update', {
-      surfaceId: brandString('one'), turn: 2, step: 1, title: 'Later',
+      surfaceId: brandString<A2UISurfaceId>('one'), turn: 2, step: 1, title: 'Later',
     })]
     const checkpoint = a2uiSurfaceProjectionDefinition.stateSchema.parse(
       JSON.parse(JSON.stringify({ inheritedEventCount: 0, surfaces: foldA2UISurfaces(prefix), turn: 1, step: 1 })))
     const restored = suffix.reduce(a2uiSurfaceProjectionDefinition.apply, checkpoint)
     expect(restored.surfaces).toEqual(foldA2UISurfaces([...prefix, ...suffix]))
+  })
+
+  it('restores a checkpoint whose surface carries every optional member', () => {
+    const restored = a2uiSurfaceProjectionDefinition.stateSchema.parse(JSON.parse(JSON.stringify({
+      inheritedEventCount: 0,
+      turn: 1,
+      step: 1,
+      surfaces: {
+        surfaces: [{
+          surfaceId: 'one',
+          catalogId: 'dsh.a2ui.v1',
+          title: 'Title one',
+          placement: 'inline',
+          root: 'root',
+          components: [
+            {
+              id: 'root',
+              type: 'Column',
+              props: { gap: 4 },
+              visible: true,
+              checks: [
+                { condition: true, message: 'warn', severity: 'warning' },
+                { condition: false, message: 'error' },
+              ],
+              action: { kind: 'event', name: 'go' },
+              children: ['leaf'],
+            },
+            { id: 'leaf', type: 'Text' },
+          ],
+          dataModel: { a: 1 },
+          status: 'active',
+          turn: 1,
+          step: 1,
+          callId: 'call_1',
+          revision: 1,
+          lastAction: { actionName: 'go', sourceComponentId: 'root', context: { a: 1 }, time: 5 },
+        }],
+      },
+    })))
+    const surface = restored.surfaces.surfaces[0]
+    expect(surface).toMatchObject({
+      surfaceId: 'one', callId: 'call_1', revision: 1,
+      lastAction: { actionName: 'go', sourceComponentId: 'root', context: { a: 1 }, time: 5 },
+    })
+    expect(surface?.components[0]).toEqual({
+      id: 'root',
+      type: 'Column',
+      props: { gap: 4 },
+      visible: true,
+      checks: [
+        { condition: true, message: 'warn', severity: 'warning' },
+        { condition: false, message: 'error' },
+      ],
+      action: { kind: 'event', name: 'go' },
+      children: ['leaf'],
+    })
+    expect(surface?.components[1]).toEqual({ id: 'leaf', type: 'Text' })
   })
 
   it('rejects a checkpoint that predates the position fields', () => {

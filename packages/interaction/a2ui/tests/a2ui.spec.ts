@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ToolCallId, UserMessage } from '@deepseek-ai/dsh-llm'
 import { Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import A2UIService, { A2UIError, type Config } from '../src/index.ts'
@@ -27,7 +27,7 @@ function stubAgent(id: string, origin?: 'subagent'): StubAgent {
       version: SESSION_FORMAT_VERSION, id: agentId, createdAt: 0, isSeeded: false,
       delegationDepth: 0, ...origin === undefined ? {} : { origin },
     }),
-    steer,
+    steer: (message: UserMessage): void => { steer(message) },
   } as Agent
   return { agent, steer }
 }

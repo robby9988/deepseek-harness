@@ -7,11 +7,11 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `ctx.a2ui` 拥有声明式界面能力：已注册的组件目录、向每个客户端暴露全部保留界面的持久会话投影，以及渲染、更新、关闭界面与向界面派发动作的写入。`@deepseek-ai/dsh-tool-a2ui` 中的模型侧工具与浏览器客户端都经由它工作。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
@@ -84,15 +84,14 @@ kind: "package-reference"
 
 只追加：注入的消息在其后的界面事件之后进入下一次请求，因此更早的请求保持前缀稳定。
 
------
+## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-## Known Limitations and Deferred Work
 
 - **本包不提供浏览器渲染器** —— 本包拥有接缝、投影与 Remote 派发；由客户端渲染它投影出的界面。
 - **写入依赖投影** —— 没有 `ctx.sessionProjections` 的上下文仍可读取目录，但界面写入会以 `PROJECTION_UNAVAILABLE` 失败，而不是记录一个位置。
 
 <a id="dev-note"></a>
-### Dev Note
+### 开发备注
 
 修改折叠或上限后运行 `pnpm run test packages/interaction/a2ui`；本包规格驱动真实的注册表、投影与智能体注册表。

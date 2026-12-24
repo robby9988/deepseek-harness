@@ -99,8 +99,8 @@ describe('setJsonPointer', () => {
   })
 
   it('throws for pointers the model cannot accept', () => {
-    expect(() => setJsonPointer({}, 'a')).toThrow(TypeError)
-    expect(() => setJsonPointer({}, '')).toThrow(TypeError)
+    expect(() => setJsonPointer({}, 'a', 1)).toThrow(TypeError)
+    expect(() => setJsonPointer({}, '', 1)).toThrow(TypeError)
     expect(() => setJsonPointer({}, '/__proto__/x', 1)).toThrow(TypeError)
     expect(() => setJsonPointer({ a: [1] }, '/a/2', 1)).toThrow(TypeError)
     expect(() => setJsonPointer({ a: [1] }, '/a/01', 1)).toThrow(TypeError)

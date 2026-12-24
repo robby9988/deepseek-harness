@@ -46,12 +46,12 @@ This is a plugin row, not a top-level `--patch` entry. `maxWaitTimeoutSeconds` b
 <a id="understand-the-implementation/source-map"></a>
 ### Source map
 
-`src/index.ts` holds the whole package: the Cordis row, the two `defineTool` definitions, and the two factories that build them.
+`src/index.ts` holds the Cordis row, the two `defineTool` definitions, and the two factories that build them. `src/model-input.ts` reads the model-submitted surface JSON into the compile input the seam accepts.
 
 <a id="understand-the-implementation/consumer-role"></a>
 ### Consumer role
 
-This package is the Consumer of the `ctx.a2ui` capability seam. It owns the model-facing tool schemas, the argument bounds, and the conversion of a rejected surface into an argument failure the model can correct; the seam owns compilation, the durable projection, and the foreground wait.
+This package is the Consumer of the `ctx.a2ui` capability seam. It owns the model-facing tool schemas, the argument bounds, the structural reading of a submitted surface, and the conversion of a rejected surface into an argument failure the model can correct; the seam owns compilation, the durable projection, and the foreground wait.
 
 <a id="understand-the-implementation/result-rendering"></a>
 ### Result rendering
@@ -90,7 +90,7 @@ Prefix-stable while the definitions and their visibility are unchanged. Plugin l
 
 #### What the model sees
 
-A call that does not wait returns `{"status":"rendered","surfaceId":"<id>","placement":"<placement>","componentCount":<n>}`. A waiting call returns the same fields with `status` `action` and the dispatched action as compact JSON, or `status` `pending` when the window closes. An update returns `{"status":"updated","surfaceId":"<id>","revision":<n>,"componentCount":<n>}` or `{"status":"closed","surfaceId":"<id>"}`. A rejected surface returns one argument violation per rejected property.
+A call that does not wait returns `{"status":"rendered","surfaceId":"<id>","placement":"<placement>","componentCount":<n>}`. A waiting call returns the same fields with `status` `action` and the dispatched action as compact JSON, or `status` `pending` when the window closes. An update returns `{"status":"updated","surfaceId":"<id>","revision":<n>,"componentCount":<n>}` or `{"status":"closed","surfaceId":"<id>"}`. A rejected surface returns one argument violation per rejected property, and a member the readers cannot shape returns one violation naming its path.
 
 #### Token effect
 
@@ -100,10 +100,9 @@ Arguments grow with the component tree and data model; results stay one line plu
 
 Append-only: the call and its result enter the history once. A surface rendered without a wait adds nothing further until the user acts, and a later action arrives as its own user message.
 
------
+## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-## Known Limitations and Deferred Work
 
 - A waiting call that times out leaves the surface active, so a later action reaches the model as an ordinary user message rather than as this call's result.
 - A call without a live agent fails as an unavailable context; no headless fallback renders the surface.

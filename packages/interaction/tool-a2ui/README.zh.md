@@ -7,11 +7,11 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 `render_ui` 在对话中渲染一个可交互界面，并可挂起本次调用直到用户触发动作；`update_ui` 修改或关闭会话中已保留的界面。两者都通过 `ctx.a2ui` 读写，由浏览器客户端渲染界面并把动作回传给智能体。
 
-## Table of Contents
+## 目录
 
 - [使用本包](#use-this-package)
 - [理解实现](#understand-the-implementation)
@@ -46,12 +46,12 @@ kind: "package-reference"
 <a id="understand-the-implementation/source-map"></a>
 ### 源码结构
 
-`src/index.ts` 包含整个包：Cordis 行、两个 `defineTool` 定义以及构造它们的两个工厂函数。
+`src/index.ts` 包含整个包：Cordis 行、两个 `defineTool` 定义以及构造它们的两个工厂函数。`src/model-input.ts` 把模型提交的界面 JSON 读成接缝接受的编译输入。
 
 <a id="understand-the-implementation/consumer-role"></a>
 ### 消费方角色
 
-本包是 `ctx.a2ui` 能力接缝的消费方。它负责模型侧工具 schema、参数边界，以及把被拒绝的界面转换成模型可修正的参数错误；接缝负责编译、持久投影与前台等待。
+本包是 `ctx.a2ui` 能力接缝的消费方。它负责模型侧工具 schema、参数边界、提交界面的结构化读取，以及把被拒绝的界面转换成模型可修正的参数错误；接缝负责编译、持久投影与前台等待。
 
 <a id="understand-the-implementation/result-rendering"></a>
 ### 结果渲染
@@ -90,7 +90,7 @@ kind: "package-reference"
 
 #### What the model sees
 
-不等待的调用返回 `{"status":"rendered","surfaceId":"<id>","placement":"<placement>","componentCount":<n>}`。等待型调用返回同样的字段，`status` 为 `action` 并附带紧凑 JSON 的已派发动作，窗口关闭时 `status` 为 `pending`。更新调用返回 `{"status":"updated","surfaceId":"<id>","revision":<n>,"componentCount":<n>}` 或 `{"status":"closed","surfaceId":"<id>"}`。被拒绝的界面按每个被拒绝的属性返回一条参数违规。
+不等待的调用返回 `{"status":"rendered","surfaceId":"<id>","placement":"<placement>","componentCount":<n>}`。等待型调用返回同样的字段，`status` 为 `action` 并附带紧凑 JSON 的已派发动作，窗口关闭时 `status` 为 `pending`。更新调用返回 `{"status":"updated","surfaceId":"<id>","revision":<n>,"componentCount":<n>}` 或 `{"status":"closed","surfaceId":"<id>"}`。被拒绝的界面按每个被拒绝的属性返回一条参数违规，读取器无法成形的成员按其路径返回一条参数违规。
 
 #### Token effect
 
@@ -100,15 +100,14 @@ kind: "package-reference"
 
 只追加：调用与结果只进入历史一次。不等待渲染的界面在用户动作前不再追加内容，之后的动作以独立的用户消息到达。
 
------
+## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
-## Known Limitations and Deferred Work
 
 - 等待超时的调用会让界面保持 active，因此之后的动作以普通用户消息而非本次调用的结果到达模型。
 - 没有活跃智能体的调用会以不可用上下文失败；没有无界面渲染的回退路径。
 
 <a id="dev-note"></a>
-### Dev Note
+### 开发备注
 
 修改 schema 或参数边界后运行 `pnpm run test packages/interaction/tool-a2ui`；本包自带的规格在真实注册表上端到端覆盖两个工具。

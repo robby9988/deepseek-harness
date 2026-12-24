@@ -236,6 +236,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'subagents/interruptByUser': 'owner-only', // owner subagents
   'subagents/prompt': 'owner-only', // owner subagents
   'subagents/selectModelByUser': 'owner-only', // owner selects a subagent model
+  'a2ui/dispatchAction': 'owner-only', // the served page renders no agent-authored surface, so no reader dispatches an action
+  'a2ui/listCatalogs': 'owner-only', // the served page renders no agent-authored surface, so no reader reads its catalogs
 
   // Owner share management stays on the owner's own page; a `share-viewer` Peer is refused first.
   'liveshareShares/audit': 'owner-only',

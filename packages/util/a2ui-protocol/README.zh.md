@@ -7,11 +7,11 @@ kind: "package-library"
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 共享的 A2UI 词汇表：品牌化 id、内置函数与组件目录、RFC 6901 JSON Pointer 引擎、纯表达式求值器，以及同时接受嵌套树或扁平邻接表并把更新归约为下一修订版的界面编译器。每个导出都是无状态函数、常量或类型，因此重复安装的副本仍可互换。
 
-## Table of Contents
+## 目录
 
 - [编译界面](#compile-a-surface)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -39,7 +39,7 @@ kind: "package-library"
 
 
 <a id="dev-note"></a>
-### Dev Note
+### 开发备注
 
 <details>
 <summary>Working context for maintainers — click to expand</summary>

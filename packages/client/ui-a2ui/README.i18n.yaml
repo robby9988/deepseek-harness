@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-a2ui/README.md
+/:
+  en: ed55db8491919e38
+  zh: 16b720e21e70a773
+/deepseek-ai-dsh-client-ui-a2ui:
+  en: 4756a28632438347
+  zh: d8479bdd500d846f
+/deepseek-ai-dsh-client-ui-a2ui/summary:
+  en: ab8474115f078268
+  zh: d1fae98fb48725a7
+/deepseek-ai-dsh-client-ui-a2ui/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-client-ui-a2ui/use-this-package:
+  en: 9e2b6c3ecd6798be
+  zh: e6a867d80c719b58
+/deepseek-ai-dsh-client-ui-a2ui/use-this-package/inline-card-workbench-tab-and-fence-preview:
+  en: ae06e0bdb27f5864
+  zh: 545234f280afac9e
+/deepseek-ai-dsh-client-ui-a2ui/use-this-package/simple-mode:
+  en: 104a135576231e15
+  zh: 0a67d28d3a9e7608
+/deepseek-ai-dsh-client-ui-a2ui/use-this-package/actions:
+  en: b3d3bdd2fe63f332
+  zh: 8d1e7ba955d322a6
+/deepseek-ai-dsh-client-ui-a2ui/understand-the-implementation:
+  en: ee4615a04fa6503d
+  zh: ee2c5fb2204a43cf
+/deepseek-ai-dsh-client-ui-a2ui/understand-the-implementation/source-map:
+  en: bc817b0c80d842ba
+  zh: b3cc649fd53f9fd7
+/deepseek-ai-dsh-client-ui-a2ui/understand-the-implementation/component-catalog:
+  en: 2d16267e9ba09b69
+  zh: 28c4261ac9dd0315
+/deepseek-ai-dsh-client-ui-a2ui/understand-the-implementation/one-store-per-surface:
+  en: b0399895115270a8
+  zh: ded5910e0994631d
+/deepseek-ai-dsh-client-ui-a2ui/further-exploration:
+  en: 9b21bd2ace092702
+  zh: 6af9f0fd7404dde8
+/deepseek-ai-dsh-client-ui-a2ui/model-experience:
+  en: 798a09744b1d0e2b
+  zh: f983d403174f6b8b
+/deepseek-ai-dsh-client-ui-a2ui/model-experience/kv-cache-effect:
+  en: 609c78eca395aa11
+  zh: fe913a7695c4a0f1
+/deepseek-ai-dsh-client-ui-a2ui/known-limitations-and-deferred-work:
+  en: 130e5d7c307f522f
+  zh: 5885cdf1717ca792
+/deepseek-ai-dsh-client-ui-a2ui/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: cdd2a143b725accd

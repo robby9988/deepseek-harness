@@ -24,6 +24,7 @@ import type {
   A2UISurfaceId,
   A2UISurfaceUpdateInput,
 } from '@deepseek-ai/dsh-util-a2ui-protocol'
+import { readComponents, readDataPatches, readTree } from './model-input.ts'
 
 /** Cordis row selecting the foreground-wait bound and the placement a call gets without one. */
 export interface Config {
@@ -122,18 +123,19 @@ export function renderUiTool(ctx: Context, maxWaitTimeoutSeconds: number, defaul
         throw new ToolArgsError([`timeoutSeconds must be an integer between 1 and ${maxWaitTimeoutSeconds}`])
       }
       const placement = args.placement === undefined ? defaultPlacement : args.placement as A2UIPlacement
+      const input: A2UISurfaceCompileInput = {
+        surfaceId: args.surfaceId,
+        title: args.title,
+        placement,
+        ...args.catalogId === undefined ? {} : { catalogId: args.catalogId },
+        ...args.tree === undefined ? {} : { tree: readTree(args.tree, 'tree') },
+        ...args.root === undefined ? {} : { root: args.root },
+        ...args.components === undefined ? {} : { components: readComponents(args.components, 'components') },
+        ...args.dataModel === undefined ? {} : { dataModel: args.dataModel },
+      }
       let surface
       try {
-        surface = ctx.a2ui.createSurface(agent, {
-          surfaceId: args.surfaceId,
-          title: args.title,
-          placement,
-          ...args.catalogId === undefined ? {} : { catalogId: args.catalogId },
-          ...args.tree === undefined ? {} : { tree: args.tree as A2UISurfaceCompileInput['tree'] },
-          ...args.root === undefined ? {} : { root: args.root },
-          ...args.components === undefined ? {} : { components: args.components as A2UISurfaceCompileInput['components'] },
-          ...args.dataModel === undefined ? {} : { dataModel: args.dataModel },
-        }, {
+        surface = ctx.a2ui.createSurface(agent, input, {
           callId: exec.callId,
           ...args.waitForAction === true ? { waitForAction: true } : {},
         })
@@ -147,7 +149,22 @@ export function renderUiTool(ctx: Context, maxWaitTimeoutSeconds: number, defaul
         ...args.timeoutSeconds === undefined ? {} : { timeoutMs: args.timeoutSeconds * 1000 },
       })
       if (waited.status === 'pending') return { status: 'pending', surfaceId: args.surfaceId, placement, componentCount }
-      return { status: 'action', surfaceId: args.surfaceId, placement, componentCount, action: waited.action }
+      const action = waited.action
+      return {
+        status: 'action',
+        surfaceId: args.surfaceId,
+        placement,
+        componentCount,
+        action: {
+          surfaceId: action.surfaceId,
+          actionName: action.actionName,
+          sourceComponentId: action.sourceComponentId,
+          ...action.context === undefined ? {} : { context: { ...action.context } },
+          ...action.dataPatches === undefined
+            ? {}
+            : { dataPatches: action.dataPatches.map(patch => ({ ...patch })) },
+        },
+      }
     },
   })
 }
@@ -216,16 +233,17 @@ export function updateUiTool(ctx: Context): ToolDefinition {
         return Promise.resolve({ status: 'closed', surfaceId: args.surfaceId })
       }
       if (!changes) throw new ToolArgsError(['update_ui requires at least one change or close'])
+      const update: A2UISurfaceUpdateInput = {
+        ...args.title === undefined ? {} : { title: args.title },
+        ...args.placement === undefined ? {} : { placement: args.placement as A2UIPlacement },
+        ...args.tree === undefined ? {} : { tree: readTree(args.tree, 'tree') },
+        ...args.root === undefined ? {} : { root: args.root },
+        ...args.components === undefined ? {} : { components: readComponents(args.components, 'components') },
+        ...args.dataPatches === undefined ? {} : { dataPatches: readDataPatches(args.dataPatches, 'dataPatches') },
+        ...args.replaceDataModel === undefined ? {} : { replaceDataModel: args.replaceDataModel },
+      }
       try {
-        ctx.a2ui.updateSurface(agent, surfaceId, {
-          ...args.title === undefined ? {} : { title: args.title },
-          ...args.placement === undefined ? {} : { placement: args.placement as A2UIPlacement },
-          ...args.tree === undefined ? {} : { tree: args.tree as A2UISurfaceUpdateInput['tree'] },
-          ...args.root === undefined ? {} : { root: args.root },
-          ...args.components === undefined ? {} : { components: args.components as A2UISurfaceUpdateInput['components'] },
-          ...args.dataPatches === undefined ? {} : { dataPatches: args.dataPatches as A2UISurfaceUpdateInput['dataPatches'] },
-          ...args.replaceDataModel === undefined ? {} : { replaceDataModel: args.replaceDataModel },
-        }, { callId: exec.callId })
+        ctx.a2ui.updateSurface(agent, surfaceId, update, { callId: exec.callId })
       } catch (thrown) {
         throw toToolError(thrown)
       }
