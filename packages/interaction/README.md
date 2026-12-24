@@ -31,6 +31,8 @@ Each package README and its subsystem reference own the exhaustive contracts.
 | [`permission-presets/`](permission-presets/README.md) | Bundles sandbox mode with an approval policy into one user-facing Permissions selector | `ctx.permissionPresets` |
 | [`user-questions/`](user-questions/README.md) | Defines the validated question schema and scoped answerer waterfall an agent pauses on | `ctx.userQuestions` |
 | [`tool-ask-user/`](tool-ask-user/README.md) | Exposes the `ask_user_question` tool so the model can ask the human for a decision | registers on `ctx.tools` |
+| [`a2ui/`](a2ui/README.md) | Defines the declarative surface seam, its durable projection, and the writes the tools and the Client dispatch | `ctx.a2ui` |
+| [`tool-a2ui/`](tool-a2ui/README.md) | Exposes the `render_ui` and `update_ui` tools so the model can render and change a surface | registers on `ctx.tools` |
 
 -----
 

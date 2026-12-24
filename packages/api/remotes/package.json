@@ -90,6 +90,7 @@
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/dsh-user-approval": "workspace:*",
     "@deepseek-ai/dsh-user-questions": "workspace:*",
+    "@deepseek-ai/dsh-a2ui": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "zod": "4.6.6",
     "@deepseek-ai/dsh-command-feedback": "workspace:*",

@@ -78,6 +78,9 @@
       "path": "../../interaction/user-questions"
     },
     {
+      "path": "../../interaction/a2ui"
+    },
+    {
       "path": "../job-controller/tsconfig.client.json"
     },
     {

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/util/a2ui-protocol/README.md
+/:
+  en: 9e3b440780e3f16a
+  zh: f316003e0a7d5bf1
+/dsh-util-a2ui-protocol:
+  en: 3845a7880cc4fcb3
+  zh: 0bbcc3cfcd622db2
+/dsh-util-a2ui-protocol/summary:
+  en: 4673ecf4a183f91c
+  zh: fa047266e4ff2067
+/dsh-util-a2ui-protocol/table-of-contents:
+  en: 8916298659ede730
+  zh: 96de38f84ad9eae8
+/dsh-util-a2ui-protocol/compile-a-surface:
+  en: 2491e030864ee274
+  zh: 62447f3ace66f278
+/dsh-util-a2ui-protocol/known-limitations-and-deferred-work:
+  en: bd3d6c385221a829
+  zh: 23bf9322b9e6e59e
+/dsh-util-a2ui-protocol/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e67f633dc6fe7773

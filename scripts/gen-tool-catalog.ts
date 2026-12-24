@@ -49,6 +49,8 @@ import SkillRegistry from '@deepseek-ai/dsh-skill'
 import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import * as ToolAskUser from '@deepseek-ai/dsh-tool-ask-user'
+import * as ToolA2ui from '@deepseek-ai/dsh-tool-a2ui'
+import A2UIService from '@deepseek-ai/dsh-a2ui'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 import * as ToolPwsh from '@deepseek-ai/dsh-tool-pwsh'
 import * as ToolBashPersistent from '@deepseek-ai/dsh-tool-bash-persistent'
@@ -312,6 +314,24 @@ const TOOL_PACKAGES: ToolPackage[] = [
         request: () => Promise.reject(new Error('gen-tool-catalog: MCP requests are unreachable during schema harvest')),
       })
     },
+  },
+  {
+    pkg: '@deepseek-ai/dsh-tool-a2ui',
+    dir: 'tool-a2ui',
+    source: 'packages/interaction/tool-a2ui/src/index.ts',
+    requires: ['ctx.tools', 'ctx.a2ui'],
+    writes: [
+      'tool/call',
+      'tool/result',
+      'a2ui/create, a2ui/update, or a2ui/delete per call',
+      'user/message when a dispatched action resolves no foreground wait',
+    ],
+    async mount(ctx) {
+      await ctx.plugin(A2UIService)
+      await ctx.plugin(ToolA2ui)
+    },
+    note:
+      'render_ui writes one a2ui/create event and can hold the call until the user acts; update_ui writes a2ui/update or a2ui/delete. A rendered surface adds nothing to model context until the user acts.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-ask-user',
