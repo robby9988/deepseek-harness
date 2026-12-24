@@ -269,6 +269,25 @@ describe('layout components', () => {
     expect(screen.queryByText('three')).toBeNull()
   })
 
+  it('binds item data through a compiled List template', () => {
+    const view = props(surface({
+      type: 'List',
+      props: { itemsPath: '/rows' },
+      children: [{
+        type: 'Row',
+        children: [
+          { type: 'Text', props: { text: { path: './name' } } },
+          { type: 'TextField', props: { label: 'Rename', bind: './name' } },
+        ],
+      }],
+    }, { rows: [{ name: 'one' }, { name: 'two' }] }))
+    render(<A2UISurfaceView {...view} />)
+    expect(screen.getByText('one')).toBeTruthy()
+    expect(screen.getByText('two')).toBeTruthy()
+    fireEvent.change(screen.getByDisplayValue('two'), { target: { value: 'dos' } })
+    expect(view.onPatches).toHaveBeenCalledWith([{ path: '/rows/1/name', value: 'dos' }])
+  })
+
   it('shows the empty state for an unbound or empty list', () => {
     render(<A2UISurfaceView {...props(surface({ type: 'List', children: [{ type: 'Text', props: { text: 'x' } }] }))} />)
     expect(screen.getByText('Nothing to show')).toBeTruthy()

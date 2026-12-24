@@ -13,7 +13,7 @@
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { BUILTIN_A2UI_FUNCTIONS } from './evaluator.ts'
-import { applyA2UIDataPatches, parseJsonPointer } from './pointer.ts'
+import { applyA2UIDataPatches, parseJsonPointer, resolveScopedPointer } from './pointer.ts'
 import {
   DEFAULT_A2UI_CATALOG_ID,
   DEFAULT_A2UI_LIMITS,
@@ -52,6 +52,9 @@ const SURFACE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$/u
 
 /** Accepted placements. */
 const PLACEMENTS: ReadonlySet<string> = new Set(['inline', 'sidebar', 'float'])
+
+/** Scope a relative pointer is checked against while compiling; only its shape matters. */
+const LIST_ITEM_SCOPE = '/0'
 
 /** One surface before validation. */
 interface Candidate {
@@ -138,13 +141,36 @@ function isJsonRecord(value: unknown): value is Record<string, JsonValue> {
 }
 
 /**
+ * Ids of every component nested inside a `List`, whose relative pointers
+ * address the item that component renders.
+ * @param components - every component of the surface.
+ * @returns the ids whose pointers may be relative.
+ */
+function listScopedIds(components: readonly A2UIFlatComponentInput[]): ReadonlySet<string> {
+  const childrenOf = new Map(components.map(component => [component.id, component.children ?? []]))
+  const scoped = new Set<string>()
+  const visit = (id: string): void => {
+    if (scoped.has(id)) return
+    scoped.add(id)
+    for (const child of childrenOf.get(id) ?? []) visit(child)
+  }
+  for (const component of components) {
+    if (component.type !== 'List') continue
+    for (const child of component.children ?? []) visit(child)
+  }
+  return scoped
+}
+
+/**
  * Validate one JSON Pointer that a dynamic value reads or writes.
  * @param pointer - candidate pointer text.
  * @param path - path of the property that carries the pointer.
+ * @param listScoped - whether the owning component renders one item of a List.
  * @param issues - collector of rejected properties.
  */
-function validatePointer(pointer: string, path: string, issues: A2UIValidationIssue[]): void {
+function validatePointer(pointer: string, path: string, listScoped: boolean, issues: A2UIValidationIssue[]): void {
   if (parseJsonPointer(pointer) !== null) return
+  if (listScoped && resolveScopedPointer(pointer, LIST_ITEM_SCOPE) !== null) return
   issues.push({
     path,
     code: 'INVALID_POINTER',
@@ -159,6 +185,7 @@ function validatePointer(pointer: string, path: string, issues: A2UIValidationIs
  * @param path - path of the property that carries the call.
  * @param maxDepth - maximum call nesting.
  * @param depth - nesting of this call.
+ * @param listScoped - whether the owning component renders one item of a List.
  * @param issues - collector of rejected properties.
  */
 function validateCall(
@@ -167,6 +194,7 @@ function validateCall(
   path: string,
   maxDepth: number,
   depth: number,
+  listScoped: boolean,
   issues: A2UIValidationIssue[],
 ): void {
   if (!BUILTIN_A2UI_FUNCTIONS.has(name as A2UIFunctionName)) {
@@ -186,7 +214,7 @@ function validateCall(
     return
   }
   args.forEach((argument, index) => {
-    validateExpression(argument, `${path}.args[${String(index)}]`, maxDepth, depth + 1, issues)
+    validateExpression(argument, `${path}.args[${String(index)}]`, maxDepth, depth + 1, listScoped, issues)
   })
 }
 
@@ -196,6 +224,7 @@ function validateCall(
  * @param path - path of the property that carries the expression.
  * @param maxDepth - maximum call nesting.
  * @param depth - nesting of this expression.
+ * @param listScoped - whether the owning component renders one item of a List.
  * @param issues - collector of rejected properties.
  */
 function validateExpression(
@@ -203,6 +232,7 @@ function validateExpression(
   path: string,
   maxDepth: number,
   depth: number,
+  listScoped: boolean,
   issues: A2UIValidationIssue[],
 ): void {
   if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return
@@ -217,13 +247,13 @@ function validateExpression(
   const keys = Object.keys(value)
   const boundPath = value['path']
   if (keys.length === 1 && keys[0] === 'path' && typeof boundPath === 'string') {
-    validatePointer(boundPath, `${path}.path`, issues)
+    validatePointer(boundPath, `${path}.path`, listScoped, issues)
     return
   }
   const name = value['call']
   const args = value['args']
   if (keys.every(key => key === 'call' || key === 'args') && typeof name === 'string' && Array.isArray(args)) {
-    validateCall(name, args, path, maxDepth, depth, issues)
+    validateCall(name, args, path, maxDepth, depth, listScoped, issues)
     return
   }
   issues.push({
@@ -238,17 +268,19 @@ function validateExpression(
  * @param value - candidate prop value.
  * @param path - path of the prop inside its component.
  * @param maxDepth - maximum call nesting.
+ * @param listScoped - whether the owning component renders one item of a List.
  * @param issues - collector of rejected properties.
  */
 function validatePropsValue(
   value: JsonValue,
   path: string,
   maxDepth: number,
+  listScoped: boolean,
   issues: A2UIValidationIssue[],
 ): void {
   if (Array.isArray(value)) {
     value.forEach((entry, index) => {
-      validatePropsValue(entry, `${path}[${String(index)}]`, maxDepth, issues)
+      validatePropsValue(entry, `${path}[${String(index)}]`, maxDepth, listScoped, issues)
     })
     return
   }
@@ -256,17 +288,17 @@ function validatePropsValue(
   const keys = Object.keys(value)
   const boundPath = value['path']
   if (keys.length === 1 && keys[0] === 'path' && typeof boundPath === 'string') {
-    validatePointer(boundPath, `${path}.path`, issues)
+    validatePointer(boundPath, `${path}.path`, listScoped, issues)
     return
   }
   const name = value['call']
   const args = value['args']
   if (keys.every(key => key === 'call' || key === 'args') && typeof name === 'string' && Array.isArray(args)) {
-    validateCall(name, args, path, maxDepth, 1, issues)
+    validateCall(name, args, path, maxDepth, 1, listScoped, issues)
     return
   }
   for (const [key, entry] of Object.entries(value)) {
-    validatePropsValue(entry, `${path}.${key}`, maxDepth, issues)
+    validatePropsValue(entry, `${path}.${key}`, maxDepth, listScoped, issues)
   }
 }
 
@@ -275,37 +307,41 @@ function validatePropsValue(
  * @param component - component to check.
  * @param path - path of the component inside the surface.
  * @param maxDepth - maximum call nesting.
+ * @param listScoped - whether the component renders one item of a List.
  * @param issues - collector of rejected properties.
  */
 function validateComponentExpressions(
   component: A2UIFlatComponentInput,
   path: string,
   maxDepth: number,
+  listScoped: boolean,
   issues: A2UIValidationIssue[],
 ): void {
-  if (component.visible !== undefined) validateExpression(component.visible, `${path}.visible`, maxDepth, 0, issues)
+  if (component.visible !== undefined) {
+    validateExpression(component.visible, `${path}.visible`, maxDepth, 0, listScoped, issues)
+  }
   ;(component.checks ?? []).forEach((check, index) => {
-    validateExpression(check.condition, `${path}.checks[${String(index)}].condition`, maxDepth, 0, issues)
+    validateExpression(check.condition, `${path}.checks[${String(index)}].condition`, maxDepth, 0, listScoped, issues)
   })
   const action = component.action
   if (action !== undefined) {
     if (action.kind === 'setData') {
       action.patches.forEach((patch, index) => {
         const patchPath = `${path}.action.patches[${String(index)}]`
-        validatePointer(patch.path, `${patchPath}.path`, issues)
-        validateExpression(patch.value, `${patchPath}.value`, maxDepth, 0, issues)
+        validatePointer(patch.path, `${patchPath}.path`, listScoped, issues)
+        validateExpression(patch.value, `${patchPath}.value`, maxDepth, 0, listScoped, issues)
       })
     } else {
       for (const [key, expression] of Object.entries(action.context ?? {})) {
-        validateExpression(expression, `${path}.action.context.${key}`, maxDepth, 0, issues)
+        validateExpression(expression, `${path}.action.context.${key}`, maxDepth, 0, listScoped, issues)
       }
       ;(action.includePaths ?? []).forEach((includePath, index) => {
-        validatePointer(includePath, `${path}.action.includePaths[${String(index)}]`, issues)
+        validatePointer(includePath, `${path}.action.includePaths[${String(index)}]`, listScoped, issues)
       })
     }
   }
   for (const [key, propValue] of Object.entries(component.props ?? {})) {
-    validatePropsValue(propValue, `${path}.props.${key}`, maxDepth, issues)
+    validatePropsValue(propValue, `${path}.props.${key}`, maxDepth, listScoped, issues)
   }
 }
 
@@ -420,6 +456,7 @@ function validateCandidate(candidate: Candidate, options: A2UICompileOptions): A
 
   const byId = new Map<string, A2UIFlatComponentInput>()
   const declared = new Set(candidate.components.map(component => component.id))
+  const listScoped = listScopedIds(candidate.components)
   candidate.components.forEach((component, index) => {
     const path = `components[${String(index)}]`
     if (byId.has(component.id)) {
@@ -447,7 +484,7 @@ function validateCandidate(candidate: Candidate, options: A2UICompileOptions): A
         })
       }
     }
-    validateComponentExpressions(component, path, limits.maxExpressionDepth, issues)
+    validateComponentExpressions(component, path, limits.maxExpressionDepth, listScoped.has(component.id), issues)
   })
 
   if (!byId.has(candidate.root)) {

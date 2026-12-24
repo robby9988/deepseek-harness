@@ -383,3 +383,100 @@ describe('compile result values', () => {
     expect(compiled.dataModel).toBe(dataModel)
   })
 })
+
+describe('relative pointers inside a List', () => {
+  /** One List item binding every relative-pointer position an item may declare. */
+  const item = {
+    type: 'Text',
+    visible: { path: './enabled' },
+    checks: [{ condition: { path: './enabled' }, message: 'nope' }],
+    props: { text: { path: './name' }, bind: { path: './name' }, deep: { call: 'concat', args: [{ path: './name' }] } },
+  }
+
+  const listTree: A2UITreeComponentInput = {
+    type: 'List',
+    props: { itemsPath: '/rows' },
+    children: [
+      item,
+      { type: 'Button', action: { kind: 'setData', patches: [{ path: './name', value: { path: './name' } }] } },
+      { type: 'Button', action: { kind: 'event', name: 'pick', context: { name: { path: './name' } }, includePaths: ['./name'] } },
+    ],
+  }
+
+  const listFlat: A2UISurfaceCompileInput = {
+    surfaceId: 'flat',
+    title: 'Flat',
+    placement: 'inline',
+    root: 'root',
+    components: [
+      { id: 'root', type: 'List', props: { itemsPath: '/rows' }, children: ['cell'] },
+      { id: 'cell', type: 'Text', props: { text: { path: './name' } }, visible: { path: '.' } },
+    ],
+  }
+
+  it('accepts a relative pointer on every position of a List item in tree syntax', () => {
+    expect(codes(compile({ surfaceId: 'panel', title: 'Panel', placement: 'inline', tree: listTree }))).toEqual([])
+  })
+
+  it('accepts a relative pointer on a List item of a flat component list', () => {
+    expect(codes(compile(listFlat))).toEqual([])
+  })
+
+  it('rejects a relative pointer that names a prototype member of a List item', () => {
+    const invalid = compile({
+      surfaceId: 'panel',
+      title: 'Panel',
+      placement: 'inline',
+      tree: { type: 'List', children: [{ type: 'Text', props: { text: { path: './__proto__' } } }] },
+    })
+    expect(codes(invalid)).toEqual(['INVALID_POINTER'])
+  })
+
+  it('rejects a relative pointer outside a List item, and on the List itself', () => {
+    const invalid = compile({
+      surfaceId: 'panel',
+      title: 'Panel',
+      placement: 'inline',
+      root: 'root',
+      components: [
+        { id: 'root', type: 'Column', children: ['list', 'outside'] },
+        { id: 'list', type: 'List', visible: { path: './name' }, children: ['item'] },
+        { id: 'item', type: 'Text', props: { text: { path: './name' } } },
+        { id: 'outside', type: 'Text', props: { text: { path: './name' } } },
+      ],
+    })
+    expect(invalid.ok ? [] : invalid.issues.map(issue => `${issue.path}:${issue.code}`)).toEqual([
+      'components[1].visible.path:INVALID_POINTER',
+      'components[3].props.text.path:INVALID_POINTER',
+    ])
+  })
+
+  it('walks a List item every parent declares', () => {
+    const compiled = compile({
+      surfaceId: 'shared',
+      title: 'Shared',
+      placement: 'inline',
+      root: 'root',
+      components: [
+        { id: 'root', type: 'Column', children: ['list', 'empty'] },
+        { id: 'list', type: 'List', children: ['left', 'right'] },
+        { id: 'left', type: 'Row', children: ['cell'] },
+        { id: 'right', type: 'Row', children: ['cell'] },
+        { id: 'cell', type: 'Text', props: { text: { path: './name' } } },
+        { id: 'empty', type: 'List' },
+      ],
+    })
+    expect(codes(compiled)).toEqual([])
+  })
+
+  it('walks a List child the surface never declares', () => {
+    const invalid = compile({
+      surfaceId: 'panel',
+      title: 'Panel',
+      placement: 'inline',
+      root: 'root',
+      components: [{ id: 'root', type: 'List', children: ['ghost'] }],
+    })
+    expect(codes(invalid)).toEqual(['UNKNOWN_CHILD'])
+  })
+})

@@ -26,6 +26,8 @@ The shared A2UI vocabulary: branded ids, the built-in function and component cat
 
 `applyA2UIDataPatches` is the pointer reducer both paths share: it writes or removes one value per patch, rejects a pointer that leaves the document or crosses a scalar, and leaves the input untouched when any patch fails. `evaluateA2UIExpression` resolves a dynamic value against a data model with a bounded call depth and only the built-in pure functions.
 
+Every pointer a component declares is validated as an absolute RFC 6901 pointer, except on a component nested inside a `List`: there `./field` and `.` address the item that component renders, and a segment naming `__proto__`, `constructor`, or `prototype` is rejected in both forms.
+
 -----
 
 ## Known Limitations and Deferred Work

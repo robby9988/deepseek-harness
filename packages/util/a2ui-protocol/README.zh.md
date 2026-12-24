@@ -26,6 +26,8 @@ kind: "package-library"
 
 `applyA2UIDataPatches` 是两条路径共用的指针归约器：每个补丁写入或移除一个值，拒绝越出文档或跨越标量的指针，并在任一补丁失败时保持输入不变。`evaluateA2UIExpression` 在调用深度受限、仅允许内置纯函数的条件下针对数据模型求值动态值。
 
+组件声明的每个指针都按绝对 RFC 6901 指针校验，只有嵌套在 `List` 内部的组件例外：在那里 `./field` 与 `.` 寻址该组件渲染的那一项，而命名 `__proto__`、`constructor` 或 `prototype` 的段在两种形式下都被拒绝。
+
 -----
 
 ## Known Limitations and Deferred Work
