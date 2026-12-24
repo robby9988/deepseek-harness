@@ -191,7 +191,7 @@
 .pane > .tabHostHeader {
   background-image: linear-gradient(90deg, transparent 0%, var(--dsw-alias-brand-primary) 50%, transparent 100%);
   background-repeat: no-repeat;
-  background-position: top left;
+  background-position: top center;
   background-size: 0% 2px;
   transition: background-size var(--dsh-motion-panel) var(--dsh-ease-out);
 }
