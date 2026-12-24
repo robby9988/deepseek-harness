@@ -58,6 +58,7 @@
   line-height: 20px;
   word-break: break-word;
   text-decoration: none;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 /* Leading URL glyph inside source and fetch links; rides the link color.
@@ -121,6 +122,7 @@
   line-height: 19px;
   word-break: break-all;
   text-decoration: none;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .fetchUrl:focus-visible {

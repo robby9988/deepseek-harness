@@ -20,16 +20,26 @@
 .markdown h1 {
   font: var(--dsw-font-markdown-h1);
   margin: 32px 0 16px;
+  letter-spacing: -0.015em;
 }
 
 .markdown h2 {
   font: var(--dsw-font-markdown-h2);
   margin: 32px 0 16px;
+  letter-spacing: -0.015em;
+}
+
+/* The section rule belongs to the body variant only; compact Markdown keeps
+   its heading rhythm clean. */
+.markdown:not(.compact) h2 {
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  padding-bottom: 6px;
 }
 
 .markdown h3 {
   font: var(--dsw-font-markdown-h3);
   margin: 32px 0 16px;
+  letter-spacing: -0.01em;
 }
 
 .markdown h4 {
@@ -68,7 +78,7 @@
      dedicated link alias instead. */
   color: var(--dsw-alias-link);
   font-weight: 500;
-  transition: box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+  transition: box-shadow var(--ds-transition-duration) var(--ds-ease-in-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
   position: relative;
   text-decoration: none;
   /* Transparent hit-area padding; literal zero-alpha only (no painted color). */
@@ -163,9 +173,10 @@
 }
 
 .markdown blockquote {
-  border-left: 2px solid var(--dsw-alias-label-caption);
+  border-left: 2px solid var(--dsw-alias-brand-primary);
   margin: 16px 0 0;
-  padding-left: 14px;
+  padding: 2px 0 2px 14px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .markdown pre {
@@ -182,7 +193,8 @@
   font-family: var(--ds-font-family-code);
   font-size: 0.875em !important;
   background-color: var(--dsw-alias-markdown-inline-code);
-  border: 0.5px solid var(--dsw-alias-border-l1);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  font-variant-ligatures: none;
   border-radius: var(--dsw-radius-sm);
   padding: 0 5px;
 }
@@ -267,6 +279,8 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
   border-top: none;
   font: var(--dsw-font-markdown-table-head);
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
   max-width: 320px;
   max-width: min(30vw, 320px);
   min-width: 100px;
@@ -276,6 +290,8 @@
   padding: 10px 16px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   font: var(--dsw-font-markdown-table);
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--dsh-motion-instant) var(--dsh-ease-out);
   max-width: 320px;
   max-width: min(30vw, 320px);
   min-width: 100px;
@@ -288,6 +304,12 @@
 
 .tableScroll td:last-child {
   padding-right: 0;
+}
+
+@media (hover: hover) {
+  .tableScroll tbody tr:hover td {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
 }
 
 .tableScroll table code {
@@ -334,6 +356,7 @@
   color: var(--dsw-alias-link);
   text-decoration: none;
   cursor: pointer;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .fileLink {
@@ -390,6 +413,7 @@
 
 .compact blockquote {
   padding-left: 8px;
+  border-left-color: var(--dsw-alias-border-l3);
 }
 
 .compact hr {
@@ -494,9 +518,18 @@
   background: transparent;
   vertical-align: middle;
   cursor: zoom-in;
+  transition: transform var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 .imageButton .image { max-width: min(100%, 640px); max-height: 360px; }
 .imageButton:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 3px; }
+.imageButton:active { transform: scale(0.99); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .imageButton:hover { transform: scale(1.01); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .imageButton { transition: none; }
+  .imageButton:active { transform: none; }
+}
 /* An image paragraph holds two or more previewable images and no other element. Each image takes
    the half gap above and below, so wrapped rows sit 16px apart (4px in compact Markdown); the
    paragraph's negative margins remove that half again at its outer edges. The gap is split because

@@ -14,7 +14,7 @@
   font-size: var(--dsh-content-font-size, 14px);
   cursor: pointer;
   text-align: left;
-  transition: color 100ms ease;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .root:disabled {
@@ -33,7 +33,7 @@
   height: 14px;
   margin-left: 4px;
   color: inherit;
-  transition: transform 100ms ease;
+  transition: transform var(--dsh-motion-normal) var(--dsh-ease-in-out);
 }
 
 .root[data-open] .chevron {

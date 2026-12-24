@@ -79,6 +79,11 @@
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.action:active:not([data-unavailable]) {
+  transform: scale(0.92);
 }
 
 /* Action glyphs follow the content font-size delta. */

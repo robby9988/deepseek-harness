@@ -35,10 +35,12 @@
   gap: 12px;
   /* Pulled back across the card's gutter padding so the banner spans the FULL
      surface, then re-inset by the same amount so the prompt text and the dot
-     keep their positions. The banner shares the card's own surface (no banner
-     token): the l2 divider below is the section boundary. */
+     keep their positions. The banner paints the shared banner surface token
+     (the same one the markdown code block banner uses); the l2 divider below
+     is the section boundary. */
   margin-left: calc(-1 * var(--dsl-terminal-gutter));
   padding: 9px 14px 9px var(--dsl-terminal-gutter);
+  background: var(--dsw-alias-markdown-code-block-banner);
   border-top-left-radius: var(--dsl-terminal-radius);
   border-top-right-radius: var(--dsl-terminal-radius);
   /* A long multi-line command scrolls inside the banner (same cap as the
@@ -108,6 +110,7 @@
 .cwd {
   flex: none;
   color: var(--dsw-alias-label-tertiary);
+  font-weight: 500;
 }
 
 /* Each authored command line scrolls independently of its prompt and status.
@@ -115,6 +118,7 @@
 .command {
   --dsl-command-whitespace: var(--dsl-terminal-command-whitespace, pre);
   color: var(--dsw-alias-label-primary);
+  font-variant-ligatures: none;
 }
 
 /* Capped to the prompt's line height (Pill's own 24px height would exceed a
@@ -133,9 +137,10 @@
   flex: none;
   position: sticky;
   top: 0;
-  /* Card surface, not transparent: the control is sticky over the banner's
-     own scroll, so scrolled command text must not bleed through it. */
-  background-color: var(--dsw-alias-markdown-code-block);
+  /* Banner surface, not transparent: the control is sticky over the banner's
+     own scroll, so scrolled command text must not bleed through it, and the
+     control stays seamless with the header it sits on. */
+  background-color: var(--dsw-alias-markdown-code-block-banner);
   border: none;
   padding: 0;
   margin: 0;
@@ -143,6 +148,7 @@
   cursor: pointer;
   font: var(--dsw-font-xs-13);
   line-height: var(--dsl-terminal-line-height);
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 /* Vertical scrolling lives on the OUTPUT, not the card root: a root scroller
@@ -180,6 +186,7 @@
   min-height: var(--dsl-terminal-line-height);
   white-space: var(--dsl-terminal-line-whitespace, pre);
   overflow-wrap: anywhere;
+  font-variant-ligatures: none;
 }
 
 .expand {
@@ -192,6 +199,7 @@
   cursor: pointer;
   font: inherit;
   text-align: left;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
