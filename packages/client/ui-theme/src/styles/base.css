@@ -16,6 +16,16 @@
   --ds-transition-duration: 0.2s;
   --ds-transition-duration-fast: 0.1s;
   --ds-transition-duration-slow: 0.3s;
+  /* Mechanical motion ladder: every interactive surface shares one duration
+   * scale and three curves, so an interrupted transition restarts from its
+   * current computed value on the same curve family. */
+  --dsh-motion-instant: 90ms;
+  --dsh-motion-fast: 140ms;
+  --dsh-motion-normal: 200ms;
+  --dsh-motion-panel: 260ms;
+  --dsh-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dsh-ease-in-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dsh-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --dsw-radius-xs: 4px;
   --dsw-radius-sm: 6px;
   --dsw-radius-md: 8px;
@@ -45,4 +55,23 @@ kbd {
 [data-dsh-automatic-focus]:focus,
 [data-dsh-automatic-focus]:focus:focus-visible {
   outline: none;
+}
+
+/* Day <-> Night switch cross-reveal: ThemePresenter starts a View Transition
+ * only when the color scheme changes, so the root snapshot pair carries the
+ * whole repaint. Both snapshots stay opaque (no blend) so the new palette
+ * lands as a clean cut rather than a mid-transition mix. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dsh-motion-panel);
+  animation-timing-function: var(--dsh-ease-out);
+  mix-blend-mode: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
 }
