@@ -1,19 +1,21 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionEventLike } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { A2UIDataPatch, A2UISurfaceId } from '@deepseek-ai/dsh-util-a2ui-protocol'
-import { createA2UIActionDispatcher } from '../src/client/action-dispatcher.ts'
+import { createA2UIActionDispatcher, type A2UIDispatcherDeps } from '../src/client/action-dispatcher.ts'
 import { a2uiSurfaceDefinition, type A2UIChatNodeData } from '../src/client/conversation-node.ts'
 import { compileFenceSurface, FENCE_SURFACE_ID } from '../src/client/fence.ts'
 import { en } from '../src/client/locales.ts'
 import { A2UIPresentationPolicy } from '../src/client/presentation-policy.ts'
+import { diffLabels, jsonLabels } from '../src/client/renderer/labels.ts'
 import {
   a2uiSurfaceKey, createA2UISurfaceStore, liveA2UISurfaceLocal,
 } from '../src/client/surface-store.ts'
 import type { A2UITranslate } from '../src/client/renderer/labels.ts'
 
 const SESSION = 'session-1'
-const t = ((key: string, params?: Record<string, unknown>) =>
+const t = ((key: string, params?: Record<string, string | number>) =>
   params === undefined ? en[key as keyof typeof en] : en[key as keyof typeof en].replaceAll(
     /\{(\w+)\}/gu, (_match, name: string) => String(params[name] ?? ''),
   )) as A2UITranslate
@@ -82,13 +84,14 @@ describe('surface store', () => {
 describe('action dispatcher', () => {
   const messages = { notFound: 'not found', closed: 'closed', failed: 'failed' }
   const request = { surfaceId: brandString<A2UISurfaceId>('one'), actionName: 'go', sourceComponentId: 'root' }
+  type Send = A2UIDispatcherDeps['send']
 
-  function dispatcher(send: ReturnType<typeof vi.fn>, actions = createA2UISurfaceStore().create().actions) {
+  function dispatcher(send: Mock<A2UIDispatcherDeps['send']>, actions = createA2UISurfaceStore().create().actions) {
     return { actions, dispatch: createA2UIActionDispatcher({ send, actions, messages }) }
   }
 
   it('commits the edits and clears them once the Host accepts', async () => {
-    const send = vi.fn().mockResolvedValue({ ok: true, value: { accepted: true, delivery: 'steered' } })
+    const send = vi.fn<Send>().mockResolvedValue({ ok: true, value: { accepted: true, delivery: 'steered' } })
     const { actions, dispatch } = dispatcher(send)
     const key = a2uiSurfaceKey(SESSION, 'one')
     actions.setPatches(key, 1, [{ path: '/a', value: 1 }])
@@ -101,19 +104,19 @@ describe('action dispatcher', () => {
 
   it('keeps the edits and publishes a notice for every refusal', async () => {
     const key = a2uiSurfaceKey(SESSION, 'one')
-    const missing = dispatcher(vi.fn().mockResolvedValue({ ok: true, value: { accepted: false, reason: 'not_found' } }))
+    const missing = dispatcher(vi.fn<Send>().mockResolvedValue({ ok: true, value: { accepted: false, reason: 'not_found' } }))
     await expect(missing.dispatch(SESSION as never, request, [])).resolves.toBe('not_found')
-    const closed = dispatcher(vi.fn().mockResolvedValue({ ok: true, value: { accepted: false, reason: 'closed' } }))
+    const closed = dispatcher(vi.fn<Send>().mockResolvedValue({ ok: true, value: { accepted: false, reason: 'closed' } }))
     await expect(closed.dispatch(SESSION as never, request, [])).resolves.toBe('closed')
-    const refused = dispatcher(vi.fn().mockResolvedValue({ ok: false, error: { message: 'no' } }))
+    const refused = dispatcher(vi.fn<Send>().mockResolvedValue({ ok: false, error: new RemoteError('gateway/internal', 'no', {}) }))
     await expect(refused.dispatch(SESSION as never, request, [])).resolves.toBe('failed')
-    const thrown = dispatcher(vi.fn().mockRejectedValue(new Error('assembly fault')))
+    const thrown = dispatcher(vi.fn<Send>().mockRejectedValue(new Error('assembly fault')))
     await expect(thrown.dispatch(SESSION as never, request, [])).resolves.toBe('failed')
     expect(key).toBe('session-1:one')
   })
 
   it('sends no context and no patches when the surface declares neither', async () => {
-    const send = vi.fn().mockResolvedValue({ ok: true, value: { accepted: true, delivery: 'resolved_wait' } })
+    const send = vi.fn<Send>().mockResolvedValue({ ok: true, value: { accepted: true, delivery: 'resolved_wait' } })
     const { dispatch } = dispatcher(send)
     await dispatch(SESSION as never, { ...request, context: { a: 1 } }, [])
     expect(send).toHaveBeenCalledWith(SESSION, {
@@ -256,6 +259,32 @@ describe('conversation node definition', () => {
     }
   })
 
+  it('folds an update without components, a model replacement, and an action on an active surface', () => {
+    const base = a2uiSurfaceDefinition.start({} as never, {
+      event: createEvent(1, 'one'), role: 'start', location: { kind: 'unresolved' },
+    }, { previous: () => undefined })
+    const context = started(base)
+    const match = (seq: number, type: string, data: unknown) => ({
+      event: event(seq, type, data), role: 'update' as const, location: { kind: 'unresolved' as const },
+    })
+
+    const retitled = a2uiSurfaceDefinition.update(context, match(2, 'a2ui/update', {
+      surfaceId: 'one', turn: 2, step: 2, title: 'Renamed',
+    }))
+    expect(retitled).toMatchObject({ title: 'Renamed', revision: 2 })
+
+    const replaced = a2uiSurfaceDefinition.update(context, match(3, 'a2ui/update', {
+      surfaceId: 'one', turn: 2, step: 2, replaceDataModel: { b: 2 },
+    }))
+    expect(replaced.dataModel).toEqual({ b: 2 })
+
+    const acted = a2uiSurfaceDefinition.update(context, match(4, 'user/message', {
+      source: { kind: 'a2ui-action', surfaceId: 'one', actionName: 'go', sourceComponentId: 'root' },
+      content: [{ type: 'text', text: JSON.stringify({ kind: 'a2ui_user_action', context: { ok: true } }) }],
+    }))
+    expect(acted.status).toBe('active')
+  })
+
   it('materializes a visible turn-level Chat node and nothing without state', () => {
     const base = a2uiSurfaceDefinition.start({} as never, {
       event: createEvent(1, 'one'), role: 'start', location: { kind: 'unresolved' },
@@ -339,6 +368,56 @@ describe('fence surface compiler', () => {
       tree: { type: 'Text', props: { text: { call: 'concat', args: [{ path: '/a' }, 1] } } },
     }), t)
     expect(surface?.components[0]?.props?.['text']).toEqual({ call: 'concat', args: [{ path: '/a' }, 1] })
+  })
+
+  it('reads a known call in an action context and rejects an argument that is not an expression', () => {
+    const known = compileFenceSurface(JSON.stringify({
+      tree: {
+        type: 'Button',
+        action: { kind: 'event', name: 'go', context: { a: { call: 'concat', args: ['x', { path: '/a' }] } } },
+      },
+    }), t)
+    expect(known?.components[0]?.action).toEqual({
+      kind: 'event', name: 'go', context: { a: { call: 'concat', args: ['x', { path: '/a' }] } },
+    })
+    expect(compileFenceSurface(JSON.stringify({
+      tree: {
+        type: 'Button',
+        action: { kind: 'event', name: 'go', context: { a: { call: 'concat', args: [[1]] } } },
+      },
+    }), t)).toBeNull()
+  })
+
+  it('keeps a rule without a severity and an event action without optional members', () => {
+    const surface = compileFenceSurface(JSON.stringify({
+      tree: {
+        type: 'Button',
+        checks: [{ condition: { path: '/a' }, message: 'required' }],
+        action: { kind: 'event', name: 'go' },
+      },
+    }), t)
+    expect(surface?.components[0]?.checks).toEqual([{ condition: { path: '/a' }, message: 'required' }])
+    expect(surface?.components[0]?.action).toEqual({ kind: 'event', name: 'go' })
+  })
+
+  it('rejects a rule and a patch that are not records', () => {
+    const rejected: unknown[] = [
+      { tree: { type: 'Column', checks: ['nope'] } },
+      { tree: { type: 'Column', action: 'nope' } },
+      { tree: { type: 'Column', action: { kind: 'setData', patches: ['nope'] } } },
+    ]
+    for (const body of rejected) {
+      expect(compileFenceSurface(JSON.stringify(body), t)).toBeNull()
+    }
+  })
+})
+
+describe('primitive label adapters', () => {
+  it('answers the copy a primitive asks for lazily', () => {
+    const diff = diffLabels(t)
+    expect(diff.expandAria(3)).toBe('Expand diff (3 more lines)')
+    expect(diff.expand(3)).toBe('Show 3 more lines')
+    expect(jsonLabels(t).copyButtonTitle('Copy value')).toBe('Copy value; right-click for copy options')
   })
 })
 

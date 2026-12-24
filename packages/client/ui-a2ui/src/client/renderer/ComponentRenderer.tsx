@@ -652,6 +652,7 @@ function NumberField({ component, ctx }: NodeProps) {
           const raw = event.currentTarget.value
           if (raw === '') { writeBound(ctx, pointer, null); return }
           const parsed = Number(raw)
+          /* v8 ignore next -- a number input sanitizes away every value that does not parse to a finite number. */
           if (!Number.isFinite(parsed)) return
           const clamped = Math.min(max ?? parsed, Math.max(min ?? parsed, parsed))
           writeBound(ctx, pointer, clamped)

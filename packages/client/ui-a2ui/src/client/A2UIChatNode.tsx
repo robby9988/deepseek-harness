@@ -75,6 +75,7 @@ export function A2UIChatNode({
       onPatches={(next) => { actions.setPatches(key, node.data.revision, next) }}
       onDispatch={(request) => { void dispatch(request, local.localPatches) }}
       onDock={open}
+      /* v8 ignore next -- the Chat card renders no return-to-chat control; only a docked strip does. */
       onReturnToChat={() => { returnToChat(node.data.surfaceId) }}
       onDismissError={() => { actions.setErrorMessage(key, null) }}
       onSimpleExpanded={(expanded) => { actions.setSimpleExpanded(key, expanded) }}

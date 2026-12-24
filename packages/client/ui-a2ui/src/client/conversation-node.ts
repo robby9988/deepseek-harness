@@ -85,7 +85,8 @@ function actionSourceOf(event: SessionEventLike): A2UIActionSource | null {
  */
 function actionContextOf(content: unknown): Record<string, JsonValue> | null {
   if (!Array.isArray(content)) return null
-  const text = content.find(block => typeof block === 'object' && block !== null && Reflect.get(block, 'type') === 'text')
+  const blocks: readonly unknown[] = content
+  const text = blocks.find(block => typeof block === 'object' && block !== null && Reflect.get(block, 'type') === 'text')
   if (typeof text !== 'object' || text === null) return null
   const body: unknown = Reflect.get(text, 'text')
   if (typeof body !== 'string') return null
@@ -137,6 +138,7 @@ function createdSurface(match: ConversationMatch): A2UIChatNodeData {
 /** Fold one `a2ui/update` event; a rejected change leaves the folded surface untouched. */
 function updatedSurface(state: A2UIChatNodeData, match: ConversationMatch): A2UIChatNodeData {
   const event = match.event
+  /* v8 ignore next -- update() folds only the events this branch names; the guard narrows the event type. */
   if (event.type !== 'a2ui/update') return state
   const update: A2UISurfaceUpdateInput = {
     ...event.data.title === undefined ? {} : { title: event.data.title },
@@ -163,6 +165,7 @@ function updatedSurface(state: A2UIChatNodeData, match: ConversationMatch): A2UI
 /** Fold one steered A2UI action back onto its surface. */
 function actedSurface(state: A2UIChatNodeData, match: ConversationMatch, source: A2UIActionSource): A2UIChatNodeData {
   const event = match.event
+  /* v8 ignore next -- actionSourceOf admits only a user message; the guard narrows the event type. */
   if (event.type !== 'user/message') return state
   const context = actionContextOf(event.data.content)
   if (context === null) return state

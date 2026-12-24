@@ -51,7 +51,9 @@ export function A2UIFenceLayer({
       t={t}
       onPatches={(next) => { actions.setPatches(key, surface.revision, next) }}
       onDispatch={() => { actions.setErrorMessage(key, t('error.fenceEvent')) }}
+      /* v8 ignore next -- a fence preview renders no pop-out control. */
       onDock={() => {}}
+      /* v8 ignore next -- a fence preview renders no return-to-chat control. */
       onReturnToChat={() => {}}
       onDismissError={() => { actions.setErrorMessage(key, null) }}
       onSimpleExpanded={(expanded) => { actions.setSimpleExpanded(key, expanded) }}

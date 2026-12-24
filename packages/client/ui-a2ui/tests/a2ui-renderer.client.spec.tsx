@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
-  compileA2UISurface, type A2UISurfaceCompileInput, type A2UISurfaceId, type A2UITreeComponentInput,
+  compileA2UISurface, type A2UIComponentId, type A2UISurfaceCompileInput, type A2UISurfaceId,
+  type A2UITreeComponentInput,
 } from '@deepseek-ai/dsh-util-a2ui-protocol'
 import type { A2UIChatNodeData } from '../src/client/conversation-node.ts'
 import { en } from '../src/client/locales.ts'
@@ -13,10 +14,16 @@ import type { A2UITranslate } from '../src/client/renderer/labels.ts'
 
 afterEach(cleanup)
 
-const t = ((key: string, params?: Record<string, unknown>) =>
+const t = ((key: string, params?: Record<string, string | number>) =>
   params === undefined ? en[key as keyof typeof en] : en[key as keyof typeof en].replaceAll(
     /\{(\w+)\}/gu, (_match, name: string) => String(params[name] ?? ''),
   )) as A2UITranslate
+
+/** `count` choice options with predictable values and labels. */
+const options = (count: number): readonly { value: string; label: string }[] =>
+  Array.from({ length: count }, (_entry, index) => ({
+    value: `v${String(index)}`, label: `Option ${String(index)}`,
+  }))
 
 function surface(tree: A2UITreeComponentInput, dataModel: Record<string, unknown> = {}): A2UIChatNodeData {
   const input: A2UISurfaceCompileInput = {
@@ -39,10 +46,13 @@ function surface(tree: A2UITreeComponentInput, dataModel: Record<string, unknown
   }
 }
 
+/** Props the tests may still adjust before they render. */
+type EditableViewProps = { -readonly [K in keyof A2UISurfaceViewProps]: A2UISurfaceViewProps[K] }
+
 function props(
   data: A2UIChatNodeData,
   overrides: Partial<A2UISurfaceViewProps> = {},
-): A2UISurfaceViewProps {
+): EditableViewProps {
   return {
     data,
     local: liveA2UISurfaceLocal(undefined, data.revision),
@@ -63,7 +73,7 @@ function props(
 
 /** A surface whose components bypass the compiler, for shapes only a renderer can reach. */
 function raw(
-  components: readonly Record<string, unknown>[],
+  components: readonly object[],
   root = 'root',
   dataModel: Record<string, unknown> = {},
 ): A2UIChatNodeData {
@@ -72,7 +82,7 @@ function raw(
     catalogId: 'dsh.a2ui.v1',
     title: 'Surface',
     placement: 'inline',
-    root: brandString(root),
+    root: brandString<A2UIComponentId>(root),
     components: components as A2UIChatNodeData['components'],
     dataModel: dataModel as A2UIChatNodeData['dataModel'],
     status: 'active',
@@ -535,9 +545,6 @@ describe('interactive inputs', () => {
   })
 
   it('renders a choice picker as chips, segments, and a select', () => {
-    const options = (count: number) => Array.from({ length: count }, (_entry, index) => ({
-      value: `v${String(index)}`, label: `Option ${String(index)}`,
-    }))
     const view = props(surface({
       type: 'Column',
       children: [
@@ -589,7 +596,7 @@ describe('action buttons', () => {
     render(<A2UISurfaceView {...view} />)
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(view.onDispatch).toHaveBeenCalledWith({
-      surfaceId: 'surface-1', actionName: 'go', sourceComponentId: expect.any(String), context: { n: 3, '/n': 3 },
+      surfaceId: 'surface-1', actionName: 'go', sourceComponentId: 'n0', context: { n: 3, '/n': 3 },
     })
   })
 
@@ -673,5 +680,275 @@ describe('action buttons', () => {
     const view = props(raw([{ id: 'root', type: 'Column' }], 'ghost'))
     render(<A2UISurfaceView {...view} />)
     expect(document.querySelector('[data-a2ui-surface]')?.querySelectorAll('p')).toHaveLength(0)
+  })
+})
+
+describe('declarative values', () => {
+  it('hides a component whose visible expression reads an empty value', () => {
+    render(<A2UISurfaceView {...props(surface({
+      type: 'Column',
+      children: [
+        { type: 'Text', props: { text: 'zero' }, visible: { path: '/zero' } },
+        { type: 'Text', props: { text: 'empty' }, visible: { path: '/empty' } },
+      ],
+    }, { zero: 0, empty: '' }))} />)
+    expect(screen.queryByText('zero')).toBeNull()
+    expect(screen.queryByText('empty')).toBeNull()
+  })
+
+  it('renders a non-text prop value as its JSON text', () => {
+    render(<A2UISurfaceView {...props(surface({
+      type: 'Column',
+      children: [
+        { type: 'Text', props: { text: true } },
+        { type: 'Text', props: { text: { a: 1 } } },
+      ],
+    }))} />)
+    expect(screen.getByText('true')).toBeTruthy()
+    expect(screen.getByText('{"a":1}')).toBeTruthy()
+  })
+
+  it('drops a tab declaration that names no usable key', () => {
+    render(<A2UISurfaceView {...props(surface({
+      type: 'Tabs',
+      props: { tabs: [{ path: '/missing' }, { key: '' }, { key: 'a' }] },
+      children: [{ type: 'Text', props: { text: 'panel a' } }],
+    }))} />)
+    expect(screen.getAllByRole('tab')).toHaveLength(1)
+    expect(screen.getByRole('tab', { name: 'a' })).toBeTruthy()
+    expect(screen.getByText('panel a')).toBeTruthy()
+  })
+
+  it('drops a choice option that names no usable value', () => {
+    render(<A2UISurfaceView {...props(surface({
+      type: 'ChoicePicker',
+      props: { options: ['nope', { value: '' }, { value: 'v0' }] },
+    }))} />)
+    expect(screen.getByRole('tab', { name: 'v0' })).toBeTruthy()
+  })
+
+  it('resolves a record member and an array entry that address nothing to null', () => {
+    const { container } = render(<A2UISurfaceView {...props(surface({
+      type: 'Column',
+      children: [
+        { type: 'Json', props: { value: { nested: { path: '/missing' } } } },
+        { type: 'Json', props: { value: [{ path: '/missing' }] } },
+      ],
+    }))} />)
+    expect(container.textContent).toContain('nested')
+    expect(container.querySelectorAll('[data-json-root-row]')).toHaveLength(2)
+  })
+
+  it('replaces an earlier uncommitted write to the same pointer', () => {
+    const view = props(surface({ type: 'TextField', props: { bind: '/name' } }, { name: 'a' }))
+    view.local = { ...view.local, localPatches: [{ path: '/name', value: 'first' }] }
+    render(<A2UISurfaceView {...view} />)
+    fireEvent.change(screen.getByDisplayValue('first'), { target: { value: 'second' } })
+    expect(view.onPatches).toHaveBeenCalledWith([{ path: '/name', value: 'second' }])
+  })
+
+  it('reads nothing at a pointer that is not admissible in the current scope', () => {
+    render(<A2UISurfaceView {...props(raw([
+      { id: 'root', type: 'Table', props: { columns: [{ key: 'a' }], rowsPath: './rows' } },
+    ], 'root', { rows: [{ a: 1 }] }))} />)
+    expect(screen.getByText('No rows')).toBeTruthy()
+  })
+
+  it('renders components that declare no children or title', () => {
+    render(<A2UISurfaceView {...props(raw([
+      { id: 'root', type: 'Column', children: ['empty', 'tabs', 'list', 'modal'] },
+      { id: 'empty', type: 'Column' },
+      { id: 'tabs', type: 'Tabs' },
+      { id: 'list', type: 'List', props: { itemsPath: '/rows' } },
+      { id: 'modal', type: 'Modal', props: { open: true } },
+    ], 'root', { rows: [{ a: 1 }] }))} />)
+    expect(screen.getByRole('dialog', { name: 'Interactive surface' })).toBeTruthy()
+  })
+
+  it('lays out every declared alignment', () => {
+    const { container } = render(<A2UISurfaceView {...props(surface({
+      type: 'Column',
+      children: [
+        { type: 'Column', props: { align: 'start' } },
+        { type: 'Column', props: { align: 'center' } },
+        { type: 'Column', props: { align: 'end' } },
+        { type: 'Row', props: { align: 'start', justify: 'center' } },
+        { type: 'Row', props: { align: 'center', justify: 'end' } },
+        { type: 'Row', props: { align: 'end', justify: 'between' } },
+      ],
+    }))} />)
+    const layout = [...container.querySelectorAll<HTMLElement>('div')]
+      .filter(node => node.style.alignItems !== '')
+      .map(node => `${node.style.alignItems} ${node.style.justifyContent}`)
+    expect(layout).toEqual([
+      'stretch ', 'flex-start ', 'center ', 'flex-end ',
+      'flex-start center', 'center flex-end', 'flex-end space-between',
+    ])
+  })
+
+  it('renders the quiet defaults of the display and action families', () => {
+    const { container } = render(<A2UISurfaceView {...props(surface({
+      type: 'Column',
+      children: [
+        { type: 'Text' },
+        { type: 'Metric', props: { value: 7 } },
+        { type: 'Diff', props: { path: 'a.ts', oldText: 'a\n' } },
+        { type: 'Json' },
+        { type: 'Button' },
+        { type: 'Section', children: [{ type: 'Text', props: { text: 'inside a section' } }] },
+        { type: 'Badge', props: { label: 'S', tone: 'secondary' } },
+        { type: 'Badge', props: { label: 'M', tone: 'muted' } },
+        { type: 'Badge', props: { label: 'B', tone: 'brand' } },
+        { type: 'Badge', props: { label: 'E', tone: 'error' } },
+      ],
+    }))} />)
+    expect(container.querySelector('p[data-variant="body"]')?.textContent).toBe('')
+    expect(screen.getByText('7')).toBeTruthy()
+    expect(screen.getByText('a.ts')).toBeTruthy()
+    expect(screen.getByRole('tree')).toBeTruthy()
+    expect(screen.getByText('inside a section')).toBeTruthy()
+    expect([...container.querySelectorAll('button')].some(button => button.textContent === '')).toBe(true)
+    expect(screen.getByText('S')).toBeTruthy()
+    expect(screen.getByText('M')).toBeTruthy()
+    expect(screen.getByText('B')).toBeTruthy()
+    expect(screen.getByText('E')).toBeTruthy()
+  })
+
+  it('closes a guarded confirmation without dispatching', () => {
+    const view = props(surface({
+      type: 'Button', props: { label: 'Delete' },
+      action: { kind: 'event', name: 'delete', confirm: { title: 'Sure?', message: 'Really?' } },
+    }))
+    render(<A2UISurfaceView {...view} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(view.onDispatch).not.toHaveBeenCalled()
+  })
+})
+
+describe('unbound controls', () => {
+  it('ignores a write from every control that declares no binding', () => {
+    const view = props(surface({
+      type: 'Column',
+      children: [
+        { type: 'TextField', props: { label: 'Text' } },
+        { type: 'NumberField', props: { label: 'Number' } },
+        { type: 'Slider', props: { label: 'Range' } },
+        { type: 'CheckBox', props: { label: 'Check' } },
+        { type: 'Switch', props: { label: 'Toggle' } },
+        { type: 'ChoicePicker', props: { options: options(2) } },
+        { type: 'ChoicePicker', props: { options: options(5) } },
+        { type: 'ChoicePicker', props: { options: options(2), multiple: true } },
+        { type: 'DateTimeInput', props: { label: 'When', mode: 'datetime-local' } },
+      ],
+    }))
+    const { container } = render(<A2UISurfaceView {...view} />)
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'typed' } })
+    fireEvent.change(screen.getByLabelText('Number'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('Range'), { target: { value: '6' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Check' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Toggle' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Option 0' }))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'v1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Option 1' }))
+    fireEvent.change(screen.getByLabelText('When'), { target: { value: '2026-02-02T00:00' } })
+    expect(view.onPatches).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-a2ui-surface]')).toBeTruthy()
+  })
+
+  it('writes an unclamped number when no range is declared', () => {
+    const view = props(surface({ type: 'NumberField', props: { bind: '/n' } }, { n: 5 }))
+    render(<A2UISurfaceView {...view} />)
+    fireEvent.change(screen.getByDisplayValue('5'), { target: { value: '99' } })
+    expect(view.onPatches).toHaveBeenCalledWith([{ path: '/n', value: 99 }])
+  })
+
+  it('shows the bound value of a single choice picker and reads a multiple value that is not an array', () => {
+    const view = props(surface({
+      type: 'Column',
+      children: [
+        { type: 'ChoicePicker', props: { bind: '/few', options: options(2) } },
+        { type: 'ChoicePicker', props: { bind: '/many', options: options(2), multiple: true } },
+      ],
+    }, { few: 'v1', many: 'nope' }))
+    render(<A2UISurfaceView {...view} />)
+    expect(screen.getByRole('tab', { name: 'Option 1' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Option 0' }).getAttribute('data-active')).not.toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Option 0' }))
+    expect(view.onPatches).toHaveBeenCalledWith([{ path: '/many', value: ['v0'] }])
+  })
+})
+
+describe('table view state', () => {
+  const table = (extra: Record<string, unknown> = {}) => surface({
+    type: 'Table',
+    props: {
+      columns: [
+        { key: 'name', label: 'Name', sortable: true },
+        { key: 'score', label: 'Score', sortable: true },
+      ],
+      rows: [{ name: 'beta', score: 2 }, { name: 'alpha', score: 10 }, { name: 'gamma', score: 9 }],
+      searchable: true,
+      ...extra,
+    },
+  })
+  const rowNames = (): string[] =>
+    [...document.querySelectorAll('tbody tr')].map(row => row.querySelector('td')?.textContent ?? '')
+
+  it('sorts numeric cells numerically and text cells as text', () => {
+    const numeric = props(table())
+    numeric.local = { ...numeric.local, tableState: { [numeric.data.root]: { sortBy: 'score', sortDir: 'desc' } } }
+    render(<A2UISurfaceView {...numeric} />)
+    expect(rowNames()).toEqual(['alpha', 'gamma', 'beta'])
+    cleanup()
+    const textual = props(table())
+    textual.local = { ...textual.local, tableState: { [textual.data.root]: { sortBy: 'name', sortDir: 'asc' } } }
+    render(<A2UISurfaceView {...textual} />)
+    expect(rowNames()).toEqual(['alpha', 'beta', 'gamma'])
+  })
+
+  it('flips an active ascending sort and reports a search query', () => {
+    const view = props(table())
+    view.local = { ...view.local, tableState: { [view.data.root]: { sortBy: 'name', sortDir: 'asc' } } }
+    render(<A2UISurfaceView {...view} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Sort descending' }))
+    expect(view.onTableView).toHaveBeenCalledWith(expect.any(String), { sortBy: 'name', sortDir: 'desc' })
+    fireEvent.change(screen.getByPlaceholderText('Search rows'), { target: { value: 'alph' } })
+    expect(view.onTableView).toHaveBeenCalledWith(expect.any(String), { sortBy: 'name', sortDir: 'asc', query: 'alph' })
+  })
+
+  it('skips a column that is not a record and a table that declares no rows', () => {
+    render(<A2UISurfaceView {...props(surface({
+      type: 'Table', props: { columns: ['nope', { key: 'name' }], rows: [{ name: 'beta' }] },
+    }))} />)
+    expect(screen.getAllByRole('columnheader')).toHaveLength(1)
+    cleanup()
+    render(<A2UISurfaceView {...props(surface({ type: 'Table' }))} />)
+    expect(screen.getByText('No rows')).toBeTruthy()
+  })
+})
+
+describe('chart edge cases', () => {
+  it('skips a series that names no usable key and a chart that declares no data', () => {
+    render(<A2UISurfaceView {...props(surface({
+      type: 'Chart',
+      props: { data: [{ label: 'a', value: 1 }], series: ['nope', { label: 'No key' }, { key: 'value' }] },
+    }))} />)
+    expect(screen.getAllByText('value').length).toBeGreaterThan(0)
+    cleanup()
+    render(<A2UISurfaceView {...props(surface({ type: 'Chart', props: { series: [{ key: 'value' }] } }))} />)
+    expect(screen.getByText('No data')).toBeTruthy()
+  })
+
+  it('keys an unlabelled point by its position and keeps a flat donut drawable', () => {
+    render(<A2UISurfaceView {...props(surface({ type: 'Chart', props: { data: [{ value: 1 }] } }))} />)
+    expect(screen.getByRole('img', { name: 'Legend' })).toBeTruthy()
+    cleanup()
+    const donut = render(<A2UISurfaceView {...props(surface({
+      type: 'Chart', props: { chartType: 'donut', data: [{ value: 0 }] },
+    }))} />)
+    expect(donut.container.querySelectorAll('path')).toHaveLength(1)
+    expect(screen.getByText('0')).toBeTruthy()
   })
 })

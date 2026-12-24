@@ -160,6 +160,7 @@ export function A2UIChart({ component, ctx }: {
     : series.map((one, index) => ({
       color: tokenAt(index),
       label: one.label,
+      /* v8 ignore next -- pointsOf aligns every point's values with the declared series, so the index is present. */
       value: points.reduce((sum, point) => sum + (point.values[index] ?? 0), 0),
     }))
 
@@ -231,6 +232,7 @@ function linePoints(points: readonly ChartPoint[], index: number, scale: number)
   return points
     .map((point, position) => {
       const x = points.length === 1 ? (PLOT_LEFT + PLOT_RIGHT) / 2 : PLOT_LEFT + step * position
+      /* v8 ignore next -- pointsOf aligns every point's values with the declared series, so the index is present. */
       return `${String(x)},${String(valueY(point.values[index] ?? 0, scale))}`
     })
     .join(' ')

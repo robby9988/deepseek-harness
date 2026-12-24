@@ -106,6 +106,7 @@ export function A2UIWorkbenchTab({
       t={t}
       onPatches={(next) => { actions.setPatches(key, data.revision, next) }}
       onDispatch={(request) => { void dispatch(request, local.localPatches) }}
+      /* v8 ignore next -- the Workbench tab renders no pop-out control; only the Chat card does. */
       onDock={() => {}}
       onReturnToChat={() => { returnToChat(params.surfaceId); tab.actions.close() }}
       onDismissError={() => { actions.setErrorMessage(key, null) }}
