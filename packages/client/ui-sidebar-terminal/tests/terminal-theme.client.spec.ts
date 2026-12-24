@@ -28,7 +28,7 @@ it('preserves indexed, extended and default application colors while updating DS
   h.theme.update('#151517', '#f9fafb')
   expect(h.options.theme).toMatchObject({
     red: '#00ff00', foreground: '#abcdef', background: '#123456', cursor: '#aa0000',
-    selectionBackground: '#f9fafb', selectionForeground: '#151517',
+    selectionBackground: '#d6e1f8', selectionForeground: '#14161a',
   })
   expect(h.options.theme?.extendedAnsi?.[0]).toBe('#ff0000')
   expect(h.options.theme?.extendedAnsi?.[239]).toBe('#123456')
@@ -46,14 +46,25 @@ it('restores selected entries, all indexed colors and special colors to the curr
   h.send(10, '#333333')
   h.theme.update('#151517', '#f9fafb')
   h.send(104, '1;255;bad;-1;256')
-  expect(h.options.theme).not.toHaveProperty('red')
+  expect(h.options.theme?.red).toBe('#b91c1c')
   expect(h.options.theme).not.toHaveProperty('extendedAnsi')
   expect(h.options.theme?.green).toBe('#ff0000')
   h.send(104)
-  expect(h.options.theme).not.toHaveProperty('green')
+  expect(h.options.theme?.green).toBe('#16794a')
   for (const code of [110, 111, 112]) h.send(code)
-  expect(h.theme.cursor).toBe('#f9fafb')
-  expect(h.options.theme).toMatchObject({ background: '#151517', foreground: '#f9fafb', cursor: '#f9fafb' })
+  expect(h.theme.cursor).toBe('#002fa7')
+  expect(h.options.theme).toMatchObject({ background: '#151517', foreground: '#f9fafb', cursor: '#002fa7' })
+})
+
+it('swaps the calibrated ANSI defaults when the color scheme changes', () => {
+  const h = harness()
+  h.theme.update('#16181d', '#eceef2', 'dark')
+  expect(h.options.theme).toMatchObject({ black: '#1b1d22', red: '#f05252', brightWhite: '#f4f6fa', background: '#16181d' })
+  const dark = h.options.theme
+  h.theme.update('#16181d', '#eceef2', 'dark')
+  expect(h.options.theme).toBe(dark)
+  h.theme.update('#faf8f3', '#14161a', 'light')
+  expect(h.options.theme).toMatchObject({ black: '#14161a', red: '#b91c1c', brightWhite: '#2e333e', background: '#faf8f3' })
 })
 
 it.each([
@@ -81,5 +92,5 @@ it('ignores invalid palette indices without losing valid pairs in the same comma
   h.send(4, '-1;#ffffff;256;#ffffff;x;#ffffff;1.5;#ffffff;;#ffffff;01;#010203')
   h.theme.update('#000000', '#ffffff')
   expect(h.options.theme?.red).toBe('#010203')
-  expect(Object.keys(h.options.theme!)).toHaveLength(8)
+  expect(Object.keys(h.options.theme!)).toHaveLength(23)
 })

@@ -49,6 +49,7 @@
   white-space: pre;
   word-break: normal;
   overflow-wrap: normal;
+  font-variant-ligatures: none;
 }
 
 .renderer[data-wrap='true'] .code {

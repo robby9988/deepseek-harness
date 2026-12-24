@@ -100,7 +100,9 @@ function TerminalScreen({ state, model, visible, label, theme }: {
   useLayoutEffect(() => {
     const node = element.current!
     const xterm = new Terminal({
-      minimumContrastRatio: 4.5, cursorBlink: true, fontSize: current.current.fontSize, fontFamily: current.current.fontFamily,
+      minimumContrastRatio: 4.5, cursorBlink: true, cursorStyle: 'block', cursorInactiveStyle: 'outline',
+      lineHeight: 1.35, fontWeight: '400', fontWeightBold: '600', drawBoldTextInBrightColors: false,
+      fontSize: current.current.fontSize, fontFamily: current.current.fontFamily,
       scrollback: current.current.state.environment?.scrollback ?? 0,
     })
     const addon = new FitAddon()
@@ -138,8 +140,18 @@ function TerminalScreen({ state, model, visible, label, theme }: {
   }, [model])
 
   useLayoutEffect(() => {
-    const style = getComputedStyle(element.current!)
-    colors.current!.update(style.backgroundColor, style.color)
+    const node = element.current!
+    const apply = (): void => {
+      const style = getComputedStyle(node)
+      colors.current!.update(style.backgroundColor, style.color, theme.active.colorScheme)
+    }
+    apply()
+    // A cross-fade theme switch writes the palette inside a View Transition, which
+    // lands after this effect; the outgoing palette is what a first read sees, so
+    // re-read on the frame after the swap.
+    let inner = 0
+    const outer = requestAnimationFrame(() => { inner = requestAnimationFrame(apply) })
+    return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner) }
   }, [theme, model])
 
   useLayoutEffect(() => {
@@ -182,7 +194,7 @@ function TerminalScreen({ state, model, visible, label, theme }: {
 /* oxlint-enable typescript/no-non-null-assertion */
 
 /** Built-in terminal stack placed after the user's normalized list. */
-const TERMINAL_FONT_STACK = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+const TERMINAL_FONT_STACK = "'Cascadia Mono', 'JetBrains Mono', 'SF Mono', 'Fira Code', Consolas, ui-monospace, 'Microsoft YaHei UI', monospace"
 
 function terminalFontFamily(list: string): string {
   return list === '' ? TERMINAL_FONT_STACK : `${list}, ${TERMINAL_FONT_STACK}`
