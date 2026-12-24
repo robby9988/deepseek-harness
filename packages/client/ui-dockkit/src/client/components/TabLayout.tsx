@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, RefObject, ReactNode } from 'react'
 import clsx from 'clsx'
+import { useFocusFlowBorder } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DockIntents } from '../contract/adapter.ts'
 import type { LayoutState, PaneId, PaneNode, SplitAxis, TabId, TabRecord } from '../contract/types.ts'
 import { findTabPane, floatRect, getNode, getPane } from '../engine/tree.ts'
@@ -63,6 +64,7 @@ function TabHost({ state, callbacks, intents, tab, pane, column, axis, floats, f
   if (visible && !visited) setVisited(true)
   const host = useRef<HTMLElement | null>(null)
   const body = useRef<HTMLDivElement | null>(null)
+  useFocusFlowBorder(host, visible)
   useLayoutEffect(() => {
     // Both refs target unconditional descendants attached before these effects.
     const section = host.current as HTMLElement

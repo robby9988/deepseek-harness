@@ -72,6 +72,7 @@ kind: "package-reference"
 | `DraggableImage` | 通过显式传递与反馈回调提供原图拖放。 |
 | `ImageLightbox` | 共享图片浮层，支持焦点恢复与 Esc 关闭。 |
 | `usePointerGrace` | 可取消的延迟关闭，让指针能够跨越触发控件与卡片间的空隙；卸载时清除待执行定时器。 |
+| `useFocusFlowBorder`、`FOCUS_FLOW_TIMING`、`prefersReducedMotion` | 焦点位于容器内时为该容器标记 `data-focus-within`，边框流光需要扫动时标记 `data-focus-flow="active"`；焦点、键盘输入与指针移动都会驱动它，仅由指针驱动的扫动上限为 2.2 秒并休息 500 毫秒，减少动态效果时只保留静态标记。容器自身的 `::before` 绘制边框并读取 `--dsh-flow-origin`。 |
 | `Toast` | 顶部居中的瞬时横幅，保持时长由所有者的 `holdMs` 决定。 |
 | `SettingsForm`、`SettingsValueField`、`SettingsSecretField` | 插件设置页的框架与控件：框架以 `labels` 接收文案，只在按钮点击时保存，卸载即丢弃；值字段显示暂存文本以及已覆盖标签和重置；密文字段每次为空，请求浏览器不要自动填入已保存的密码，只报告是否已配置。 |
 | `SettingsFormModel`、`settingsNumberField`、`settingsTextField` | 这类页面背后基于设置 scope 的暂存编辑模型：草稿先暂存、保存时写入，字段是否被覆盖看用户层是否含有它，未落地的保存保留草稿。 |

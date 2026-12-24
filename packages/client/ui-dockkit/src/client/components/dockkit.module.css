@@ -186,6 +186,67 @@
   flex: none;
 }
 
+/* A docked pane with focus inside it draws a calm brand hairline across its
+   header's top edge; the hairline grows from the centre outwards. */
+.pane > .tabHostHeader {
+  background-image: linear-gradient(90deg, transparent 0%, var(--dsw-alias-brand-primary) 50%, transparent 100%);
+  background-repeat: no-repeat;
+  background-position: top left;
+  background-size: 0% 2px;
+  transition: background-size var(--dsh-motion-panel) var(--dsh-ease-out);
+}
+
+.pane[data-focus-within='true'] > .tabHostHeader {
+  background-size: 100% 2px;
+}
+
+/* Reactive focus-flow border: while the pane holds focus and someone is typing
+   or moving inside it, a masked ring sweeps the pane edge. The ring is a
+   pseudo-element, so no pane rule grows a border. It sits above the sticky code
+   banners and the flash layer, and below the drop hints. */
+.tabHost::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 320ms var(--dsh-ease-out);
+  background: conic-gradient(
+    from calc(var(--dsh-flow-origin, 0deg) + var(--dsh-flow-angle)) at 50% 50%,
+    transparent 0deg 55deg,
+    color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) 95deg,
+    var(--dsw-alias-brand-primary) 180deg,
+    color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) 265deg,
+    transparent 305deg 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--dsw-alias-brand-primary) 48%, transparent));
+  animation: dsh-focus-flow-angle 2.4s linear infinite paused;
+  z-index: 8;
+}
+
+.tabHost[data-focus-flow='active']::before {
+  opacity: 1;
+  animation-play-state: running;
+}
+
+@keyframes dsh-focus-flow-angle {
+  to {
+    --dsh-flow-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabHost::before {
+    animation: none;
+  }
+}
+
 .tabHostBody {
   position: relative;
   min-width: 0;
@@ -246,6 +307,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  position: relative; /* focus-flow border anchor */
 }
 
 .pane:focus,

@@ -75,3 +75,17 @@ kbd {
     animation: none !important;
   }
 }
+
+/* Registered so the focus-flow border's sweep angle and pointer origin
+   interpolate as typed custom properties instead of flipping discretely. */
+@property --dsh-flow-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --dsh-flow-origin {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
