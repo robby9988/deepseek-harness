@@ -49,7 +49,7 @@ Choose it when a product surface owns skill installation: a proposed tree arrive
 ### Remote methods
 
 - `list({ workspacePath? })` returns every managed skill the caller may see, sorted by name, with its description, scope, path, visibility, lock entry, last audit, retained snapshots, and file paths; a skill whose directory or document cannot be read is skipped.
-- `install({ name, scope, workspacePath?, files, binaryFiles?, lock, acknowledgedAuditDigest?, modelInvocable? })` audits the proposal, writes it into its scope, updates the lock, and returns the entry, the audit report, and the snapshot a replacement created.
+- `installSkill({ name, scope, workspacePath?, files, binaryFiles?, lock, acknowledgedAuditDigest?, modelInvocable? })` audits the proposal, writes it into its scope, updates the lock, and returns the entry, the audit report, and the snapshot a replacement created.
 - `previewDiff({ name, scope, workspacePath?, files, binaryFiles? })` compares a proposal with the installed tree without writing anything.
 - `previewFile({ name, scope, workspacePath?, path })` returns a bounded text view of one installed file.
 - `auditInstalled({ name, scope, workspacePath? })` re-audits the installed tree and reports whether its digest still matches the lock entry.

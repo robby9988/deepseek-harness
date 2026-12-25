@@ -118,6 +118,10 @@ flowchart LR
   cfg --> plugin_dsh_base_tool_skill
   plugin_dsh_base_skill_manager["skill-manager<br/>@deepseek-ai/dsh-skill-manager"]
   cfg --> plugin_dsh_base_skill_manager
+  plugin_dsh_base_skill_market["skill-market<br/>@deepseek-ai/dsh-skill-market"]
+  cfg --> plugin_dsh_base_skill_market
+  plugin_dsh_base_tool_skill_market["tool-skill-market<br/>@deepseek-ai/dsh-skill-market/tools"]
+  cfg --> plugin_dsh_base_tool_skill_market
   plugin_dsh_base_upstream_skills["upstream-skills<br/>@deepseek-ai/dsh-upstream-skills"]
   cfg --> plugin_dsh_base_upstream_skills
   plugin_dsh_base_commands["commands<br/>@deepseek-ai/dsh-commands"]
@@ -265,6 +269,8 @@ flowchart LR
 | `skill-filesystem` | `@deepseek-ai/dsh-skill-filesystem` |
 | `tool-skill` | `@deepseek-ai/dsh-tool-skill` |
 | `skill-manager` | `@deepseek-ai/dsh-skill-manager` |
+| `skill-market` | `@deepseek-ai/dsh-skill-market` |
+| `tool-skill-market` | `@deepseek-ai/dsh-skill-market/tools` |
 | `upstream-skills` | `@deepseek-ai/dsh-upstream-skills` |
 | `commands` | `@deepseek-ai/dsh-commands` |
 | `command-feedback` | `@deepseek-ai/dsh-command-feedback` |

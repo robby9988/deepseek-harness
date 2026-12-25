@@ -710,6 +710,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Audits, installs, versions, and rolls back the skill trees it manages in user, workspace, and session scope; its skills policy decides whether a managed skill reaches the registry.',
   },
   {
+    key: 'skillMarket',
+    pkg: 'skill-market',
+    title: 'Skill market sources',
+    mode: 'core',
+    consumers: ['skill-market/tools'],
+    note: 'Searches configured skill sources within bounded limits, previews audited trees and diffs, and delegates confirmed installs to skillManager.',
+  },
+  {
     key: 'upstreamSkills',
     pkg: 'upstream-skills',
     title: 'Upstream skills of CLI app plugins',

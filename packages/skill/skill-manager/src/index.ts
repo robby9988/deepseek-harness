@@ -52,7 +52,7 @@ declare module '@deepseek-ai/cordis' {
 const DIRECTORY_MODE = 0o700
 /** Permission bits of files the manager writes for user-owned skill data. */
 const FILE_MODE = 0o600
-/** Lock file that records provenance and integrity hashes of one scope's skills. */
+/** Lock file that records origin metadata and integrity hashes of one scope's skills. */
 const LOCK_FILE_NAME = 'skills-lock.json'
 /** Directory of one scope that holds retained pre-replacement copies. */
 const SNAPSHOTS_DIRECTORY = 'snapshots'
@@ -362,7 +362,7 @@ export default class SkillManager extends TypertRemoteService {
    * @returns The installed entry, the audit report that admitted it, and the retained copy a replacement created.
    */
   @Remote
-  async install(request: SkillInstallFilesRequest): Promise<SkillInstallResult> {
+  async installSkill(request: SkillInstallFilesRequest): Promise<SkillInstallResult> {
     const location = this.locate(request.scope, request.workspacePath, request.name)
     const decoded = decodeSkillTree(
       requirePlainRecord(request.files, 'files'),

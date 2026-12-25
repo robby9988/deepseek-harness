@@ -569,6 +569,9 @@
 - id: tool-skill
   disabled: true
 
+- id: tool-skill-market
+  disabled: true
+
 # The goal service and session driver stay on the host plane, where Gateway
 # remotes resolve them. Presets own the human command and model-facing tool.
 

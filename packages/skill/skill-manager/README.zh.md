@@ -49,7 +49,7 @@ kind: "package-reference"
 ### Remote 方法
 
 - `list({ workspacePath? })` 返回调用方可见的全部受管 skill，按名称排序，并带上描述、作用域、路径、可见性、lock 条目、最近一次审计、保留的快照与文件路径；目录或文档无法读取的 skill 会被跳过。
-- `install({ name, scope, workspacePath?, files, binaryFiles?, lock, acknowledgedAuditDigest?, modelInvocable? })` 审计提案、将其写入对应作用域、更新 lock，并返回条目、审计报告，以及替换时创建的快照。
+- `installSkill({ name, scope, workspacePath?, files, binaryFiles?, lock, acknowledgedAuditDigest?, modelInvocable? })` 审计提案、将其写入对应作用域、更新 lock，并返回条目、审计报告，以及替换时创建的快照。
 - `previewDiff({ name, scope, workspacePath?, files, binaryFiles? })` 将提案与已安装的树做比较，不写入任何内容。
 - `previewFile({ name, scope, workspacePath?, path })` 返回某个已安装文件的有界文本视图。
 - `auditInstalled({ name, scope, workspacePath? })` 重新审计已安装的树，并报告其摘要是否仍与 lock 条目一致。

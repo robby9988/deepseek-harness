@@ -20,6 +20,7 @@ import pluginRegistryProbeRemote from '@deepseek-ai/dsh-client-ui-plugin-manager
 import connectorAccountsRemote from '@deepseek-ai/dsh-client-ui-connector-account/remote'
 import pluginMarketRemote from '@deepseek-ai/dsh-plugin-market/remote'
 import skillManagerRemote from '@deepseek-ai/dsh-skill-manager/remote'
+import skillMarketRemote from '@deepseek-ai/dsh-skill-market/remote'
 import pluginInventoryRemote from '@deepseek-ai/dsh-host-plugin-inventory/remote'
 import messageFeedbackRemote from '@deepseek-ai/dsh-message-feedback/remote'
 import permissionPresetsRemote from '@deepseek-ai/dsh-permission-presets/remote'
@@ -54,6 +55,8 @@ export type {} from '@deepseek-ai/dsh-client-ui-connector-account/remote'
 export type {} from '@deepseek-ai/dsh-client-ui-trajectory/remote'
 export type {} from '@deepseek-ai/dsh-plugin-market/remote'
 export type {} from '@deepseek-ai/dsh-skill-manager/remote'
+export type * from '@deepseek-ai/dsh-skill-market/types'
+export type {} from '@deepseek-ai/dsh-skill-market/remote'
 export type {
   InstalledSkillAuditResult, InstalledSkillEntry, ManagedSkillListRequest, SkillAuditSummary, SkillDiffRequest,
   SkillFileDiff, SkillFilePreview, SkillFilePreviewRequest, SkillInstallFilesRequest, SkillInstallResult,
@@ -210,6 +213,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       agentPresetsRemote, commandsRemote, agentTeamsRemote, settingsControllerRemote, accountRemote,
       goalsRemote, llmRemote, dynamicRemote, scheduleRemote,
       pluginInventoryRemote, pluginManagerRemote, mcpManagerRemote, pluginMarketRemote, skillManagerRemote,
+      skillMarketRemote,
       pluginRegistryProbeRemote, connectorAccountsRemote,
       toolResultsRemote,
       messageFeedbackRemote, sessionFeedbackRemote,

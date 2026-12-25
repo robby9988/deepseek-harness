@@ -139,6 +139,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   sessionTitle: 'session-title.md',
   skills: 'skills.md',
   skillManager: 'skills.md',
+  skillMarket: 'skills.md',
   upstreamSkills: 'skills.md',
   spillStore: 'spill.md',
   storage: 'storage.md',
@@ -286,6 +287,7 @@ export const EVENT_SCOPE_PAGE: Record<string, string> = {
   'settings': 'settings.md',
   'skills': 'skills.md',
   'skill-manager': 'skills.md',
+  'skill-market': 'skills.md',
   'subagent': 'subagent.md',
   'system-prompt': 'system-prompt.md',
   'feedback': 'feedback.md',
@@ -1357,6 +1359,15 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   SkillRollbackRequest: 'managed skill rollback request is owned by packages/skill/skill-manager/README.md',
   SkillRollbackResult: 'managed skill rollback result is owned by packages/skill/skill-manager/README.md',
   SkillUninstallRequest: 'managed skill uninstall request is owned by packages/skill/skill-manager/README.md',
+  SkillSourceAdapter: 'skill market source adapter is owned by packages/skill/skill-market/README.md',
+  SkillMarketSourceSummary: 'configured skill market source summary is owned by packages/skill/skill-market/README.md',
+  SkillMarketSourceConfig: 'configured skill market source entry is owned by packages/skill/skill-market/README.md',
+  SkillMarketQuery: 'skill market search query is owned by packages/skill/skill-market/README.md',
+  SkillMarketSearchResult: 'skill market search result page is owned by packages/skill/skill-market/README.md',
+  SkillMarketInspectRequest: 'skill market inspect request is owned by packages/skill/skill-market/README.md',
+  SkillMarketInspection: 'skill market inspect result is owned by packages/skill/skill-market/README.md',
+  SkillMarketInstallRequest: 'skill market install request is owned by packages/skill/skill-market/README.md',
+  SkillMarketInstallResult: 'skill market install result is owned by packages/skill/skill-market/README.md',
 }
 
 /** Repository data policy consumed by the Cordis catalog projector. */

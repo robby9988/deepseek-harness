@@ -9,8 +9,8 @@
   en: c6dfb94b39022fb1
   zh: 25a829b0ecaa78d7
 /tool-schema-catalog/tool-package-map:
-  en: b4c6d10f625aa80f
-  zh: a81eba587af5a683
+  en: 0ad025d8aa1b7e51
+  zh: e920f2a45a546a11
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -54,8 +54,14 @@
   en: 1ec7b4cbc3d98e28
   zh: 1ec7b4cbc3d98e28
 /tool-schema-catalog/deepseek-ai-dsh-plugin-market/plugin-market:
-  en: 510a4588dfef7847
-  zh: 0a22519bee1f50e3
+  en: 24f841f807573849
+  zh: 210f314d26e1b1d9
+/tool-schema-catalog/deepseek-ai-dsh-skill-market:
+  en: 5eb39886e5180f64
+  zh: 5eb39886e5180f64
+/tool-schema-catalog/deepseek-ai-dsh-skill-market/skill-market:
+  en: 3b27e00440634fce
+  zh: 16831b00e3fa3e66
 /tool-schema-catalog/deepseek-ai-dsh-mcp-client:
   en: 38ab72469e03a28e
   zh: 38ab72469e03a28e

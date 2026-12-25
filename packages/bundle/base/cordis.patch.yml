@@ -288,6 +288,19 @@
     - id: skill-manager
       name: '@deepseek-ai/dsh-skill-manager'
 
+    - id: skill-market
+      name: '@deepseek-ai/dsh-skill-market'
+      config:
+        sources:
+          - id: skills-sh
+            kind: skills-sh
+            url: https://skills.sh
+            title: skills.sh
+
+    - id: tool-skill-market
+      name: '@deepseek-ai/dsh-skill-market/tools'
+      disabled: true
+
     # CLI app plugins register their entry skill and its pinned upstream files
     # with this Service, which downloads nothing until one registers.
     - id: upstream-skills

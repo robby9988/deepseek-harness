@@ -304,7 +304,7 @@ Host service that installs, verifies, toggles, and rolls back managed skills.
  * @param request - Proposed files, lock metadata, and the acknowledged audit digest for a risky tree.
  * @returns The installed entry, the audit report that admitted it, and the retained copy a replacement created.
  */
-@Remote async install(request: SkillInstallFilesRequest): Promise<SkillInstallResult>
+@Remote async installSkill(request: SkillInstallFilesRequest): Promise<SkillInstallResult>
 
 /**
  * Compare one proposal against the installed tree without writing anything.
@@ -349,6 +349,70 @@ Host service that installs, verifies, toggles, and rolls back managed skills.
 ```
 
 Source: [`packages/skill/skill-manager/src/index.ts`](../../packages/skill/skill-manager/src/index.ts)
+
+<a id="ctxskillmarket--skillmarket"></a>
+
+### `ctx.skillMarket` — `SkillMarket`
+
+Reads configured skill sources within bounded host limits, audits candidate trees before any write, and delegates confirmed installs to `ctx.skillManager`.
+
+```ts cordis-catalog
+/**
+ * Register one source adapter; a source selects an adapter by its `kind`.
+ * @param adapter - the adapter to register; it replaces the adapter registered for the same kind.
+ */
+registerAdapter(adapter: SkillSourceAdapter): void
+
+/**
+ * List the configured sources.
+ * @returns one summary per configured source, carrying the reason a source is unusable.
+ */
+@Remote listSources(): SkillMarketSourceSummary[]
+
+/**
+ * Replace the configured sources in Settings.
+ * @param sources - every source to configure; a source must be usable and carry a unique id.
+ * @returns nothing once Settings holds the new list.
+ * @throws {RemoteError} `skill-market/invalid-request` for a malformed list, `skill-market/invalid-source` for an
+ *   unusable or duplicated source, and `skill-market/unavailable` when Settings cannot write this plugin.
+ */
+@Remote async setSources(sources: SkillMarketSourceConfig[]): Promise<void>
+
+/**
+ * Search one source's entries.
+ * @param sourceId - the id of a configured source.
+ * @param query - the text to match, the page to return, and whether to bypass the cache.
+ * @returns one page of matching entries, the scopes each is installed in, and what the source could not describe.
+ * @throws {RemoteError} `skill-market/unknown-source`, `skill-market/invalid-source`, `skill-market/invalid-request`
+ *   for a malformed query, and the source's own fetch failures.
+ */
+@Remote async search(sourceId: string, query: SkillMarketQuery): Promise<SkillMarketSearchResult>
+
+/**
+ * Read one entry's files, audit them, and compare them with an installed skill.
+ * @param sourceId - the id of a configured source.
+ * @param entryId - the id of an entry that source lists.
+ * @param request - the scope to compare against, and whether to bypass the cache.
+ * @returns the entry, bounded file previews, the audit report, and the lock fields its source records.
+ * @throws {RemoteError} `skill-market/unknown-source`, `skill-market/invalid-source`, `skill-market/unknown-entry`,
+ *   `skill-market/invalid-entry`, `skill-market/too-large`, and the source's own fetch failures.
+ */
+@Remote async inspect(sourceId: string, entryId: string, request: SkillMarketInspectRequest): Promise<SkillMarketInspection>
+
+/**
+ * Install one entry into a managed scope.
+ * @param sourceId - the id of a configured source.
+ * @param entryId - the id of an entry that source lists.
+ * @param request - the scope, its workspace path, the model-invocation policy, and the audit digest the user
+ *   acknowledged.
+ * @returns the installed entry, the audit report that admitted it, and its lock entry.
+ * @throws {RemoteError} the `inspect` failures, `skill-market/unavailable` when no skill manager is mounted,
+ *   `skill-market/audit-blocked`, `skill-market/confirmation-required`, and the manager's own install failures.
+ */
+@Remote async installSkill(sourceId: string, entryId: string, request: SkillMarketInstallRequest): Promise<SkillMarketInstallResult>
+```
+
+Source: [`packages/skill/skill-market/src/index.ts`](../../packages/skill/skill-market/src/index.ts)
 
 <a id="ctxskills--skillregistry"></a>
 
@@ -481,6 +545,27 @@ An installed skill, its lock entry, its snapshots, or its policy override change
 ```
 
 Source: [`packages/skill/skill-manager/src/types.ts`](../../packages/skill/skill-manager/src/types.ts)
+
+<a id="skill-market-events"></a>
+
+### `skill-market/*` events
+
+<a id="skill-marketchanged--emit"></a>
+
+#### `skill-market/changed` — emit
+
+The configured sources changed, or a cached listing was dropped. The notification carries no diff; consumers refetch the sources they display.
+
+```ts cordis-catalog
+/**
+ * The configured sources changed, or a cached listing was dropped. The
+ * notification carries no diff; consumers refetch the sources they display.
+ * @mode emit
+ */
+'skill-market/changed'(): void
+```
+
+Source: [`packages/skill/skill-market/src/types.ts`](../../packages/skill/skill-market/src/types.ts)
 
 <a id="skills-events"></a>
 

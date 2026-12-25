@@ -73,9 +73,9 @@ function refuseDeletionOf(fragment: string, failure: unknown = new Error('busy')
 
 it('keeps an undeletable previous copy beside the installed skill', async () => {
   const { manager, home } = await mount()
-  await manager.install(installRequest('demo', { files: variant('demo', 'first') }))
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'first') }))
   refuseDeletionOf('.bak-')
-  const result = await manager.install(installRequest('demo', { files: variant('demo', 'second') }))
+  const result = await manager.installSkill(installRequest('demo', { files: variant('demo', 'second') }))
   expect(result.entry.name).toBe('demo')
   expect(await readFile(join(home, 'skills', 'demo', 'SKILL.md'), 'utf8')).toContain('second')
   const entries = await readdir(join(home, 'skills'))
@@ -84,18 +84,18 @@ it('keeps an undeletable previous copy beside the installed skill', async () => 
 
 it('keeps an undeletable pruned snapshot', async () => {
   const { manager, home } = await mount({ maxSnapshotsPerSkill: 1 })
-  await manager.install(installRequest('demo', { files: variant('demo', 'first') }))
-  await manager.install(installRequest('demo', { files: variant('demo', 'second') }))
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'first') }))
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'second') }))
   refuseDeletionOf(join('snapshots', 'demo'), 'busy')
-  const third = await manager.install(installRequest('demo', { files: variant('demo', 'third') }))
+  const third = await manager.installSkill(installRequest('demo', { files: variant('demo', 'third') }))
   expect(third.entry.snapshots).toHaveLength(1)
   expect(await readdir(join(home, 'skills', 'snapshots', 'demo'))).toHaveLength(2)
 })
 
 it('restores a retained copy whose previous tree cannot be deleted', async () => {
   const { manager, home } = await mount()
-  await manager.install(installRequest('demo', { files: variant('demo', 'first') }))
-  await manager.install(installRequest('demo', { files: variant('demo', 'second') }))
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'first') }))
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'second') }))
   refuseDeletionOf('.bak-')
   const restored = await manager.rollback({ name: 'demo', scope: 'user' })
   expect(restored.restored.id).toBeTypeOf('string')

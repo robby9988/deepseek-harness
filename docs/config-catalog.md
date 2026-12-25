@@ -4142,6 +4142,53 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-manager -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-skill-market -->
+<a id="deepseek-aidsh-skill-market"></a>
+
+## `@deepseek-ai/dsh-skill-market`
+
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/skill/skill-market/src/index.ts:103`](../packages/skill/skill-market/src/index.ts)
+
+```ts config-catalog
+/** Configured sources and read limits. */
+export interface Config {
+  /** Sources in display order; Settings and `setSources` write this field without remounting the service. */
+  sources: Volatile<SkillMarketSourceConfig[]>
+  /** Longest one source request may take. */
+  fetchTimeoutMs: number
+  /** Most bytes one index document may hold. */
+  maxIndexBytes: number
+  /** Most bytes one archive response and its extracted files may hold. */
+  maxArchiveBytes: number
+  /** Most regular files one archive may hold. */
+  maxArchiveFiles: number
+  /** Most bytes one entry's files may hold. */
+  maxSkillBytes: number
+  /** Most files one entry may hold. */
+  maxFiles: number
+  /** Most bytes one previewed file may carry. */
+  maxPreviewFileBytes: number
+  /** How long one listing or fetched tree stays usable. */
+  cacheTtlMs: number
+  /** Hosts refused before a request is made. */
+  blockedHosts: string[]
+}
+
+/** One configured source as Settings or a profile file writes it. */
+export type SkillMarketSourceConfig = {
+  /** Stable lowercase source identifier unique within the configured list. */
+  readonly id: string
+  /** Adapter kind that reads this source, such as `skills-sh`, `well-known`, `dsh-index`, or `github`. */
+  readonly kind: string
+  /** Source address interpreted by the selected adapter. */
+  readonly url: string
+  /** Optional display label shown in Settings and the Skills discovery tab. */
+  readonly title?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-market -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-skill-office -->
 <a id="deepseek-aidsh-skill-office"></a>
 
