@@ -22,23 +22,23 @@ dsh web --patch "$PWD/apps/cli/config/examples/windows-automation.cordis.yml"
 
 ## 先读取桌面结构，再捕获画面
 
-使用 `windows_desktop_query` 获取 HWND 和进程，再用 `windows_uia_snapshot` 取得有界控件树。启用 `desktopDrive: true` 后，成功结果会在调用方 agent（智能体）的下一条持久化 PowerShell 命令中同步：
+通过 `@deepseek-ai/dsh-device-control`、`@deepseek-ai/dsh-device-win32` 和 `@deepseek-ai/dsh-tool-device-control`，先用 `device_list` 获取目标窗口，再用 `device_inspect` 取得有界 norm1000 无障碍树。启用 `device-win32.desktopDrive: true` 后，成功结果会在调用方 agent（智能体）的下一条持久化 PowerShell 命令中同步：
 
 ```powershell
 Get-ChildItem desktop:\windows
 $tree = Get-Content desktop:\windows\42\tree.json -Raw | ConvertFrom-Json
-$tree.nodes | Where-Object { $_.name -like '*Save*' } | Select-Object id, name, patterns, bounds
+$tree.xml
 ```
 
-请使用目录返回的十进制 HWND；`42` 仅为示例。这是最近一次成功观测的只读缓存，不是实时操作系统挂载。使用 `windows_uia_snapshot` 刷新。新观测、任意 UIA 操作、过期、工作进程重启或所有者销毁，都会使对应身份失效。PowerShell 缓存同样会过期，传输不会延长寿命。Invoke 与 SetValue 继续使用正常审批工具及 snapshot／element ID，不接受 Shell 提供的选择器作为操作权限。
+请使用目录返回的十进制 HWND；`42` 仅为示例。这是最近一次成功观测的只读缓存，不是实时操作系统挂载。使用 `device_inspect` 刷新。新观测、任意 `device_act`、过期、工作进程重启或所有者销毁，都会使对应身份失效。PowerShell 缓存同样会过期，传输不会延长寿命。动作继续通过 `device_act` 与 snapshot／节点 ID 执行，不接受 Shell 提供的选择器作为操作权限。
 
-Office 工具连接已有 Excel、Word 对象，只暴露已安装应用的能力。可检查未保存文档、读取有界区域、提取 Word 大纲及创建 Outlook 草稿。剪贴板写入支持 Unicode 文本、CF_HTML 和文件列表。实现不会发送 Outlook 邮件；Office AutoSave、同步及加载项仍可能持久化已批准的修改。文件检查点不能撤销 Office、剪贴板或其他应用状态。
+`@deepseek-ai/dsh-windows-desktop` 中的 Office 工具连接已有 Excel、Word 对象，只暴露已安装应用的能力。可检查未保存文档、读取有界区域、提取 Word 大纲及创建 Outlook 草稿。剪贴板写入支持 Unicode 文本、CF_HTML 和文件列表。实现不会发送 Outlook 邮件；Office AutoSave、同步及加载项仍可能持久化已批准的修改。文件检查点不能撤销 Office、剪贴板或其他应用状态。
 
 ## 启用原生视觉与通知扩展
 
-安装匹配的原生 addon，并配置附件存储及支持图像输入的模型路由后，可设置 `windows-desktop.capture.enabled: true`。`windows_capture_window` 捕获显式指定的窗口或裁剪区域，不要求将窗口置顶。支持遮挡窗口，不代表最小化窗口、受保护内容、无权访问的进程或不支持的驱动一定能返回有效画面。
+安装匹配的原生 addon，并配置附件存储及支持图像输入的模型路由后，可设置 `device-win32.capture.enabled: true`。`device_capture` 在遮蔽敏感区域后捕获显式指定的目标，不要求将窗口置顶。支持遮挡窗口，不代表最小化窗口、受保护内容、无权访问的进程或不支持的驱动一定能返回有效画面。
 
-仅在应用具有 Windows 包身份并安装识别语言后设置 `windows-desktop.ocr.enabled: true`。`windows_ocr_window` 使用本地 `Windows.Media.Ocr`，返回文字与单词矩形，不上传捕获图像。这条路径兼容 CPU，不宣称仅限 NPU 的 Windows AI OCR API 可在所有机器工作。缺少身份或语言会明确报告能力不可用；可关闭该选项，保留 UIA 或启用既有画面捕获工具。失败的桌面动作不会自动换后端重放。同时启用 UIA 与 OCR 后，可选的 `ocr.fallbackForEmptyTree: true` 会在 UIA 成功返回空树时补充本地 OCR；失败的桌面动作不会通过 OCR 重放。
+仅在应用具有 Windows 包身份并安装识别语言后设置 `device-win32.ocr.enabled: true`。本地 `Windows.Media.Ocr` 在 CPU 上运行且不上传捕获图像。缺少身份或语言会明确报告能力不可用；可关闭该选项，保留 UIA 或启用 `device_capture`。启用 `device-win32.ocr.fallbackForEmptyTree: true` 后，`device_inspect` 会在 UIA 成功返回空树时补充本地 OCR 节点；失败的桌面动作不会通过 OCR 重放。
 
 [可选 Windows 身份打包指南](../../../apps/desktop/windows-identity/README.zh.md)提供稀疏包构建器和显式通知授权应用。普通安装不会自动开启系统功能或授予通知访问。安装该包并授权后，可设置 `notifications.enabled: true`。没有权限时监听器保持停用。
 

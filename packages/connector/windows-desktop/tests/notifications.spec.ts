@@ -4,10 +4,12 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { LlmAdapter, type StreamChunk, type UserMessage } from '@deepseek-ai/dsh-llm'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import * as Desktop from '../src/index.ts'
-import type { DesktopNotification } from '../src/notifications.ts'
-import Peer from './fixtures/uia/subprocess.ts'
+import { resolveDesktopConfig } from '../src/config.ts'
+import { registerNotifications, type DesktopNotification } from '../src/notifications.ts'
+import { DesktopWorker } from '../src/worker-client.ts'
+import Peer from './fixtures/notifications/subprocess.ts'
 
 class NoticeModel extends LlmAdapter {
   async * stream(): AsyncIterable<StreamChunk> {
@@ -95,5 +97,153 @@ describe('Windows notification routing', () => {
     await f.plugin.dispose()
     expect(f.messages).toEqual([])
     expect(f.peer.exited).toBe(f.peer.started)
+  })
+
+  it('handles timeout/removed frames, missing appName, live target absence, invalid statuses, and missing host Node workers', async () => {
+    const f = await fixture()
+    await f.peer.waitForNotificationRead()
+    f.peer.deliverNotification({ status: 'timeout' })
+    await f.peer.waitForNotificationRead()
+    f.peer.deliverNotification({ status: 'removed' })
+    await f.peer.waitForNotificationRead()
+    f.peer.deliverNotification({
+      status: 'event',
+      event: { id: 9, appId: 'Allowed.App', appName: '', createdAt: '1', text: 'hi', truncated: false },
+    })
+    await f.peer.waitForNotificationRead()
+    expect(f.messages[0]?.source).toMatchObject({ summary: 'Windows notification from Allowed.App' })
+
+    const stopped = Promise.withResolvers<Error>()
+    f.ctx.on('windows-desktop/notification-stopped', (error) => { stopped.resolve(error) })
+    f.peer.deliverNotification({ status: 'timeout', event: { bad: true } })
+    expect((await stopped.promise).message).toContain('Unexpected notification content')
+    await f.plugin.dispose()
+
+    const noAgents = new Context()
+    await noAgents.plugin(Peer, { notificationAccess: 'allowed' })
+    await registerNotifications(noAgents, resolveDesktopConfig({}), new AbortController().signal)
+    await expect(registerNotifications(noAgents, resolveDesktopConfig({
+      notifications: { enabled: true, appIds: ['A'], forwardToSession: 'missing' },
+    }), new AbortController().signal)).rejects.toMatchObject({ code: 'WINDOWS_DESKTOP_UNAVAILABLE' })
+    await noAgents.fiber.dispose()
+
+    // Cover notifications_start returning listening: false.
+    const badStart = new Context()
+    await mountAgentLoopTestDependencies(badStart)
+    await badStart.plugin(Peer, { notificationAccess: 'allowed' })
+    const badStartPeer = badStart.subprocess as Peer
+    const origSpawn = badStartPeer.spawn.bind(badStartPeer)
+    badStartPeer.spawn = (spec) => {
+      const handle = origSpawn(spec)
+      const stdin = handle.stdin!
+      const stdout = handle.stdout!
+      const origWrite = stdin.write.bind(stdin)
+      stdin.write = ((chunk: Buffer | string, ...rest: unknown[]) => {
+        const text = String(chunk)
+        if (text.includes('notifications_start')) {
+          const parsed = JSON.parse(text.trim()) as { id: string }
+          stdout.emit('data', Buffer.from(JSON.stringify({ id: parsed.id, ok: true, value: { listening: false } }) + '\n'))
+          return true
+        }
+        return (origWrite as (...a: unknown[]) => boolean)(chunk, ...rest)
+      }) as typeof stdin.write
+      return handle
+    }
+    await expect(badStart.plugin(Desktop, { notifications: { enabled: true } }))
+      .rejects.toMatchObject({ code: 'WINDOWS_DESKTOP_PROTOCOL_ERROR' })
+    await badStart.fiber.dispose()
+
+    const noHostNode = new Context()
+    await mountAgentLoopTestDependencies(noHostNode)
+    await noHostNode.plugin(Peer, { notificationAccess: 'allowed' })
+    Object.defineProperty(noHostNode.subprocess, 'supportsHostNodeWorkers', { get: () => false })
+    await expect(noHostNode.plugin(Desktop, { notifications: { enabled: true } }))
+      .rejects.toMatchObject({ code: 'WINDOWS_DESKTOP_UNAVAILABLE' })
+    await noHostNode.fiber.dispose()
+
+    const badStatus = new Context()
+    await mountAgentLoopTestDependencies(badStatus)
+    await badStatus.plugin(Peer, { notificationAccess: 'mystery' as 'allowed' })
+    await expect(badStatus.plugin(Desktop, { notifications: { enabled: true } }))
+      .rejects.toMatchObject({ code: 'WINDOWS_DESKTOP_PROTOCOL_ERROR' })
+    await badStatus.fiber.dispose()
+
+    const missingTarget = new Context()
+    await mountAgentLoopTestDependencies(missingTarget)
+    await mountAgentLoopTestHarness(missingTarget)
+    await missingTarget.plugin(Peer, { notificationAccess: 'allowed' })
+    const missingPeer = missingTarget.subprocess as Peer
+    await missingTarget.plugin(Desktop, {
+      notifications: { enabled: true, appIds: ['Allowed.App'], forwardToSession: 'nonexistent' },
+    })
+    await missingPeer.waitForNotificationRead()
+    missingPeer.deliverNotification({
+      status: 'event',
+      event: { id: 10, appId: 'Allowed.App', appName: 'App', createdAt: '1', text: 'hi', truncated: false },
+    })
+    await missingPeer.waitForNotificationRead()
+    await missingTarget.fiber.dispose()
+
+    const noForward = new Context()
+    await mountAgentLoopTestDependencies(noForward)
+    await noForward.plugin(Peer, { notificationAccess: 'allowed' })
+    await noForward.plugin(Desktop, { notifications: { enabled: true } })
+    await noForward.fiber.dispose()
+
+    // Cover rate-limit window expiry path.
+    const rateCtx = new Context()
+    await mountAgentLoopTestDependencies(rateCtx)
+    const rateHarness = await mountAgentLoopTestHarness(rateCtx)
+    await rateHarness.create(brandString<SessionId>('rate-test'))
+    await rateCtx.plugin(Peer, { notificationAccess: 'allowed' })
+    const ratePeer = rateCtx.subprocess as Peer
+    await rateCtx.plugin(Desktop, {
+      notifications: { enabled: true, appIds: ['Allowed.App'], forwardToSession: 'rate-test', maxForwardsPerMinute: 1 },
+    })
+    await ratePeer.waitForNotificationRead()
+    const nowSpy = vi.spyOn(performance, 'now')
+    try {
+      let fakeTime = 1_000
+      nowSpy.mockImplementation(() => fakeTime)
+      ratePeer.deliverNotification({
+        status: 'event',
+        event: { id: 1, appId: 'Allowed.App', appName: 'App', createdAt: '1', text: 'a', truncated: false },
+      })
+      await ratePeer.waitForNotificationRead()
+      fakeTime = 70_000
+      ratePeer.deliverNotification({
+        status: 'event',
+        event: { id: 2, appId: 'Allowed.App', appName: 'App', createdAt: '2', text: 'b', truncated: false },
+      })
+      await ratePeer.waitForNotificationRead()
+    } finally {
+      nowSpy.mockRestore()
+    }
+    await rateCtx.fiber.dispose()
+
+    // Cover non-Error pump rejection and cleanup failure warning.
+    const errCtx = new Context()
+    await mountAgentLoopTestDependencies(errCtx)
+    await errCtx.plugin(Peer, { notificationAccess: 'allowed' })
+    // oxlint-disable-next-line typescript/unbound-method -- restored as a prototype call with explicit `this`.
+    const origRequest = DesktopWorker.prototype.request
+    const stoppedErr = Promise.withResolvers<Error>()
+    errCtx.on('windows-desktop/notification-stopped', (e) => { stoppedErr.resolve(e) })
+    const reqSpy = vi.spyOn(DesktopWorker.prototype, 'request').mockImplementation(function (this: DesktopWorker, op, args, sig) {
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- exercise non-Error pump rejection fallback.
+      if (op === 'notifications_next') return Promise.reject('non-error-failure')
+      return origRequest.call(this, op, args, sig)
+    })
+    const dispSpy = vi.spyOn(DesktopWorker.prototype, 'dispose').mockImplementationOnce(async () => {
+      throw new Error('cleanup boom')
+    })
+    try {
+      await registerNotifications(errCtx, resolveDesktopConfig({ notifications: { enabled: true } }), new AbortController().signal)
+      expect((await stoppedErr.promise).message).toBe('Windows notification listener failed.')
+    } finally {
+      reqSpy.mockRestore()
+      dispSpy.mockRestore()
+      await errCtx.fiber.dispose()
+    }
   })
 })

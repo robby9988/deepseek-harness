@@ -2,17 +2,18 @@
 
 use std::ffi::c_void;
 
-use windows::Win32::Foundation::{E_ACCESSDENIED, E_NOINTERFACE, HWND};
+use windows::Win32::Foundation::{E_ACCESSDENIED, E_NOINTERFACE, HWND, RECT};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
 use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, IsWindow,
+    GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
 };
 use windows::core::{BSTR, Interface};
 
-use crate::core::{Desktop, ReadNode, Window, parse_handle};
+use crate::core::{Desktop, ReadNode, ScrollDirection, ScrollStep, Window, WindowOp, parse_handle};
 use crate::types::*;
 
 struct Apartment;
@@ -37,8 +38,15 @@ pub(crate) struct WindowsDesktop {
     automation: IUIAutomation2,
     walker: IUIAutomationTreeWalker,
     cache: IUIAutomationCacheRequest,
+    // DPI of the most recent root window; the host process is DPI-unaware and UIA reports scaled coordinates.
+    dpi: u32,
     // Fields drop in declaration order: every interface goes before CoUninitialize.
     _apartment: Apartment,
+}
+
+/// Converts a DPI-virtualized coordinate of this process into the physical pixels the window renders with.
+pub(crate) fn physical(value: i32, dpi: u32) -> i32 {
+    i32::try_from((i64::from(value) * i64::from(dpi) + 48) / 96).unwrap_or(i32::MAX)
 }
 
 fn com_failure(operation: &str, error: windows::core::Error) -> UiaFailure {
@@ -102,6 +110,17 @@ impl WindowsDesktop {
             UIA_ProcessIdPropertyId,
             UIA_IsInvokePatternAvailablePropertyId,
             UIA_IsValuePatternAvailablePropertyId,
+            UIA_IsTogglePatternAvailablePropertyId,
+            UIA_ToggleToggleStatePropertyId,
+            UIA_IsSelectionItemPatternAvailablePropertyId,
+            UIA_SelectionItemIsSelectedPropertyId,
+            UIA_IsExpandCollapsePatternAvailablePropertyId,
+            UIA_ExpandCollapseExpandCollapseStatePropertyId,
+            UIA_IsScrollPatternAvailablePropertyId,
+            UIA_ScrollHorizontallyScrollablePropertyId,
+            UIA_ScrollVerticallyScrollablePropertyId,
+            UIA_IsWindowPatternAvailablePropertyId,
+            UIA_WindowWindowVisualStatePropertyId,
         ] {
             unsafe { cache.AddProperty(property) }
                 .map_err(|error| com_failure("Add a cached property", error))?;
@@ -110,6 +129,7 @@ impl WindowsDesktop {
             automation,
             walker,
             cache,
+            dpi: 96,
             _apartment: apartment,
         })
     }
@@ -119,6 +139,34 @@ impl WindowsDesktop {
             .map_err(|error| com_failure("Read cached pattern availability", error))?;
         bool::try_from(&value)
             .map_err(|error| com_failure("Decode cached pattern availability", error))
+    }
+
+    /// Cached enumeration property of an available pattern; providers return it as VT_I4.
+    fn cached_i32(element: &IUIAutomationElement, property: UIA_PROPERTY_ID, what: &str) -> NativeResult<i32> {
+        let value = unsafe { element.GetCachedPropertyValue(property) }
+            .map_err(|error| com_failure(&format!("Read the cached {what}"), error))?;
+        i32::try_from(&value)
+            .map_err(|error| com_failure(&format!("Decode the cached {what}"), error))
+    }
+
+    fn cached_bool(element: &IUIAutomationElement, property: UIA_PROPERTY_ID, what: &str) -> NativeResult<bool> {
+        let value = unsafe { element.GetCachedPropertyValue(property) }
+            .map_err(|error| com_failure(&format!("Read the cached {what}"), error))?;
+        bool::try_from(&value)
+            .map_err(|error| com_failure(&format!("Decode the cached {what}"), error))
+    }
+
+    fn require_enabled(element: &IUIAutomationElement) -> NativeResult<()> {
+        if !unsafe { element.CurrentIsEnabled() }
+            .map_err(|error| com_failure("Revalidate the enabled state", error))?
+            .as_bool()
+        {
+            return Err(failure(
+                "UIA_NOT_ENABLED",
+                "The selected control is disabled.",
+            ));
+        }
+        Ok(())
     }
 
     fn require_pattern(
@@ -180,6 +228,8 @@ impl Desktop for WindowsDesktop {
                 "The window process is no longer available.",
             ));
         }
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        self.dpi = if dpi == 0 { 96 } else { dpi };
         let root = unsafe {
             self.automation
                 .ElementFromHandleBuildCache(hwnd, &self.cache)
@@ -234,6 +284,12 @@ impl Desktop for WindowsDesktop {
             .as_bool();
         let rect = unsafe { element.CachedBoundingRectangle() }
             .map_err(|error| com_failure("Read the cached bounds", error))?;
+        let rect = RECT {
+            left: physical(rect.left, self.dpi),
+            top: physical(rect.top, self.dpi),
+            right: physical(rect.right, self.dpi),
+            bottom: physical(rect.bottom, self.dpi),
+        };
         let width = u32::try_from(i64::from(rect.right) - i64::from(rect.left)).map_err(|_| {
             failure(
                 "UIA_OPERATION_FAILED",
@@ -247,11 +303,65 @@ impl Desktop for WindowsDesktop {
             )
         })?;
         let mut patterns = Vec::new();
+        let mut state = Vec::new();
         if Self::available(element, UIA_IsInvokePatternAvailablePropertyId)? {
             patterns.push("invoke".to_owned());
         }
         if Self::available(element, UIA_IsValuePatternAvailablePropertyId)? {
             patterns.push("value".to_owned());
+        }
+        if Self::available(element, UIA_IsTogglePatternAvailablePropertyId)? {
+            patterns.push("toggle".to_owned());
+            let toggle = Self::cached_i32(element, UIA_ToggleToggleStatePropertyId, "toggle state")?;
+            state.push(match toggle {
+                value if value == ToggleState_On.0 => "toggle=on",
+                value if value == ToggleState_Off.0 => "toggle=off",
+                _ => "toggle=mixed",
+            });
+        }
+        if Self::available(element, UIA_IsSelectionItemPatternAvailablePropertyId)? {
+            patterns.push("selection".to_owned());
+            if Self::cached_bool(element, UIA_SelectionItemIsSelectedPropertyId, "selection state")? {
+                state.push("selected");
+            }
+        }
+        if Self::available(element, UIA_IsExpandCollapsePatternAvailablePropertyId)? {
+            patterns.push("expand_collapse".to_owned());
+            let expand = Self::cached_i32(
+                element,
+                UIA_ExpandCollapseExpandCollapseStatePropertyId,
+                "expand/collapse state",
+            )?;
+            match expand {
+                value if value == ExpandCollapseState_Expanded.0 => state.push("expanded"),
+                value if value == ExpandCollapseState_Collapsed.0 => state.push("collapsed"),
+                value if value == ExpandCollapseState_PartiallyExpanded.0 => state.push("partially_expanded"),
+                _ => {}
+            }
+        }
+        if Self::available(element, UIA_IsScrollPatternAvailablePropertyId)? {
+            patterns.push("scroll".to_owned());
+            if Self::cached_bool(element, UIA_ScrollHorizontallyScrollablePropertyId, "horizontal scroll state")? {
+                state.push("hscroll");
+            }
+            if Self::cached_bool(element, UIA_ScrollVerticallyScrollablePropertyId, "vertical scroll state")? {
+                state.push("vscroll");
+            }
+        }
+        if Self::available(element, UIA_IsWindowPatternAvailablePropertyId)? {
+            patterns.push("window".to_owned());
+            let visual = Self::cached_i32(
+                element,
+                UIA_WindowWindowVisualStatePropertyId,
+                "window visual state",
+            )?;
+            state.push(if visual == WindowVisualState_Maximized.0 {
+                "maximized"
+            } else if visual == WindowVisualState_Minimized.0 {
+                "minimized"
+            } else {
+                "normal"
+            });
         }
         Ok(ReadNode {
             process_id: process_id as u32,
@@ -272,6 +382,7 @@ impl Desktop for WindowsDesktop {
                     height,
                 },
                 patterns,
+                state: if password { String::new() } else { state.join(",") },
             },
         })
     }
@@ -377,15 +488,7 @@ impl Desktop for WindowsDesktop {
     }
 
     fn invoke(&mut self, element: &Self::Element) -> NativeResult<()> {
-        if !unsafe { element.CurrentIsEnabled() }
-            .map_err(|error| com_failure("Revalidate the enabled state", error))?
-            .as_bool()
-        {
-            return Err(failure(
-                "UIA_NOT_ENABLED",
-                "The selected control is disabled.",
-            ));
-        }
+        Self::require_enabled(element)?;
         Self::require_pattern(element, UIA_IsInvokePatternAvailablePropertyId)?;
         let pattern = unsafe {
             element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
@@ -395,15 +498,7 @@ impl Desktop for WindowsDesktop {
     }
 
     fn set_value(&mut self, element: &Self::Element, value: &str) -> NativeResult<()> {
-        if !unsafe { element.CurrentIsEnabled() }
-            .map_err(|error| com_failure("Revalidate the enabled state", error))?
-            .as_bool()
-        {
-            return Err(failure(
-                "UIA_NOT_ENABLED",
-                "The selected control is disabled.",
-            ));
-        }
+        Self::require_enabled(element)?;
         Self::require_pattern(element, UIA_IsValuePatternAvailablePropertyId)?;
         let pattern =
             unsafe { element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) }
@@ -419,5 +514,107 @@ impl Desktop for WindowsDesktop {
         }
         unsafe { pattern.SetValue(&BSTR::from(value)) }
             .map_err(|error| action_failure("SetValue", error))
+    }
+
+    fn toggle(&mut self, element: &Self::Element) -> NativeResult<()> {
+        Self::require_enabled(element)?;
+        Self::require_pattern(element, UIA_IsTogglePatternAvailablePropertyId)?;
+        let pattern = unsafe {
+            element.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+        }
+        .map_err(|error| com_failure("Acquire the Toggle pattern", error))?;
+        unsafe { pattern.Toggle() }.map_err(|error| action_failure("Toggle", error))
+    }
+
+    fn select(&mut self, element: &Self::Element) -> NativeResult<()> {
+        Self::require_enabled(element)?;
+        Self::require_pattern(element, UIA_IsSelectionItemPatternAvailablePropertyId)?;
+        let pattern = unsafe {
+            element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                UIA_SelectionItemPatternId,
+            )
+        }
+        .map_err(|error| com_failure("Acquire the SelectionItem pattern", error))?;
+        unsafe { pattern.Select() }.map_err(|error| action_failure("Select", error))
+    }
+
+    fn expand_collapse(&mut self, element: &Self::Element, expand: bool) -> NativeResult<()> {
+        Self::require_enabled(element)?;
+        Self::require_pattern(element, UIA_IsExpandCollapsePatternAvailablePropertyId)?;
+        let pattern = unsafe {
+            element.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(
+                UIA_ExpandCollapsePatternId,
+            )
+        }
+        .map_err(|error| com_failure("Acquire the ExpandCollapse pattern", error))?;
+        let result = if expand {
+            unsafe { pattern.Expand() }
+        } else {
+            unsafe { pattern.Collapse() }
+        };
+        result.map_err(|error| action_failure(if expand { "Expand" } else { "Collapse" }, error))
+    }
+
+    fn scroll(
+        &mut self,
+        element: &Self::Element,
+        direction: ScrollDirection,
+        amount: ScrollStep,
+    ) -> NativeResult<()> {
+        Self::require_enabled(element)?;
+        Self::require_pattern(element, UIA_IsScrollPatternAvailablePropertyId)?;
+        let pattern = unsafe {
+            element.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId)
+        }
+        .map_err(|error| com_failure("Acquire the Scroll pattern", error))?;
+        let step = match amount {
+            ScrollStep::Small => match direction {
+                ScrollDirection::Up | ScrollDirection::Left => ScrollAmount_SmallDecrement,
+                ScrollDirection::Down | ScrollDirection::Right => ScrollAmount_SmallIncrement,
+            },
+            ScrollStep::Large => match direction {
+                ScrollDirection::Up | ScrollDirection::Left => ScrollAmount_LargeDecrement,
+                ScrollDirection::Down | ScrollDirection::Right => ScrollAmount_LargeIncrement,
+            },
+        };
+        let (horizontal, vertical) = match direction {
+            ScrollDirection::Left | ScrollDirection::Right => (step, ScrollAmount_NoAmount),
+            ScrollDirection::Up | ScrollDirection::Down => (ScrollAmount_NoAmount, step),
+        };
+        unsafe { pattern.Scroll(horizontal, vertical) }
+            .map_err(|error| action_failure("Scroll", error))
+    }
+
+    fn window_action(
+        &mut self,
+        root: &Self::Element,
+        window: &Window,
+        op: WindowOp,
+    ) -> NativeResult<()> {
+        // The window pattern targets the retained root; focus is the one explicit foreground change.
+        let pattern = || -> NativeResult<IUIAutomationWindowPattern> {
+            Self::require_pattern(root, UIA_IsWindowPatternAvailablePropertyId)?;
+            unsafe { root.GetCurrentPatternAs::<IUIAutomationWindowPattern>(UIA_WindowPatternId) }
+                .map_err(|error| com_failure("Acquire the Window pattern", error))
+        };
+        let visual = |state: WindowVisualState| unsafe { pattern()?.SetWindowVisualState(state) }
+            .map_err(|error| action_failure("SetWindowVisualState", error));
+        match op {
+            WindowOp::Focus => {
+                let hwnd = HWND(parse_handle(&window.handle)? as *mut c_void);
+                if !unsafe { SetForegroundWindow(hwnd) }.as_bool() {
+                    return Err(failure(
+                        "UIA_OPERATION_FAILED",
+                        "Windows refused to bring the window to the foreground.",
+                    ));
+                }
+                Ok(())
+            }
+            WindowOp::Minimize => visual(WindowVisualState_Minimized),
+            WindowOp::Maximize => visual(WindowVisualState_Maximized),
+            WindowOp::Restore => visual(WindowVisualState_Normal),
+            WindowOp::Close => unsafe { pattern()?.Close() }
+                .map_err(|error| action_failure("Close", error)),
+        }
     }
 }

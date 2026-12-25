@@ -1,4 +1,4 @@
-/** Native text and notification source metadata survive real Session logging and model replay. */
+/** Foreground read and notification source metadata survive real Session logging and model replay. */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,7 +6,7 @@ import { expect, it } from 'vitest'
 import { LOADER_SMOKE_TEST_TIMEOUT_MS, runLoaderSmoke } from '@deepseek-ai/dsh-loader-smoke'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 
-it('logs text-only OCR and an allowlisted notice before the model consumes them', async () => {
+it('logs a foreground query and an allowlisted notice before the model consumes them', async () => {
   const driver = fileURLToPath(new URL('./fixtures/native-reads/driver.ts', import.meta.url))
   const result = await runLoaderSmoke({
     label: 'Windows native reads Loader', tempDirPrefix: 'windows-native-reads-loader-', binScript: driver, libBinScript: driver,
@@ -27,8 +27,8 @@ it('logs text-only OCR and an allowlisted notice before the model consumes them'
         data: { source: { kind: 'windows-notification', appId: 'Allowed.App', notificationId: 7, createdAt: '133333333333333333', form: 'notice' } },
       })
       expect(report.events.filter(event => event.type === 'approval/decided')).toEqual([])
-      expect(report.operations).toContain('ocr_window')
-      expect(report.operations.some(operation => /capture_window|send|write|invoke/.test(operation))).toBe(false)
+      expect(report.operations).toContain('system_query')
+      expect(report.operations.some(operation => /ocr_window|capture_window|send|write|invoke/.test(operation))).toBe(false)
       expect(report.exited).toBe(report.started)
       expect(report.activeAtProviderDisposal).toBe(0)
     },

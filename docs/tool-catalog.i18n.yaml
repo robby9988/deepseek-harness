@@ -9,8 +9,8 @@
   en: c6dfb94b39022fb1
   zh: 25a829b0ecaa78d7
 /tool-schema-catalog/tool-package-map:
-  en: 10136d031fbe9d61
-  zh: 12bfa67b60e8e9c7
+  en: 99c90f6a5fec4794
+  zh: df4a5d221a041f89
 /tool-schema-catalog/deepseek-ai-dsh-im:
   en: 707c35f0d3451baa
   zh: 707c35f0d3451baa
@@ -417,14 +417,26 @@
   en: 8673f203aea9bdf2
   zh: 4e17783ffdf34c83
 /tool-schema-catalog/deepseek-ai-dsh-tool-web/web-search:
-  en: c0a4e8dca34ea090
-  zh: a4e4493e874eef6b
+  en: b6080e7867da8c67
+  zh: 72e5dc054749c239
+/tool-schema-catalog/deepseek-ai-dsh-tool-device-control:
+  en: 6b9c73ec9773e3f1
+  zh: 6b9c73ec9773e3f1
+/tool-schema-catalog/deepseek-ai-dsh-tool-device-control/device-act:
+  en: 3c61236ec6c97ad6
+  zh: c732e9852bb19c2b
+/tool-schema-catalog/deepseek-ai-dsh-tool-device-control/device-capture:
+  en: 536f17184ac626ed
+  zh: 118b32a2af92baf4
+/tool-schema-catalog/deepseek-ai-dsh-tool-device-control/device-inspect:
+  en: 16ce6835d739ad8d
+  zh: 284507466f5db528
+/tool-schema-catalog/deepseek-ai-dsh-tool-device-control/device-list:
+  en: a09fd363279c5a17
+  zh: 9c8d60754e0edd8f
 /tool-schema-catalog/deepseek-ai-dsh-windows-desktop:
   en: 28af108caacd6314
   zh: 28af108caacd6314
-/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-capture-window:
-  en: c185671861be58d1
-  zh: 52799abacae099cd
 /tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-clipboard-write:
   en: ecc701ccdac1ce42
   zh: 947a61c52f0a5a3d
@@ -437,24 +449,12 @@
 /tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-excel-write:
   en: 316e721879d036db
   zh: 71721bb600bee1bb
-/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-ocr-window:
-  en: ef43ec1d67a7531a
-  zh: 1300a78e7ff5e4b0
 /tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-office-list:
   en: 5d56140e5b911030
   zh: ba473c563348c21e
 /tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-outlook-draft:
   en: d10dce5c80ef7ec5
   zh: 7d18b1066b446dbe
-/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-uia-invoke:
-  en: dd8576dba0d5eb41
-  zh: 812cb64fac03bd03
-/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-uia-set-value:
-  en: 67fd7cefd840d440
-  zh: a2704072c1293f4c
-/tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-uia-snapshot:
-  en: 7de73a8cd4145a95
-  zh: 2ad2ced044158195
 /tool-schema-catalog/deepseek-ai-dsh-windows-desktop/windows-word-outline:
-  en: bcd99567d0f28aca
-  zh: d23916efb0a91159
+  en: 4432591a51595eae
+  zh: 791eddf888737a9f

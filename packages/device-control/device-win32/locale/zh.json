@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Windows 11 设备提供方",
+    "description": "在 ctx.deviceControl 上注册本地 Windows 11 提供方，并通过隔离的 UIA、WGC 捕获、OCR、受控输入和排除捕获的叠加层工作进程执行操作。"
+  }
+}

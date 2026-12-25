@@ -22,23 +22,23 @@ Each MCP server still needs `toolLoading: search` to avoid eager tool schemas. T
 
 ## Read desktop structure before capturing pixels
 
-Use `windows_desktop_query` to identify an HWND and process, then `windows_uia_snapshot` to acquire a bounded tree. With `desktopDrive: true`, the accepted result is mirrored into the calling Agent's next persistent PowerShell command:
+Use `device_list` to identify a target window, then `device_inspect` to acquire a bounded norm1000 accessibility tree via `@deepseek-ai/dsh-device-control`, `@deepseek-ai/dsh-device-win32`, and `@deepseek-ai/dsh-tool-device-control`. With `device-win32.desktopDrive: true`, the accepted result is mirrored into the calling Agent's next persistent PowerShell command:
 
 ```powershell
 Get-ChildItem desktop:\windows
 $tree = Get-Content desktop:\windows\42\tree.json -Raw | ConvertFrom-Json
-$tree.nodes | Where-Object { $_.name -like '*Save*' } | Select-Object id, name, patterns, bounds
+$tree.xml
 ```
 
-Use the decimal HWND returned by navigation; `42` is only an example. This is a read-only cache of one accepted observation, not a live operating-system mount. Refresh with `windows_uia_snapshot`. New observations, any UIA action, expiration, worker restart or owner disposal invalidate the corresponding identities. The PowerShell cache also expires; transferring it does not extend its lifetime. Invoke and SetValue remain ordinary approval-gated tools using snapshot/element IDs, never selector strings supplied by a shell.
+Use the decimal HWND returned by navigation; `42` is only an example. This is a read-only cache of one accepted observation, not a live operating-system mount. Refresh with `device_inspect`. New observations, any `device_act`, expiration, worker restart or owner disposal invalidate the corresponding identities. The PowerShell cache also expires; transferring it does not extend its lifetime. Actions run through `device_act` using snapshot/node IDs, never selector strings supplied by a shell.
 
-Office tools attach to existing Excel and Word objects and expose only installed applications. They can inspect unsaved documents, read bounded ranges, extract Word outlines, and create Outlook drafts. Clipboard writes support Unicode text, CF_HTML and file-drop lists. The implementation does not send Outlook mail; Office AutoSave, synchronization and add-ins may still persist approved changes. A filesystem checkpoint does not undo Office, clipboard or external application state.
+Office tools in `@deepseek-ai/dsh-windows-desktop` attach to existing Excel and Word objects and expose only installed applications. They can inspect unsaved documents, read bounded ranges, extract Word outlines, and create Outlook drafts. Clipboard writes support Unicode text, CF_HTML and file-drop lists. The implementation does not send Outlook mail; Office AutoSave, synchronization and add-ins may still persist approved changes. A filesystem checkpoint does not undo Office, clipboard or external application state.
 
 ## Enable native visual and notification extensions
 
-Set `windows-desktop.capture.enabled: true` after installing the matching native addon and configuring an attachment store and image-capable model route. `windows_capture_window` captures an explicitly identified window or crop without bringing it to the foreground. Occlusion support does not guarantee useful frames for minimized windows, protected content, inaccessible processes or unsupported drivers.
+Set `device-win32.capture.enabled: true` after installing the matching native addon and configuring an attachment store and image-capable model route. `device_capture` captures an explicitly identified target with sensitive rectangles masked without bringing it to the foreground. Occlusion support does not guarantee useful frames for minimized windows, protected content, inaccessible processes or unsupported drivers.
 
-Set `windows-desktop.ocr.enabled: true` only after the application has Windows package identity and an installed recognition language. `windows_ocr_window` uses local `Windows.Media.Ocr`, returning text and word rectangles without uploading capture bytes. It is a CPU-compatible path; it does not claim the NPU-only Windows AI OCR API works on every machine. Missing identity or language support is an explicit capability failure; disable this option and retain UIA or enable the existing visual capture tool. No failed desktop action is automatically replayed through a different backend. With both UIA and OCR enabled, `ocr.fallbackForEmptyTree: true` optionally adds local OCR after a successful empty UIA tree; failed desktop actions are never replayed through OCR.
+Set `device-win32.ocr.enabled: true` only after the application has Windows package identity and an installed recognition language. Local `Windows.Media.Ocr` runs on CPU without uploading capture bytes. Missing identity or language support is an explicit capability failure; disable this option and retain UIA or enable `device_capture`. With `device-win32.ocr.fallbackForEmptyTree: true`, `device_inspect` appends local OCR nodes after a successful empty UIA tree; failed desktop actions are never replayed through OCR.
 
 The [optional Windows identity packaging guide](../../../apps/desktop/windows-identity/README.md) provides the sparse-package builder and explicit notification-consent application. Normal installations do not enable the OS feature or grant notification access automatically. After installing that package and granting consent, set `notifications.enabled: true`. Without permission the listener is inactive.
 

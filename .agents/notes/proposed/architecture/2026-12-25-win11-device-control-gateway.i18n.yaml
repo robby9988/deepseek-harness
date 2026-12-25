@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for 2026-12-25-win11-device-control-gateway.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/proposed/architecture/2026-12-25-win11-device-control-gateway.md
+/agent-note-win11-unified-device-control-gateway:
+  en: 1217ee9dfdc78335
+  zh: c32584dfd5bf6981
+/agent-note-win11-unified-device-control-gateway/problem:
+  en: b491e228ac7c5fc2
+  zh: 66bee4c8c026e41f
+/agent-note-win11-unified-device-control-gateway/proposal:
+  en: 4fb6845729c1aed8
+  zh: eed091ec160ca127
+/agent-note-win11-unified-device-control-gateway/proposal/capability-seam-and-package-topology:
+  en: c3616042374b3eea
+  zh: a6f7a49a4ef0fefe
+/agent-note-win11-unified-device-control-gateway/proposal/out-of-band-privacy-and-tiered-approval-gateway:
+  en: 412750e7bb4e6587
+  zh: 6d30034f369812e6
+/agent-note-win11-unified-device-control-gateway/proposal/native-rust-upgrades-in-native-system:
+  en: e54f32924a332db6
+  zh: e6c3cd9b539a92aa
+/agent-note-win11-unified-device-control-gateway/proposal/cross-modal-semantic-tags-and-l0-l3-feedback:
+  en: a55fce88990bc0b1
+  zh: 953b96680eed79c8
+/agent-note-win11-unified-device-control-gateway/alternatives-considered:
+  en: 21b5e9d31bf02518
+  zh: 24d71da2d2d4fde7
+/agent-note-win11-unified-device-control-gateway/acceptance-criteria:
+  en: 2f18a41511f629cf
+  zh: 9affb9f5a6bbbf2d
+/agent-note-win11-unified-device-control-gateway/risks:
+  en: 4ee928546b8b6112
+  zh: 10c0c6f0b444e978

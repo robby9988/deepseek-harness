@@ -32,8 +32,93 @@ pub(crate) trait Desktop {
     ) -> NativeResult<()>;
     fn invoke(&mut self, element: &Self::Element) -> NativeResult<()>;
     fn set_value(&mut self, element: &Self::Element, value: &str) -> NativeResult<()>;
+    fn toggle(&mut self, element: &Self::Element) -> NativeResult<()>;
+    fn select(&mut self, element: &Self::Element) -> NativeResult<()>;
+    fn expand_collapse(&mut self, element: &Self::Element, expand: bool) -> NativeResult<()>;
+    fn scroll(
+        &mut self,
+        element: &Self::Element,
+        direction: ScrollDirection,
+        amount: ScrollStep,
+    ) -> NativeResult<()>;
+    /// Revalidates `root` as the live top-level window and applies `op` to it.
+    fn window_action(&mut self, root: &Self::Element, window: &Window, op: WindowOp)
+    -> NativeResult<()>;
 }
 
+/** Closed vocabulary of pattern actions dispatched through one retained snapshot. */
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Action {
+    Invoke,
+    SetValue(String),
+    Toggle,
+    Select,
+    ExpandCollapse(bool),
+    Scroll(ScrollDirection, ScrollStep),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ScrollDirection {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ScrollStep {
+    Small,
+    Large,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WindowOp {
+    Focus,
+    Minimize,
+    Maximize,
+    Restore,
+    Close,
+}
+
+pub(crate) fn parse_scroll_direction(value: &str) -> NativeResult<ScrollDirection> {
+    match value {
+        "up" => Ok(ScrollDirection::Up),
+        "down" => Ok(ScrollDirection::Down),
+        "left" => Ok(ScrollDirection::Left),
+        "right" => Ok(ScrollDirection::Right),
+        _ => Err(failure(
+            "UIA_INVALID_ARGUMENT",
+            "direction must be one of up, down, left, right.",
+        )),
+    }
+}
+
+pub(crate) fn parse_scroll_step(value: &str) -> NativeResult<ScrollStep> {
+    match value {
+        "small" => Ok(ScrollStep::Small),
+        "large" => Ok(ScrollStep::Large),
+        _ => Err(failure(
+            "UIA_INVALID_ARGUMENT",
+            "amount must be small or large.",
+        )),
+    }
+}
+
+pub(crate) fn parse_window_op(value: &str) -> NativeResult<WindowOp> {
+    match value {
+        "focus" => Ok(WindowOp::Focus),
+        "minimize" => Ok(WindowOp::Minimize),
+        "maximize" => Ok(WindowOp::Maximize),
+        "restore" => Ok(WindowOp::Restore),
+        "close" => Ok(WindowOp::Close),
+        _ => Err(failure(
+            "UIA_INVALID_ARGUMENT",
+            "op must be one of focus, minimize, maximize, restore, close.",
+        )),
+    }
+}
+
+#[derive(Clone)]
 struct Target<E> {
     element: E,
     process_id: u32,
@@ -195,6 +280,8 @@ fn result_size(result: &UiaSnapshot, node_bytes: usize) -> NativeResult<usize> {
         nodes: [(); 0],
         truncated: bool,
         reasons: &'a [String],
+        window_bounds: &'a UiaBounds,
+        sensitive_rects: &'a [UiaBounds],
     }
     #[derive(serde::Serialize)]
     struct Envelope<'a> {
@@ -208,9 +295,36 @@ fn result_size(result: &UiaSnapshot, node_bytes: usize) -> NativeResult<usize> {
             nodes: [],
             truncated: result.truncated,
             reasons: &result.reasons,
+            window_bounds: &result.window_bounds,
+            sensitive_rects: &result.sensitive_rects,
         },
     })?;
     Ok(base + node_bytes + result.nodes.len().saturating_sub(1))
+}
+
+/// Window-relative password rectangle clamped to the window; `None` when nothing visible remains.
+pub(crate) fn sensitive_rect(node: &UiaBounds, window: &UiaBounds) -> Option<UiaBounds> {
+    let left = i64::from(node.left).max(i64::from(window.left)) - i64::from(window.left);
+    let top = i64::from(node.top).max(i64::from(window.top)) - i64::from(window.top);
+    let right = i64::from(node.left) + i64::from(node.width);
+    let bottom = i64::from(node.top) + i64::from(node.height);
+    let right = right
+        .min(i64::from(window.left) + i64::from(window.width))
+        - i64::from(window.left);
+    let bottom = bottom
+        .min(i64::from(window.top) + i64::from(window.height))
+        - i64::from(window.top);
+    let width = u32::try_from(right - left).ok()?;
+    let height = u32::try_from(bottom - top).ok()?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(UiaBounds {
+        left: i32::try_from(left).ok()?,
+        top: i32::try_from(top).ok()?,
+        width,
+        height,
+    })
 }
 
 impl<D: Desktop> State<D> {
@@ -246,6 +360,13 @@ impl<D: Desktop> State<D> {
             nodes: Vec::new(),
             truncated: false,
             reasons: Vec::new(),
+            window_bounds: UiaBounds {
+                left: 0,
+                top: 0,
+                width: 0,
+                height: 0,
+            },
+            sensitive_rects: Vec::new(),
         };
         let mut stack = vec![Work::Visit(Visit {
             element: root.clone(),
@@ -298,6 +419,16 @@ impl<D: Desktop> State<D> {
             };
             scanned += 1;
             let mut read = self.desktop.read(&visit.element)?;
+            if visit.depth == 0 {
+                result.window_bounds = read.node.bounds.clone();
+            }
+            if read.node.password {
+                // Password controls never expose a pattern state, whatever the provider cached.
+                read.node.state.clear();
+                if let Some(rect) = sensitive_rect(&read.node.bounds, &result.window_bounds) {
+                    result.sensitive_rects.push(rect);
+                }
+            }
             let include = visit.depth == 0
                 || !read.node.name.is_empty()
                 || !read.node.automation_id.is_empty()
@@ -377,11 +508,11 @@ impl<D: Desktop> State<D> {
         Ok(result)
     }
 
-    pub fn action(
+    /// Checks the retained snapshot identity without consuming it; a failed check never keeps a stale snapshot.
+    fn check_retained(
         &mut self,
         snapshot_id: &str,
-        element_id: &str,
-        value: Option<&str>,
+        element_id: Option<&str>,
         now: Instant,
     ) -> NativeResult<()> {
         let Some(snapshot) = self.snapshot.as_ref() else {
@@ -397,13 +528,52 @@ impl<D: Desktop> State<D> {
                 "The UI Automation snapshot expired; read it again.",
             ));
         }
-        if snapshot.id != snapshot_id || !snapshot.targets.contains_key(element_id) {
+        if snapshot.id != snapshot_id
+            || element_id.is_some_and(|id| !snapshot.targets.contains_key(id))
+        {
             return Err(failure(
                 "UIA_STALE_SNAPSHOT",
                 "The element does not belong to the retained snapshot.",
             ));
         }
-        if let Some(value) = value {
+        Ok(())
+    }
+
+    /// Consumes the checked snapshot; every later failure still discards it.
+    fn take_target(
+        &mut self,
+        element_id: Option<&str>,
+    ) -> NativeResult<(Snapshot<D::Element>, Target<D::Element>)> {
+        let snapshot = self
+            .snapshot
+            .take()
+            .ok_or_else(|| failure("UIA_STALE_SNAPSHOT", "The snapshot is no longer available."))?;
+        let target = match element_id {
+            Some(id) => snapshot
+                .targets
+                .get(id)
+                .cloned()
+                .ok_or_else(|| failure("UIA_STALE_SNAPSHOT", "The element is no longer available."))?,
+            None => Target {
+                element: snapshot.root.clone(),
+                process_id: snapshot.window.process_id,
+            },
+        };
+        Ok((snapshot, target))
+    }
+
+    pub fn action(
+        &mut self,
+        snapshot_id: &str,
+        element_id: &str,
+        action: Action,
+        now: Instant,
+    ) -> NativeResult<()> {
+        self.check_retained(snapshot_id, Some(element_id), now)?;
+        if let Action::SetValue(value) = &action {
+            let snapshot = self.snapshot.as_ref().ok_or_else(|| {
+                failure("UIA_STALE_SNAPSHOT", "The snapshot is no longer available.")
+            })?;
             if value.contains('\0')
                 || value.encode_utf16().count() > snapshot.max_text_chars as usize
             {
@@ -413,14 +583,7 @@ impl<D: Desktop> State<D> {
                 ));
             }
         }
-        let snapshot = self
-            .snapshot
-            .take()
-            .ok_or_else(|| failure("UIA_STALE_SNAPSHOT", "The snapshot is no longer available."))?;
-        let target = snapshot
-            .targets
-            .get(element_id)
-            .ok_or_else(|| failure("UIA_STALE_SNAPSHOT", "The element is no longer available."))?;
+        let (snapshot, target) = self.take_target(Some(element_id))?;
         self.desktop.validate(
             &snapshot.root,
             &target.element,
@@ -428,9 +591,28 @@ impl<D: Desktop> State<D> {
             target.process_id,
             snapshot.max_depth,
         )?;
-        match value {
-            None => self.desktop.invoke(&target.element),
-            Some(value) => self.desktop.set_value(&target.element, value),
+        match action {
+            Action::Invoke => self.desktop.invoke(&target.element),
+            Action::SetValue(value) => self.desktop.set_value(&target.element, &value),
+            Action::Toggle => self.desktop.toggle(&target.element),
+            Action::Select => self.desktop.select(&target.element),
+            Action::ExpandCollapse(expand) => {
+                self.desktop.expand_collapse(&target.element, expand)
+            }
+            Action::Scroll(direction, amount) => {
+                self.desktop.scroll(&target.element, direction, amount)
+            }
         }
+    }
+
+    pub fn window_action(
+        &mut self,
+        snapshot_id: &str,
+        op: WindowOp,
+        now: Instant,
+    ) -> NativeResult<()> {
+        self.check_retained(snapshot_id, None, now)?;
+        let (snapshot, target) = self.take_target(None)?;
+        self.desktop.window_action(&target.element, &snapshot.window, op)
     }
 }

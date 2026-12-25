@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for device-control.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/device-control.md
+/device-control:
+  en: 0fd618d7b99f28d6
+  zh: 17ed369288808d14
+/device-control/vocabulary:
+  en: 3e86f483c75ed6f0
+  zh: 1cc3a7c0c11a054f
+/device-control/privacy-gateway:
+  en: 2ea1bdddafe959d5
+  zh: 2b2ad0d4b2d1f0f2
+/device-control/risk-and-approval:
+  en: 68b2f85608da84ae
+  zh: ddd2d6bf5fdf6237
+/device-control/feedback-planning:
+  en: d3fd4e4314346016
+  zh: 58043915c75ef6b7

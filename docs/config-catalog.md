@@ -1138,6 +1138,192 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-chat-import -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-device-control -->
+<a id="deepseek-aidsh-device-control"></a>
+
+## `@deepseek-ai/dsh-device-control`
+
+- `source`: [`packages/device-control/device-control/src/config.ts:109`](../packages/device-control/device-control/src/config.ts)
+
+```ts config-catalog
+/** Settings as supplied by a Loader or test caller; every field is optional and defaults apply. */
+export interface DeviceControlConfigInput {
+  /** Allow device actions; high-risk actions still require approval. */
+  enableMutations?: boolean | null
+  /** Out-of-band deny-list and masking settings. */
+  privacy?: Partial<DeviceControlPrivacyConfig> | null
+  /** Risk-tier settings. */
+  risk?: Partial<DeviceControlRiskConfig> | null
+  /** Multi-frame burst capture settings consumed by providers. */
+  burst?: Partial<DeviceControlBurstConfig> | null
+  /** Cross-modal feedback planning settings. */
+  feedback?: Partial<DeviceControlFeedbackConfig> | null
+}
+
+/** Privacy deny-list and masking settings. */
+export interface DeviceControlPrivacyConfig {
+  /** Application identifiers the gateway refuses to inspect, capture, operate, or list; matched case-insensitively by substring. */
+  readonly blockedApps: readonly string[]
+  /** Win32 window classes the gateway refuses; matched case-insensitively by substring. */
+  readonly blockedWindowClasses: readonly string[]
+  /** Mobile package name patterns the gateway refuses, including for `launch_app`; matched case-insensitively by substring. */
+  readonly blockedPackages: readonly string[]
+  /** Padding in physical pixels around every password or sensitive control rectangle before masking, `0..64`. */
+  readonly maskPaddingPx: number
+}
+
+/** Risk-tier settings. */
+export interface DeviceControlRiskConfig {
+  /** Approve low-risk semantic actions automatically; `false` routes every action to a human decision. */
+  readonly autoApproveLowRisk: boolean
+  /** English keywords that raise `invoke`, `set_value`, `toggle`, and `select` to high risk. */
+  readonly highRiskKeywordsEn: readonly string[]
+  /** Chinese keywords that raise `invoke`, `set_value`, `toggle`, and `select` to high risk. */
+  readonly highRiskKeywordsZh: readonly string[]
+  /** Applications on which semantic actions always require approval; matched case-insensitively by substring. */
+  readonly highRiskApps: readonly string[]
+}
+
+/** Multi-frame burst capture settings consumed by providers. */
+export interface DeviceControlBurstConfig {
+  /** Consecutive unchanged milliseconds that end a burst early; must be shorter than `maxObserveMs`. */
+  readonly quietMs: number
+  /** Longest burst observation window after an action, in milliseconds. */
+  readonly maxObserveMs: number
+  /** Minimum spacing between two recorded keyframes, in milliseconds. */
+  readonly minKeyframeGapMs: number
+  /** Maximum keyframes one burst records. */
+  readonly maxKeyframes: number
+  /** Smallest changed-pixel fraction that counts as a dirty frame, `0..1`. */
+  readonly minDirtyRatio: number
+  /** Maximum perceptual-hash Hamming distance treated as the same frame. */
+  readonly maxAlignedHamming: number
+}
+
+/** Cross-modal feedback planning settings. */
+export interface DeviceControlFeedbackConfig {
+  /** Named non-root controls a tree needs before it can carry feedback without an image. */
+  readonly minNamedNodesForTreeOnly: number
+  /** Largest changed-pixel percentage that still returns tree-only feedback when every dirty box maps to a changed control. */
+  readonly maxTreeOnlyDirtyPct: number
+  /** Changed-pixel percentage above which feedback requires a full anchor image. */
+  readonly fullAnchorDirtyPct: number
+  /** Pixels a changed control box may be expanded by to cover a dirty visual box. */
+  readonly treeDiffCoverTolerancePx: number
+  /** Maximum numbered set-of-mark badges one feedback image carries. */
+  readonly somMaxBadges: number
+  /** Maximum characters of any text field in model-visible XML. */
+  readonly maxTextChars: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-device-control -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-device-win32 -->
+<a id="deepseek-aidsh-device-win32"></a>
+
+## `@deepseek-ai/dsh-device-win32`
+
+- `inject`: `deviceControl` · `subprocess`
+- `source`: [`packages/device-control/device-win32/src/index.ts:21`](../packages/device-control/device-win32/src/index.ts)
+
+```ts config-catalog
+/** Validated configuration shape accepted by the Loader. */
+export interface Config extends DeviceWin32ConfigInput {}
+
+/** Partial Loader or caller input accepted by {@link resolveDeviceWin32Config}. */
+export interface DeviceWin32ConfigInput {
+  /** PowerShell executable used by the bounded top-level window enumeration helper. */
+  executable?: string | null
+  /** Hard outer deadline for one worker request in milliseconds. */
+  timeoutMs?: number | null
+  /** Deadline to confirm helper process exit after termination in milliseconds. */
+  shutdownTimeoutMs?: number | null
+  /** Maximum UTF-8 bytes in one complete worker request frame. */
+  maxRequestBytes?: number | null
+  /** Maximum UTF-8 bytes in one complete worker response frame. */
+  maxResultBytes?: number | null
+  /** UI Automation traversal and snapshot lifetime settings. */
+  uia?: Partial<DeviceWin32UiaConfig> | null
+  /** WGC capture and multi-frame burst resource budgets. */
+  capture?: Partial<DeviceWin32CaptureConfig> | null
+  /** Local CPU `Windows.Media.Ocr` fallback settings. */
+  ocr?: Partial<DeviceWin32OcrConfig> | null
+  /** Controlled Tier-2 window-message and Tier-3 foreground-input settings. */
+  input?: Partial<DeviceWin32InputConfig> | null
+  /** Capture-excluded click-through HUD overlay settings (`WDA_EXCLUDEFROMCAPTURE`). */
+  overlay?: Partial<DeviceWin32OverlayConfig> | null
+  /** Mirror accepted `device_inspect` snapshots to `desktop:\windows\<decimal HWND>\tree.json`. */
+  desktopDrive?: boolean | null
+}
+
+/** Bounded UI Automation traversal and snapshot lifetime settings. */
+export interface DeviceWin32UiaConfig {
+  /** Maximum returned UIA nodes in one snapshot. */
+  readonly maxNodes: number
+  /** Maximum visited UIA nodes including filtered nodes. */
+  readonly maxScanNodes: number
+  /** Maximum child depth below the selected window. */
+  readonly maxDepth: number
+  /** Native UIA provider connection wait in milliseconds. */
+  readonly connectionTimeoutMs: number
+  /** Native UIA provider transaction wait in milliseconds. */
+  readonly transactionTimeoutMs: number
+  /** Maximum age of one retained native snapshot in milliseconds. */
+  readonly snapshotTtlMs: number
+}
+
+/** Windows Graphics Capture and multi-frame burst resource budgets. */
+export interface DeviceWin32CaptureConfig {
+  /** Enable WGC window capture and post-action burst observation. */
+  readonly enabled: boolean
+  /** Maximum wait for the first frame in milliseconds. */
+  readonly timeoutMs: number
+  /** Maximum pixels in one complete source frame before cropping. */
+  readonly maxFramePixels: number
+  /** Maximum pixels in one encoded PNG image. */
+  readonly maxImagePixels: number
+  /** Maximum width or height in physical pixels. */
+  readonly maxDimension: number
+  /** Maximum encoded PNG byte length before base64 framing. */
+  readonly maxImageBytes: number
+}
+
+/** Local CPU `Windows.Media.Ocr` fallback settings. */
+export interface DeviceWin32OcrConfig {
+  /** Enable local CPU OCR capability probing and recognition. */
+  readonly enabled: boolean
+  /** Installed BCP-47 language tag; empty selects user-profile languages. */
+  readonly language: string
+  /** Maximum complete recognized words in one OCR result. */
+  readonly maxWords: number
+  /** Append local OCR nodes when a successful UIA snapshot has no named non-root controls. */
+  readonly fallbackForEmptyTree: boolean
+}
+
+/** Controlled Tier-2 window-message and Tier-3 foreground-input settings. */
+export interface DeviceWin32InputConfig {
+  /** Permit Tier-2 `post_click` window messages; still high-risk and approval-gated. */
+  readonly allowTier2PostClick: boolean
+  /** Permit Tier-3 `SendInput` foreground pointer/keyboard actions; still high-risk and approval-gated. */
+  readonly allowTier3SendInput: boolean
+  /** Optional case-insensitive Win32 window-class allowlist enforced before Tier-2 `post_click`. */
+  readonly allowedPostClickClasses: readonly string[]
+  /** Cursor displacement in physical pixels that triggers the Tier-3 kill switch, `4..256`. */
+  readonly killSwitchMouseDeadbandPx: number
+  /** Maximum interval in milliseconds between two physical Esc presses to abort Tier-3 input, `100..2000`. */
+  readonly killSwitchEscWindowMs: number
+}
+
+/** Capture-excluded click-through HUD overlay settings (`WDA_EXCLUDEFROMCAPTURE`). */
+export interface DeviceWin32OverlayConfig {
+  /** Show the capture-excluded HUD overlay during Tier-3 foreground input. */
+  readonly enabled: boolean
+  /** Accent palette: `day` (`#002FA7`) or `night` (`#E62E2D`). */
+  readonly theme: 'day' | 'night'
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-device-win32 -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-dingtalk -->
 <a id="deepseek-aidsh-dingtalk"></a>
 
@@ -6339,13 +6525,13 @@ export interface Config {
 ## `@deepseek-ai/dsh-windows-desktop`
 
 - `inject`: `tools` · `subprocess`
-- `source`: [`packages/connector/windows-desktop/src/index.ts:21`](../packages/connector/windows-desktop/src/index.ts)
+- `source`: [`packages/connector/windows-desktop/src/index.ts:18`](../packages/connector/windows-desktop/src/index.ts)
 
 ```ts config-catalog
 /** Settings validated before acquiring desktop access. */
 export interface Config extends DesktopConfig {}
 
-/** Deployment limits and explicit access to desktop mutations. */
+/** Deployment limits and explicit access to Office and clipboard mutations. */
 export interface DesktopConfig {
   /** Windows PowerShell or PowerShell 7 executable name or absolute path. */
   executable: string
@@ -6365,64 +6551,8 @@ export interface DesktopConfig {
   maxRequestBytes: number
   /** Expose mutation tools while retaining mandatory per-call host approval. */
   enableMutations: boolean
-  /** UIA settings; its helper is separate from the Office STA worker. */
-  uia: DesktopUiaConfig
-  /** WGC settings; its native helper is separate from Office and UIA. */
-  capture: DesktopCaptureConfig
-  /** CPU text recognition; independent of image admission. */
-  ocr: DesktopOcrConfig
   /** OS event subscription and opt-in Session routing. */
   notifications: DesktopNotificationConfig
-  /** Mirror logged UIA snapshots as a read-only PowerShell namespace. */
-  desktopDrive: boolean
-}
-
-/** Bounded UI Automation in a separate managed process. */
-export interface DesktopUiaConfig {
-  /** Register UI Automation tools; false keeps the Office-only composition. */
-  enabled: boolean
-  /** Select native or PowerShell; auto chooses PowerShell only after native startup is unavailable. */
-  backend: 'auto' | 'native' | 'powershell'
-  /** Maximum returned controls in one snapshot. */
-  maxNodes: number
-  /** Maximum visited controls, including filtered controls. */
-  maxScanNodes: number
-  /** Maximum child depth below the selected window. */
-  maxDepth: number
-  /** Native provider connection wait in milliseconds; PowerShell uses the outer request deadline. */
-  connectionTimeoutMs: number
-  /** Native provider transaction wait in milliseconds; PowerShell uses the outer request deadline. */
-  transactionTimeoutMs: number
-  /** Maximum age of the single retained snapshot in milliseconds. */
-  snapshotTtlMs: number
-}
-
-/** Explicit single-window capture with bounded native frame and PNG allocations. */
-export interface DesktopCaptureConfig {
-  /** Register the read-only window capture tool. */
-  enabled: boolean
-  /** Maximum wait for the first WGC frame, within the outer worker deadline. */
-  timeoutMs: number
-  /** Maximum pixels in the source window frame before cropping. */
-  maxFramePixels: number
-  /** Maximum pixels in the selected image region. */
-  maxImagePixels: number
-  /** Maximum width or height of the source frame and selected region. */
-  maxDimension: number
-  /** Maximum encoded PNG bytes, before JSON base64 expansion. */
-  maxImageBytes: number
-}
-
-/** CPU OCR language selection and bounded recognized words. */
-export interface DesktopOcrConfig {
-  /** Enable text-only recognition from an explicit window/crop. */
-  enabled: boolean
-  /** BCP-47 tag; empty selects the installed user-profile language. */
-  language: string
-  /** Maximum complete words returned from one image. */
-  maxWords: number
-  /** Add same-window OCR to successful UIA snapshots with no named non-root controls. */
-  fallbackForEmptyTree: boolean
 }
 
 /** Permission-aware OS notification listener and explicit existing-Session routing. */
@@ -6545,6 +6675,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-conversation` | — | [`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-cordis` | — | [`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-deliverables` | `connection` · `sessionQuery` · `sessionController` · `workspaceFiles` · `fs` · `sandboxPolicy` · `workspaceChanges` | [`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-device-control` | — | [`packages/client/ui-device-control/src/index.ts`](../packages/client/ui-device-control/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-directory-picker-browse` | — | [`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-directory-picker-native` | — | [`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-dockkit` | — | [`packages/client/ui-dockkit/src/index.js`](../packages/client/ui-dockkit/src/index.js) |
@@ -6634,6 +6765,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-terminal` | — | [`packages/terminal/terminal/src/index.ts`](../packages/terminal/terminal/src/index.ts) |
 | `@deepseek-ai/dsh-tool-call-timeout-policy` | `tools` | [`packages/guard/timeout-policy/src/index.ts`](../packages/guard/timeout-policy/src/index.ts) |
 | `@deepseek-ai/dsh-tool-cordis` | `tools` · `cordisInspect` | [`packages/extensions/tool-cordis/src/index.ts`](../packages/extensions/tool-cordis/src/index.ts) |
+| `@deepseek-ai/dsh-tool-device-control` | `tools` · `deviceControl` | [`packages/device-control/tool-device-control/src/index.ts`](../packages/device-control/tool-device-control/src/index.ts) |
 | `@deepseek-ai/dsh-tool-registry-native` | `tools` | [`packages/core/tool-registry-native/src/index.ts`](../packages/core/tool-registry-native/src/index.ts) |
 | `@deepseek-ai/dsh-tool-schedule` | `tools` · `systemPrompt` | [`packages/schedule/tool-schedule/src/index.ts`](../packages/schedule/tool-schedule/src/index.ts) |
 | `@deepseek-ai/dsh-tool-session-control` | `tools` · `sessionController` · `workspaceRegistry` | [`packages/session/tool-session-control/src/index.ts`](../packages/session/tool-session-control/src/index.ts) |

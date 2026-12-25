@@ -82,6 +82,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-client-ui-context-menu` | yes | Typed, plugin-extensible context menus with captured targets and shared Web presentation |
 | `@deepseek-ai/dsh-client-ui-conversation` | no | Target-neutral Conversation assembly, shell, composer, queue, and view navigation |
 | `@deepseek-ai/dsh-client-ui-deliverables` | no | Changed-files card with per-file comparison tabs, delivery cards, and clickable final-response file references for Web |
+| `@deepseek-ai/dsh-client-ui-device-control` | no | Web presentation for device-control tool calls and risk-gated approval cards |
 | `@deepseek-ai/dsh-client-ui-directory-picker-browse` | no | In-app directory browsing surface: the workspace directory-flow owner rendering the host's listing and creation primitives |
 | `@deepseek-ai/dsh-client-ui-directory-picker-native` | no | Native directory-picker surface: the renderless workspace directory-flow occupant driving the local Desktop or Host OS chooser |
 | `@deepseek-ai/dsh-client-ui-dockkit` | no | Docking layout kit: split-tree engine with invertible operations, and the React components that render and drive it (zero cordis) |
@@ -159,7 +160,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-tencent-meeting` | yes | Tencent Meeting plugin: the official tmeet with its skill, and account connection from the Plugins page |
 | `@deepseek-ai/dsh-upstream-skills` | yes | Host Service of CLI app plugins: each plugin registers its entry skill and a pinned directory of the vendor's GitHub repository, and the Service downloads that directory into the DSH cache and lists the entry skill over it |
 | `@deepseek-ai/dsh-wecom` | yes | WeCom plugin: the official wecom-cli with its skills, and authorization from the Plugins page |
-| `@deepseek-ai/dsh-windows-desktop` | yes | Opt-in Windows desktop tools for attached Office documents, clipboard writes, and read-only system queries. |
+| `@deepseek-ai/dsh-windows-desktop` | yes | Opt-in Windows desktop tools for attached Office documents, clipboard writes, read-only CIM queries, and permission-aware notifications. |
 
 ## context
 
@@ -200,6 +201,14 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-deliverable-file-references` | no | Shared model guidance for file links and deliverables across DeepSeek Harness hosts |
 | `@deepseek-ai/dsh-tool-present` | yes | Explicit workspace file delivery declarations for the DeepSeek Harness |
 | `@deepseek-ai/dsh-workspace-changes` | yes | Per-turn workspace file changes recorded from git working-tree snapshots and whole-file captures, with per-file comparisons, for the DeepSeek Harness |
+
+## device-control
+
+| Package | Config | Description |
+|---|---|---|
+| `@deepseek-ai/dsh-device-control` | yes | Device-control capability seam (ctx.deviceControl) for the DeepSeek Harness: provider-neutral registration, out-of-band privacy and tiered-approval policy, feedback planning, and semantic XML for Windows 11 and reserved mobile providers |
+| `@deepseek-ai/dsh-device-win32` | yes | Windows 11 device-control provider (win32:local) backed by isolated UIA, WGC capture/burst/OCR, UIPI-gated input, and WDA_EXCLUDEFROMCAPTURE overlay workers |
+| `@deepseek-ai/dsh-tool-device-control` | no | Model-facing tools (device_list, device_inspect, device_capture, device_act) over the ctx.deviceControl gateway |
 
 ## document
 

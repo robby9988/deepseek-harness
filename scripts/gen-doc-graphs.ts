@@ -290,6 +290,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'One provider-owned name per service instance. Providers own their tools and browser resources per live Session; the shared service has no browser operation API.',
   },
   {
+    key: 'deviceControl',
+    pkg: 'device-control',
+    title: 'Device-control provider registration',
+    mode: 'seam',
+    implementations: ['device-win32'],
+    consumers: ['tool-device-control'],
+    note: 'Registers device providers behind one service. Every read passes the privacy deny-list and every write passes deterministic risk tiers: low-risk semantic actions run without a prompt, high-risk actions wait for a human decision, and each dispatched action emits an audit record.',
+  },
+  {
     key: 'sharedTexture',
     pkg: 'shared-texture',
     title: 'Shared-texture presentation',

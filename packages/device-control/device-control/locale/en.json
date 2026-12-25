@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Device control service",
+    "description": "Registers device providers and enforces privacy screening, risk-tiered approval, and feedback planning before a model inspects or operates a device."
+  }
+}

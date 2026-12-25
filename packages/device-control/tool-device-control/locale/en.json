@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Device control tools",
+    "description": "Exposes device_list, device_inspect, device_capture, and device_act over ctx.deviceControl with model image-modality checks and L0-L3 feedback rendering."
+  }
+}

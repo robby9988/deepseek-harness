@@ -419,6 +419,9 @@
     - id: ui-tool
       name: '@deepseek-ai/dsh-client-ui-tool'
 
+    - id: ui-device-control
+      name: '@deepseek-ai/dsh-client-ui-device-control'
+
     - id: ui-cordis
       name: '@deepseek-ai/dsh-client-ui-cordis'
 

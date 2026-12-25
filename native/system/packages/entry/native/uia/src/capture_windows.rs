@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
@@ -13,7 +13,7 @@ use windows::Graphics::Capture::{
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Win32::Foundation::{
-    E_ACCESSDENIED, HMODULE, HWND, RO_E_CLOSED, STG_E_MEDIUMFULL, WINCODEC_ERR_INSUFFICIENTBUFFER,
+    E_ACCESSDENIED, HMODULE, HWND, RECT, RO_E_CLOSED, STG_E_MEDIUMFULL, WINCODEC_ERR_INSUFFICIENTBUFFER,
     WINCODEC_ERR_STREAMWRITE,
 };
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
@@ -35,15 +35,22 @@ use windows::Win32::System::WinRT::Direct3D11::{
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_PER_MONITOR_AWARE,
+    GetAwarenessFromDpiAwarenessContext, GetDpiForWindow, GetThreadDpiAwarenessContext,
+    SetThreadDpiAwarenessContext,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GetAncestor, GetWindowDisplayAffinity, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible,
+    GA_ROOT, GetAncestor, GetWindowDisplayAffinity, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+    IsWindow, IsWindowVisible,
 };
 use windows::core::{IInspectable, Interface};
 
+use crate::burst::{BurstAccumulator, BurstFrame, BurstLayout, CompositeImage, ComposeOptions, compose_burst_image};
 use crate::capture::{
-    CaptureDeadline, CaptureFailure, CaptureImage, CaptureRegion, CaptureRequest, CaptureResult,
-    allocate, copy_rows, failure, frame_size, mapped_span, png_length, resolve_region,
+    BurstImage, BurstRequest, CaptureDeadline, CaptureFailure, CaptureImage, CaptureRegion,
+    CaptureRequest, CaptureResult, allocate, copy_rows, failure, frame_crop, frame_size, mapped_span, png_length,
+    resolve_region,
 };
 
 struct Apartment;
@@ -135,6 +142,72 @@ fn validate_window(request: &CaptureRequest) -> CaptureResult<HWND> {
         ));
     }
     Ok(window)
+}
+
+struct DpiAwarenessGuard {
+    previous: DPI_AWARENESS_CONTEXT,
+    physical_active: bool,
+}
+
+impl DpiAwarenessGuard {
+    fn enter() -> Self {
+        let current = unsafe { GetThreadDpiAwarenessContext() };
+        if unsafe { GetAwarenessFromDpiAwarenessContext(current) } == DPI_AWARENESS_PER_MONITOR_AWARE {
+            return Self {
+                previous: DPI_AWARENESS_CONTEXT::default(),
+                physical_active: true,
+            };
+        }
+        let previous =
+            unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        Self {
+            previous,
+            physical_active: !previous.is_invalid(),
+        }
+    }
+}
+
+impl Drop for DpiAwarenessGuard {
+    fn drop(&mut self) {
+        if self.physical_active && !self.previous.is_invalid() {
+            let _restored = unsafe { SetThreadDpiAwarenessContext(self.previous) };
+        }
+    }
+}
+
+fn window_rect(window: HWND) -> CaptureResult<RECT> {
+    let dpi_guard = DpiAwarenessGuard::enter();
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(window, &mut rect) }
+        .map_err(|error| native_failure("Read the window rectangle", error, "WINDOW_UNAVAILABLE"))?;
+    if dpi_guard.physical_active {
+        return Ok(rect);
+    }
+    // Fallback when PMv2 cannot be enabled on this thread: scale from virtualized coordinates.
+    let dpi = unsafe { GetDpiForWindow(window) };
+    let dpi = if dpi == 0 { 96 } else { dpi };
+    Ok(RECT {
+        left: crate::windows::physical(rect.left, dpi),
+        top: crate::windows::physical(rect.top, dpi),
+        right: crate::windows::physical(rect.right, dpi),
+        bottom: crate::windows::physical(rect.bottom, dpi),
+    })
+}
+
+/// Masked captures pin the window geometry across frame acquisition so a mask cannot slip onto other content.
+fn require_stable_rect(window: HWND, before: RECT) -> CaptureResult<()> {
+    let after = window_rect(window)?;
+    if after.left != before.left
+        || after.top != before.top
+        || after.right != before.right
+        || after.bottom != before.bottom
+    {
+        return Err(failure(
+            "TOCTOU_RETRY_REQUIRED",
+            "The window moved or resized while its frame was acquired; mask rectangles are no longer trustworthy.",
+        ));
+    }
+    Ok(())
 }
 
 struct Device {
@@ -587,14 +660,33 @@ pub(crate) fn capture(
         ));
     }
     let window = validate_window(&request)?;
+    let pinned = (!request.overlays.is_empty())
+        .then(|| window_rect(window))
+        .transpose()?;
     let item: GraphicsCaptureItem =
         unsafe { interop()?.CreateForWindow(window) }.map_err(|error| {
             native_failure("Select the window for capture", error, "WINDOW_UNAVAILABLE")
         })?;
     let device = Device::new()?;
     deadline.remaining(Instant::now())?;
-    let (width, height, region, pixels) = capture_frame(&request, &deadline, &device, item)?;
+    let (width, height, region, mut pixels) = capture_frame(&request, &deadline, &device, item)?;
     validate_window(&request)?;
+    if let Some(before) = pinned {
+        if request.overlays.has_masks() {
+            require_stable_rect(window, before)?;
+        }
+        let crop = frame_crop(
+            before.right - before.left,
+            before.bottom - before.top,
+            &region,
+            width,
+            height,
+        );
+        request
+            .overlays
+            .shifted(&crop)
+            .paint(&mut pixels, region.width, region.height);
+    }
     let png = encode_png(&pixels, &region, request.max_image_bytes)?;
     deadline.remaining(Instant::now())?;
     validate_window(&request)?;
@@ -606,4 +698,323 @@ pub(crate) fn capture(
         region,
         png,
     })
+}
+
+
+/// How an observation ended: the quiet window elapsed, or the observation limit was reached.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum BurstEnd {
+    Quiet,
+    ObserveElapsed,
+}
+
+/// Observes one window through a single capture session and fuses the frames into one composite image.
+///
+/// Frames are diffed against the last retained keyframe; the observation ends `quiet_ms` after the last meaningful
+/// change or at the deadline. Every frame is revalidated against the HWND/PID, and masked observations abort with
+/// `CAPTURE_TOCTOU_RETRY_REQUIRED` when the window rectangle moves under the masks.
+pub(crate) fn capture_burst(
+    request: BurstRequest,
+    deadline: CaptureDeadline,
+) -> CaptureResult<BurstImage> {
+    let _apartment = Apartment::new()?;
+    deadline.remaining(Instant::now())?;
+    if !GraphicsCaptureSession::IsSupported()
+        .map_err(|error| native_failure("Query Windows capture support", error, "UNAVAILABLE"))?
+    {
+        return Err(failure(
+            "UNAVAILABLE",
+            "Windows Graphics Capture is unavailable in this session.",
+        ));
+    }
+    // Reuse the single-frame validators for identity, visibility, affinity, and frame budgets.
+    let frame_request = CaptureRequest {
+        handle: request.handle,
+        process_id: request.process_id,
+        region: None,
+        max_frame_pixels: request.max_frame_pixels,
+        max_image_pixels: request.max_image_pixels,
+        max_dimension: request.max_dimension,
+        max_image_bytes: request.max_image_bytes,
+        timeout_ms: request.max_observe_ms,
+        overlays: request.overlays.clone(),
+    };
+    let window = validate_window(&frame_request)?;
+    let pinned = (!request.overlays.is_empty())
+        .then(|| window_rect(window))
+        .transpose()?;
+    let item: GraphicsCaptureItem =
+        unsafe { interop()?.CreateForWindow(window) }.map_err(|error| {
+            native_failure("Select the window for capture", error, "WINDOW_UNAVAILABLE")
+        })?;
+    let device = Device::new()?;
+    deadline.remaining(Instant::now())?;
+    let size = item
+        .Size()
+        .map_err(|error| native_failure("Read window dimensions", error, "WINDOW_UNAVAILABLE"))?;
+    frame_size(size.Width, size.Height, &frame_request)?;
+    // Even a small crop allocates a complete frame pool, so its source limits apply before allocation.
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
+        &device.runtime,
+        DirectXPixelFormat::B8G8R8A8UIntNormalized,
+        2,
+        size,
+    )
+    .map_err(|error| native_failure("Create the capture frame pool", error, "UNAVAILABLE"))?;
+    let mut owner = CaptureOwner {
+        item,
+        pool: Some(pool),
+        session: None,
+        frame: None,
+        frame_token: None,
+        closed_token: None,
+    };
+    let result = (|| {
+        let (send, receive) = mpsc::sync_channel(1);
+        let notified = Arc::new(AtomicBool::new(false));
+        let frame_send = send.clone();
+        let frame_notified = notified.clone();
+        let handler =
+            TypedEventHandler::<Direct3D11CaptureFramePool, IInspectable>::new(move |_, _| {
+                if !frame_notified.swap(true, Ordering::AcqRel) {
+                    let _receiver_ended = frame_send.try_send(CaptureSignal::Frame);
+                }
+                Ok(())
+            });
+        let pool = owner
+            .pool
+            .as_ref()
+            .ok_or_else(|| failure("WORKER_FAILED", "The capture pool was closed before use."))?;
+        owner.frame_token = Some(pool.FrameArrived(&handler).map_err(|error| {
+            native_failure("Subscribe to capture frames", error, "OPERATION_FAILED")
+        })?);
+        let closed_notified = notified.clone();
+        let closed = TypedEventHandler::<GraphicsCaptureItem, IInspectable>::new(move |_, _| {
+            if !closed_notified.swap(true, Ordering::AcqRel) {
+                let _receiver_ended = send.try_send(CaptureSignal::Closed);
+            }
+            Ok(())
+        });
+        owner.closed_token = Some(owner.item.Closed(&closed).map_err(|error| {
+            native_failure("Subscribe to window closure", error, "OPERATION_FAILED")
+        })?);
+        owner.session = Some(
+            pool.CreateCaptureSession(&owner.item)
+                .map_err(|error| native_failure("Create window capture", error, "UNAVAILABLE"))?,
+        );
+        let session = owner
+            .session
+            .as_ref()
+            .ok_or_else(|| failure("WORKER_FAILED", "No capture session was created."))?;
+        // Cursor-free frames keep every diff about window content instead of pointer motion over it.
+        session
+            .SetIsCursorCaptureEnabled(false)
+            .map_err(|error| native_failure("Disable cursor capture", error, "UNAVAILABLE"))?;
+        deadline.remaining(Instant::now())?;
+        session
+            .StartCapture()
+            .map_err(|error| native_failure("Start window capture", error, "OPERATION_FAILED"))?;
+        let start = Instant::now();
+        let quiet = Duration::from_millis(request.quiet_ms as u64);
+        let mut accumulator = BurstAccumulator::new(request.config.clone());
+        let mut last_meaningful = start;
+        let (mut width, mut height) = (0u32, 0u32);
+        let no_frame = || {
+            failure(
+                "TIMEOUT",
+                "The selected window produced no frame before the observation deadline.",
+            )
+        };
+        let ended = 'observe: loop {
+            // Clearing the flag before draining keeps a frame that arrives between both steps signalled.
+            notified.store(false, Ordering::Release);
+            loop {
+                // windows-rs reports an empty pool as `Error::empty()` (S_OK without a message), not `Ok(None)`.
+                let next = match pool.TryGetNextFrame() {
+                    Ok(frame) => Some(frame),
+                    Err(error) if error.code().0 as i32 == 0 => None,
+                    Err(error) => {
+                        return Err(native_failure("Acquire the window frame", error, "WINDOW_UNAVAILABLE"));
+                    }
+                };
+                let Some(frame) = next else {
+                    break;
+                };
+                owner.frame = Some(frame);
+                let Some(frame) = owner.frame.as_ref() else {
+                    break;
+                };
+                let content = frame.ContentSize().map_err(|error| {
+                    native_failure("Read captured content dimensions", error, "OPERATION_FAILED")
+                })?;
+                let settled = accumulator.is_empty();
+                if settled {
+                    let (frame_width, frame_height) =
+                        frame_size(content.Width, content.Height, &frame_request)?;
+                    (width, height) = (frame_width, frame_height);
+                } else if content.Width != width as i32 || content.Height != height as i32 {
+                    // A resized window cannot be diffed against F0; report the frames observed so far.
+                    drop(owner.frame.take());
+                    break 'observe BurstEnd::ObserveElapsed;
+                }
+                let still_valid = validate_window(&frame_request);
+                if let Err(error) = still_valid {
+                    drop(owner.frame.take());
+                    if settled {
+                        return Err(error);
+                    }
+                    break 'observe BurstEnd::ObserveElapsed;
+                }
+                if request.overlays.has_masks() {
+                    if let Some(before) = pinned {
+                        if let Err(error) = require_stable_rect(window, before) {
+                            drop(owner.frame.take());
+                            return Err(error);
+                        }
+                    }
+                }
+                let region = CaptureRegion {
+                    left: 0,
+                    top: 0,
+                    width,
+                    height,
+                };
+                let mut pixels = read_pixels(&device, frame, width, height, &region)?;
+                drop(owner.frame.take());
+                let overlays = pinned.map_or_else(|| request.overlays.clone(), |rect| {
+                    request.overlays.shifted(&frame_crop(
+                        rect.right - rect.left,
+                        rect.bottom - rect.top,
+                        &region,
+                        width,
+                        height,
+                    ))
+                });
+                overlays.paint(&mut pixels, width, height);
+                let timestamp_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+                let outcome = accumulator.push(BurstFrame {
+                    timestamp_ms,
+                    width,
+                    height,
+                    pixels,
+                });
+                if outcome.meaningful {
+                    last_meaningful = Instant::now();
+                }
+            }
+            let now = Instant::now();
+            let since_meaningful = now.saturating_duration_since(last_meaningful);
+            if !accumulator.is_empty() && since_meaningful >= quiet {
+                break BurstEnd::Quiet;
+            }
+            let until_observe = match deadline.remaining(now) {
+                Ok(remaining) => remaining,
+                Err(_) if accumulator.is_empty() => return Err(no_frame()),
+                Err(_) => break BurstEnd::ObserveElapsed,
+            };
+            let wait = if accumulator.is_empty() {
+                until_observe
+            } else {
+                quiet.saturating_sub(since_meaningful).min(until_observe)
+            };
+            match receive.recv_timeout(wait) {
+                Ok(CaptureSignal::Frame) => {}
+                Ok(CaptureSignal::Closed) if accumulator.is_empty() => {
+                    return Err(failure(
+                        "WINDOW_UNAVAILABLE",
+                        "The selected window closed before producing a frame.",
+                    ));
+                }
+                Ok(CaptureSignal::Closed) => break BurstEnd::ObserveElapsed,
+                Err(mpsc::RecvTimeoutError::Timeout) if accumulator.is_empty() => {
+                    return Err(no_frame());
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => break BurstEnd::Quiet,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(failure(
+                        "WORKER_FAILED",
+                        "The capture notification channel ended unexpectedly.",
+                    ));
+                }
+            }
+        };
+        let summary = {
+            accumulator.observe_until(u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX));
+            accumulator.finish()
+        };
+        if u64::from(width) * u64::from(height) > u64::from(request.max_image_pixels) {
+            return Err(failure(
+                "RESULT_LIMIT",
+                "The settled window frame exceeds the configured image pixel limit.",
+            ));
+        }
+        // A static burst composes no pixels; its anchor is the unchanged frame at native size.
+        let composite = compose_burst_image(
+            &summary,
+            &ComposeOptions {
+                max_dimension: request.max_dimension,
+                max_image_pixels: request.max_image_pixels,
+                badges: &request.overlays.badges,
+                theme: request.overlays.theme,
+                max_badges: request.overlays.max_badges,
+                has_previous_anchor: request.has_previous_anchor,
+            },
+        )
+        .unwrap_or(CompositeImage {
+            width,
+            height,
+            pixels: Vec::new(),
+            layout: BurstLayout::Static,
+            anchor_width: width,
+            anchor_height: height,
+        });
+        let png = if composite.layout == BurstLayout::Static {
+            None
+        } else {
+            let region = CaptureRegion {
+                left: 0,
+                top: 0,
+                width: composite.width,
+                height: composite.height,
+            };
+            Some(encode_png(
+                &composite.pixels,
+                &region,
+                request.max_image_bytes,
+            )?)
+        };
+        if ended == BurstEnd::Quiet {
+            deadline.remaining(Instant::now())?;
+        }
+        validate_window(&frame_request)?;
+        Ok(BurstImage {
+            window_handle: format!("0x{:x}", request.handle),
+            process_id: request.process_id,
+            source_width: width,
+            source_height: height,
+            layout: composite.layout,
+            seam: summary.seam,
+            dirty_pct: summary.dirty_pct,
+            dirty_boxes: summary.dirty_boxes,
+            keyframes_captured: summary.frames_seen,
+            keyframes_deduped: summary.keyframes_deduped,
+            quiet: ended == BurstEnd::Quiet,
+            observed_ms: summary.observed_ms,
+            end_hash: summary.end_hash,
+            anchor_width: composite.anchor_width,
+            anchor_height: composite.anchor_height,
+            png,
+        })
+    })();
+    match (result, owner.close()) {
+        (result, Ok(())) => result,
+        (Ok(_), Err(cleanup)) => Err(cleanup),
+        (Err(primary), Err(mut cleanup)) => {
+            cleanup.message = format!(
+                "{} Original failure: {} ({})",
+                cleanup.message, primary.message, primary.code
+            );
+            Err(cleanup)
+        }
+    }
 }

@@ -125,7 +125,11 @@ async function ownedFixture(t) {
   assert.equal(ready.visible, true);
   return {
     ...ready,
+    exited,
     state: () => command('state', 'state'),
+    captureState: () => command('capture-state', 'capture-state'),
+    animate: () => command('animate', 'animated'),
+    jitter: () => command('jitter', 'jittered'),
     destroyEdit: () => command('destroy-edit', 'edit-destroyed'),
     async waitForState(predicate) {
       const deadline = performance.now() + 5_000;
@@ -258,4 +262,156 @@ test('native UIA bounded tree and actions use only the owned Win32 fixture', { s
     actionFailed(api.setValue(snapshot.snapshotId, edit.id, 'should not arrive'), 'UIA_STALE_SNAPSHOT');
     assert.equal((await fixture.state()).editExists, false);
   });
+});
+
+function within(inner, outer, tolerance = 1) {
+  return Math.abs(inner.left - outer.left) <= tolerance && Math.abs(inner.top - outer.top) <= tolerance
+    && Math.abs(inner.width - outer.width) <= tolerance && Math.abs(inner.height - outer.height) <= tolerance;
+}
+
+test('native UIA extended patterns expose state, window bounds, and sensitive rectangles', { skip: fixtureOnly, timeout: 90_000 }, async (t) => {
+  const fixture = await ownedFixture(t);
+  const api = session();
+  t.after(() => api.close());
+
+  await t.test('reports the physical window rectangle and one clamped password rectangle with blank password state', () => {
+    const snapshot = capture(api, fixture.windowHandle);
+    assert.ok(Number.isInteger(snapshot.windowBounds.left) && Number.isInteger(snapshot.windowBounds.top));
+    // UIA coordinates are rescaled from this DPI-unaware process to the physical pixels the fixture reports.
+    assert.ok(Math.abs(snapshot.windowBounds.width - fixture.windowSize.width) <= 2
+      && Math.abs(snapshot.windowBounds.height - fixture.windowSize.height) <= 2,
+    `${JSON.stringify(snapshot.windowBounds)} vs ${JSON.stringify(fixture.windowSize)}`);
+    const password = control(snapshot, '106');
+    assert.equal(password.state, '');
+    assert.equal(snapshot.sensitiveRects.length, 1);
+    const [rect] = snapshot.sensitiveRects;
+    assert.ok(rect.width > 0 && rect.height > 0);
+    assert.ok(rect.left >= 0 && rect.top >= 0 && rect.left + rect.width <= snapshot.windowBounds.width
+      && rect.top + rect.height <= snapshot.windowBounds.height);
+    const expected = {
+      left: password.bounds.left - snapshot.windowBounds.left, top: password.bounds.top - snapshot.windowBounds.top,
+      width: password.bounds.width, height: password.bounds.height,
+    };
+    assert.ok(within(rect, expected), `${JSON.stringify(rect)} vs ${JSON.stringify(expected)}`);
+    const window = snapshot.nodes[0];
+    assert.ok(window.patterns.includes('window'), JSON.stringify(window.patterns));
+    assert.equal(window.state, 'normal');
+    assert.equal(JSON.stringify(snapshot).includes('secret-not-in-snapshot'), false);
+  });
+
+  await t.test('toggles a check box and reports toggle=off then toggle=on', async () => {
+    const snapshot = capture(api, fixture.windowHandle);
+    const check = control(snapshot, '107');
+    assert.ok(check.patterns.includes('toggle'), JSON.stringify(check.patterns));
+    assert.equal(check.state, 'toggle=off');
+    actionSucceeded(api.toggle(snapshot.snapshotId, check.id));
+    const state = await fixture.waitForState((value) => value.checked === true);
+    assert.equal(state.checked, true);
+    actionFailed(api.toggle(snapshot.snapshotId, check.id), 'UIA_STALE_SNAPSHOT');
+    const after = capture(api, fixture.windowHandle);
+    assert.equal(control(after, '107').state, 'toggle=on');
+    actionSucceeded(api.toggle(after.snapshotId, control(after, '107').id));
+    await fixture.waitForState((value) => value.checked === false);
+  });
+
+  await t.test('expands and collapses a combo box and reports its items', async () => {
+    // The dropped-down list exposes its items through several container paths; judge them by distinct name.
+    const items = (snapshot) => snapshot.nodes.filter((node) => /^Item [123]$/u.test(node.name) && node.patterns.includes('selection'));
+    const states = (snapshot) => Object.fromEntries([...new Set(items(snapshot).map((node) => node.name))]
+      .map((name) => [name, [...new Set(items(snapshot).filter((node) => node.name === name).map((node) => node.state))]]));
+    const snapshot = capture(api, fixture.windowHandle);
+    const combo = control(snapshot, '108');
+    assert.ok(combo.patterns.includes('expand_collapse'), JSON.stringify(combo.patterns));
+    assert.equal(combo.state, 'collapsed');
+    assert.equal(items(snapshot).length, 0, 'the closed list exposes no items');
+    actionSucceeded(api.expandCollapse(snapshot.snapshotId, combo.id, true));
+    await fixture.waitForState((value) => value.droppedDown === true);
+    const open = capture(api, fixture.windowHandle);
+    assert.equal(control(open, '108').state, 'expanded');
+    assert.deepEqual(states(open), { 'Item 1': ['selected'], 'Item 2': [''], 'Item 3': [''] });
+    // The popup list is a separate HWND: its items never pass the window ancestry check and are refused.
+    actionFailed(api.select(open.snapshotId, items(open)[0].id), 'UIA_ELEMENT_UNAVAILABLE');
+    actionFailed(api.select(open.snapshotId, items(open)[0].id), 'UIA_STALE_SNAPSHOT');
+    const closing = capture(api, fixture.windowHandle);
+    actionSucceeded(api.expandCollapse(closing.snapshotId, control(closing, '108').id, false));
+    await fixture.waitForState((value) => value.droppedDown === false);
+    assert.equal(control(capture(api, fixture.windowHandle), '108').state, 'collapsed');
+  });
+
+  await t.test('selects a list box row through SelectionItem and reports selected state', async () => {
+    const rows = (snapshot) => snapshot.nodes.filter((node) => /^Row [123]$/u.test(node.name) && node.patterns.includes('selection'));
+    const snapshot = capture(api, fixture.windowHandle);
+    assert.deepEqual(rows(snapshot).map((node) => node.state), ['selected', '', '']);
+    actionSucceeded(api.select(snapshot.snapshotId, rows(snapshot)[1].id));
+    const state = await fixture.waitForState((value) => value.listSelected === 1);
+    assert.equal(state.listSelected, 1);
+    actionFailed(api.select(snapshot.snapshotId, rows(snapshot)[1].id), 'UIA_STALE_SNAPSHOT');
+    const after = capture(api, fixture.windowHandle);
+    assert.deepEqual(rows(after).map((node) => node.state), ['', 'selected', '']);
+  });
+
+  await t.test('scrolls a multi-line edit by large and small steps', async () => {
+    const snapshot = capture(api, fixture.windowHandle);
+    const scroller = control(snapshot, '109');
+    assert.ok(scroller.patterns.includes('scroll'), JSON.stringify(scroller.patterns));
+    assert.equal(scroller.state, 'vscroll');
+    assert.equal((await fixture.state()).scrollPos, 0);
+    actionSucceeded(api.scroll(snapshot.snapshotId, scroller.id, 'down', 'large'));
+    const down = await fixture.waitForState((value) => value.scrollPos > 0);
+    const large = down.scrollPos;
+    actionFailed(api.scroll(snapshot.snapshotId, scroller.id, 'down', 'large'), 'UIA_STALE_SNAPSHOT');
+    const next = capture(api, fixture.windowHandle);
+    actionSucceeded(api.scroll(next.snapshotId, control(next, '109').id, 'up', 'small'));
+    const up = await fixture.waitForState((value) => value.scrollPos < large);
+    assert.ok(up.scrollPos >= 0);
+  });
+
+  await t.test('rejects unsupported patterns and invalid arguments before consuming the snapshot', () => {
+    const snapshot = capture(api, fixture.windowHandle);
+    const button = control(snapshot, '101');
+    assert.equal(button.patterns.includes('toggle'), false);
+    actionFailed(api.toggle(snapshot.snapshotId, button.id), 'UIA_PATTERN_UNSUPPORTED');
+    actionFailed(api.toggle(snapshot.snapshotId, button.id), 'UIA_STALE_SNAPSHOT');
+    const fresh = capture(api, fixture.windowHandle);
+    const check = control(fresh, '107');
+    actionFailed(api.scroll(fresh.snapshotId, check.id, 'sideways', 'small'), 'UIA_INVALID_ARGUMENT');
+    actionFailed(api.scroll(fresh.snapshotId, check.id, 'down', 'medium'), 'UIA_INVALID_ARGUMENT');
+    actionFailed(api.windowOp(fresh.snapshotId, 'hide'), 'UIA_INVALID_ARGUMENT');
+    actionSucceeded(api.toggle(fresh.snapshotId, check.id));
+    const state = capture(api, fixture.windowHandle);
+    actionFailed(api.select(state.snapshotId, control(state, '108').id), 'UIA_PATTERN_UNSUPPORTED');
+    actionFailed(api.select(state.snapshotId, control(state, '108').id), 'UIA_STALE_SNAPSHOT');
+  });
+});
+
+test('native UIA window operations revalidate the window and consume the snapshot', { skip: fixtureOnly, timeout: 60_000 }, async (t) => {
+  const fixture = await ownedFixture(t);
+  const api = session();
+  t.after(() => api.close());
+  const captureState = () => fixture.captureState();
+  const op = (operation) => api.windowOp(capture(api, fixture.windowHandle).snapshotId, operation);
+
+  assert.equal((await captureState()).minimized, false);
+  actionSucceeded(op('minimize'));
+  assert.equal((await captureState()).minimized, true);
+  actionSucceeded(op('restore'));
+  assert.equal((await captureState()).minimized, false);
+  actionSucceeded(op('maximize'));
+  assert.equal((await captureState()).maximized, true);
+  actionSucceeded(op('restore'));
+  assert.equal((await captureState()).maximized, false);
+
+  const before = await captureState();
+  const focus = api.windowOp(capture(api, fixture.windowHandle).snapshotId, 'focus');
+  const after = await captureState();
+  if (focus.completed) {
+    assert.equal(focus.error, undefined);
+    assert.equal(after.foregroundWindowHandle, fixture.windowHandle, 'a confirmed focus brings the window forward');
+  } else {
+    assert.equal(focus.error?.code, 'UIA_OPERATION_FAILED', JSON.stringify(focus.error));
+    assert.equal(after.foregroundWindowHandle, before.foregroundWindowHandle, 'a refused focus leaves the foreground alone');
+  }
+
+  actionSucceeded(op('close'));
+  await fixture.exited;
 });

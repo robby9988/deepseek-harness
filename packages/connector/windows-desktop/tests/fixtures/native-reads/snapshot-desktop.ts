@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import * as Desktop from '@deepseek-ai/dsh-windows-desktop'
-import Peer from '../uia/subprocess.ts'
+import Peer from '../notifications/subprocess.ts'
 
 export const name = 'windows-native-reads-snapshot-composition'
 export const inject = ['tools', 'subprocess', 'agents']
@@ -15,7 +15,7 @@ export function apply(ctx: Context): void {
   ctx.on('agent/created', async ({ agent }) => {
     if (configured) throw new Error('Native read snapshot owns exactly one Session')
     configured = true
-    await ctx.plugin(Desktop, Desktop.Config({ ocr: { enabled: true }, notifications: {
+    await ctx.plugin(Desktop, Desktop.Config({ notifications: {
       enabled: true, appIds: ['Allowed.App'], forwardToSession: agent.session.id,
     } }))
     const peer = ctx.subprocess

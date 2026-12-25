@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Outils de contrôle de périphérique",
+    "description": "Expose device_list, device_inspect, device_capture et device_act sur ctx.deviceControl avec vérification de modalité d’image et rendu de retour L0-L3."
+  }
+}

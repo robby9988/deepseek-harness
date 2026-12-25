@@ -26,7 +26,28 @@ The frame pool still allocates the whole window for a crop. The implementation r
 
 The result contains `windowHandle`, `processId`, `sourceWidth`, `sourceHeight`, the resolved `region`, and detached `png` bytes. PNG dimensions equal the region dimensions. The JavaScript entry checks the native response identity, budgets, PNG signature, and IHDR dimensions; a consumer must still decode and validate the encoded image before publication. The Harness connector uses its existing attachment store for this validation, normalization, and durable storage.
 
-Errors use `CaptureError` and stable `CAPTURE_*` codes for invalid arguments, unavailable capture or windows, access refusal, timeout, result limits, operation failures, worker failures, protocol errors, and unsupported platforms. A failed call returns no partial image. The API makes no latency guarantee for GPU drivers or native shutdown.
+Errors use `CaptureError` and stable `CAPTURE_*` codes for invalid arguments, unavailable capture or windows, access refusal, timeout, result limits, operation failures, worker failures, protocol errors, unsupported platforms, and `CAPTURE_TOCTOU_RETRY_REQUIRED`. A failed call returns no partial image. The API makes no latency guarantee for GPU drivers or native shutdown.
+
+## Masks and badges
+
+`maskRects` paints opaque `#0B0D11` over window-relative physical pixel rectangles before encoding, and `somBadges` draws numbered pills after masking. Both use the coordinate space of the UIA snapshot's `windowBounds` and `sensitiveRects`; the capture maps them onto the frame, which omits DWM's invisible resize borders, and clips them to a requested `region`. A pill is 12 pixels tall with a white border, white digits from a 5x7 bitmap font, and the accent of `somTheme`: `day` is Klein Blue `#002FA7`, `night` is Mecha Red `#E62E2D`. Labels use one to four ASCII letters, digits, or `+-.:%/` characters. Each pill anchors at the top-left corner of its target and moves to the other three corners when that place would overlap an earlier pill; `somMaxBadges` caps the count between 0 and 40. At most 256 masks and 256 badges are accepted per call.
+
+With `maskRects` present, the capture reads the window rectangle before acquiring the frame and again after it. A window that moved or resized in between returns `CAPTURE_TOCTOU_RETRY_REQUIRED` instead of pixels, because a mask could otherwise expose the content that shifted under it. The caller discards that result and captures again. Without masks, a moving window is captured as it appears.
+
+## Multi-frame bursts
+
+`captureBurst()` observes one window for at most `maxObserveMs` through a single capture session on its own MTA thread and fuses the frames into one composite image. It ends `quietMs` after the last meaningful change with `quiet: true`, or at the limit with `quiet: false`. Cursor capture is disabled, so pointer motion over the window never counts as change. Frames are compared in 32-pixel tiles by luminance difference; tiles below the noise threshold are dropped, frames closer than 60 ms are coalesced into the latest one, and at most eight keyframes are retained with the first, the highest-detail transients, and the final frame kept. Every frame is revalidated against the window handle and process, and masked bursts abort with `CAPTURE_TOCTOU_RETRY_REQUIRED` when the window moves.
+
+The result reports `layout`, `seamContinuity`, `dirtyPct`, `dirtyBoxes`, `keyframesCaptured`, `keyframesDeduped`, `quiet`, `observedMs`, `endHash`, `anchorWidth`, `anchorHeight`, and `png`. `endHash` is a 64-bit difference hash of the settled final frame; passing it as the next call's `prevEndHash` lets that burst treat an unchanged first frame as `aligned` and omit it from the strip, while a different window state is reported as `external_drift_detected`. The layouts are:
+
+| Layout | Condition | Composite |
+|---|---|---|
+| `static` | No tile changed and the first frame continues the previous segment. | No `png`; the caller keeps its previous anchor. |
+| `roi_strip_only` | At most 15 percent changed, aligned, with a previous anchor. | Native-scale crops of the changed region from each keyframe, tiled horizontally under 14-pixel timestamp headers. |
+| `anchor_with_roi_strip` | Up to 55 percent changed, or no previous anchor, or an unaligned first frame. | The settled final frame at the origin, a 2-pixel divider, and the region strip below it. |
+| `anchor_with_transition_strip` | More than 55 percent changed with a previous anchor. | The settled final frame at the origin and downscaled whole-frame thumbnails below it. |
+
+The settled frame always starts at `(0, 0)` at native scale and receives the badges. The composite stays within `maxDimension` and `maxImagePixels` by downsampling only the strip; when no strip scale fits, the settled frame alone is returned. The settled frame itself must fit `maxImagePixels` or the call fails with `CAPTURE_RESULT_LIMIT`.
 
 ## Ownership and cancellation
 
@@ -36,6 +57,6 @@ The caller owns the hard request deadline and must terminate and join its helper
 
 ## Verification
 
-Portable tests exercise numeric and geometry validation, padded-row copies, image budgets, lazy entry loading, malformed native replies, and packed entry bytes. Cross-target Rust compilation checks Windows API types without executing a graphics session.
+Portable tests exercise numeric and geometry validation, padded-row copies, image budgets, lazy entry loading, malformed native replies, packed entry bytes, exact mask and badge rasterization, tile differences, hashes, seam continuity, accumulator rules, and composite layouts. Cross-target Rust compilation checks Windows API types without executing a graphics session.
 
-On a Windows native builder, use the same built payload and owned Win32 fixture as the [UIA verification](uia.md#verification), then run `pnpm test:capture` from `native/system`. The Windows workflow selects this test alongside UIA under its supported Node versions. Actual window pixels, crop coordinates, minimized/hidden targets, identity changes, and resource cleanup require that interactive Windows run; a skipped native test or portable mock does not establish those results.
+On a Windows native builder, use the same built payload and owned Win32 fixture as the [UIA verification](uia.md#verification), then run `pnpm test:capture` from `native/system`. The Windows workflow selects this test alongside UIA under its supported Node versions. Actual window pixels, crop coordinates, masked pixels, badge colors, a window moving under masks, minimized/hidden targets, identity changes, static and changing bursts, and resource cleanup require that interactive Windows run; a skipped native test or portable mock does not establish those results.

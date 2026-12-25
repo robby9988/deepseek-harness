@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Windows 11 デバイスプロバイダー",
+    "description": "ctx.deviceControl にローカル Windows 11 プロバイダーを登録し、分離された UIA、WGC キャプチャ、OCR、制御入力、キャプチャ除外オーバーレイワーカーで操作を実行します。"
+  }
+}

@@ -133,34 +133,6 @@ describe('desktop tool registration', () => {
 })
 
 describe('desktop input validation', () => {
-  it('adds text-only OCR to the same logged empty UIA snapshot only when opted in', async () => {
-    const f = await fixture({ config: resolveDesktopConfig({
-      uia: { enabled: true }, ocr: { enabled: true, fallbackForEmptyTree: true },
-    }) })
-    const snapshot = { snapshotId: 'tree', windowHandle: '101', processId: 42, nodes: [], truncated: false, reasons: [] }
-    const ocr = { text: 'Canvas report', words: [], truncated: false }
-    f.invoke.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(ocr)
-    expect(await f.call('windows_uia_snapshot', {})).toMatchObject({ isError: false, value: { ...snapshot, ocr } })
-    expect(f.invoke.mock.calls.map(call => call.slice(0, 2))).toEqual([
-      ['uia_snapshot', {}], ['ocr_window', { windowHandle: '101', processId: 42 }],
-    ])
-    f.invoke.mockClear().mockResolvedValueOnce({ ...snapshot, nodes: [{ parentId: 'root', name: 'Save' }] })
-    expect(await f.call('windows_uia_snapshot', {})).toMatchObject({ isError: false })
-    expect(f.invoke).toHaveBeenCalledTimes(1)
-  })
-
-  it('refuses combined UIA/OCR overflow and never retries a failed UIA read', async () => {
-    const f = await fixture({ config: resolveDesktopConfig({
-      maxResultBytes: 1024, uia: { enabled: true }, ocr: { enabled: true, fallbackForEmptyTree: true },
-    }) })
-    f.invoke.mockResolvedValueOnce({ windowHandle: '101', processId: 42, nodes: [], padding: 'a'.repeat(600) })
-      .mockResolvedValueOnce({ text: 'b'.repeat(600) })
-    expect(await f.call('windows_uia_snapshot', {})).toMatchObject({ isError: true, error: { info: { code: 'WINDOWS_DESKTOP_OUTPUT_LIMIT' } } })
-    f.invoke.mockClear().mockRejectedValueOnce(new Error('UIA provider failed'))
-    expect(await f.call('windows_uia_snapshot', {})).toMatchObject({ isError: true })
-    expect(f.invoke).toHaveBeenCalledTimes(1)
-  })
-
   it.each(['A:A', '1:3', 'B2:A1', 'XFE1', 'A1048577', 'Sheet1!A1', '[other.xlsx]A1', 'A0', 'A1; Remove-Item x', 'A1\0', 'A1\n'])('rejects invalid Excel target %j before dispatch', async (range) => {
     const f = await fixture()
     expect(await f.call('windows_excel_read', { ...TARGET, range })).toMatchObject({

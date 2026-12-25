@@ -6,12 +6,15 @@ use std::sync::mpsc::{self, SyncSender};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-use crate::core::validate_session;
+use crate::core::{
+    Action, WindowOp, parse_scroll_direction, parse_scroll_step, parse_window_op, validate_session,
+};
 use crate::types::*;
 
 enum Request {
     Snapshot(SnapshotOptions, SyncSender<SnapshotReply>),
-    Action(String, String, Option<String>, SyncSender<ActionReply>),
+    Action(String, String, Action, SyncSender<ActionReply>),
+    Window(String, WindowOp, SyncSender<ActionReply>),
     Close,
 }
 
@@ -55,16 +58,16 @@ impl UiaSession {
                                 let _caller_gone =
                                     reply.send(state.snapshot(options, Instant::now()).into());
                             }
-                            Request::Action(snapshot, element, value, reply) => {
+                            Request::Action(snapshot, element, action, reply) => {
                                 let _caller_gone = reply.send(
                                     state
-                                        .action(
-                                            &snapshot,
-                                            &element,
-                                            value.as_deref(),
-                                            Instant::now(),
-                                        )
+                                        .action(&snapshot, &element, action, Instant::now())
                                         .into(),
+                                );
+                            }
+                            Request::Window(snapshot, op, reply) => {
+                                let _caller_gone = reply.send(
+                                    state.window_action(&snapshot, op, Instant::now()).into(),
                                 );
                             }
                             Request::Close => break,
@@ -125,12 +128,82 @@ impl UiaSession {
 
     #[napi]
     pub fn invoke(&self, snapshot_id: String, element_id: String) -> ActionReply {
-        self.action(snapshot_id, element_id, None)
+        self.action(snapshot_id, element_id, Action::Invoke)
     }
 
     #[napi]
     pub fn set_value(&self, snapshot_id: String, element_id: String, value: String) -> ActionReply {
-        self.action(snapshot_id, element_id, Some(value))
+        self.action(snapshot_id, element_id, Action::SetValue(value))
+    }
+
+    #[napi]
+    pub fn toggle(&self, snapshot_id: String, element_id: String) -> ActionReply {
+        self.action(snapshot_id, element_id, Action::Toggle)
+    }
+
+    #[napi]
+    pub fn select(&self, snapshot_id: String, element_id: String) -> ActionReply {
+        self.action(snapshot_id, element_id, Action::Select)
+    }
+
+    #[napi]
+    pub fn expand_collapse(
+        &self,
+        snapshot_id: String,
+        element_id: String,
+        expand: bool,
+    ) -> ActionReply {
+        self.action(snapshot_id, element_id, Action::ExpandCollapse(expand))
+    }
+
+    #[napi]
+    pub fn scroll(
+        &self,
+        snapshot_id: String,
+        element_id: String,
+        direction: String,
+        amount: String,
+    ) -> ActionReply {
+        let action = match parse_scroll_direction(&direction)
+            .and_then(|direction| Ok((direction, parse_scroll_step(&amount)?)))
+        {
+            Ok((direction, amount)) => Action::Scroll(direction, amount),
+            Err(error) => return Err(error).into(),
+        };
+        self.action(snapshot_id, element_id, action)
+    }
+
+    #[napi]
+    pub fn window_op(&self, snapshot_id: String, op: String) -> ActionReply {
+        let op = match parse_window_op(&op) {
+            Ok(op) => op,
+            Err(error) => return Err(error).into(),
+        };
+        let Some(sender) = &self.sender else {
+            return Err(failure(
+                "UIA_DISPOSED",
+                "The UI Automation session is closed.",
+            ))
+            .into();
+        };
+        let (reply, response) = mpsc::sync_channel(1);
+        if sender
+            .send(Request::Window(snapshot_id, op, reply))
+            .is_err()
+        {
+            return Err(failure(
+                "UIA_WORKER_FAILED",
+                "The UI Automation MTA thread is unavailable.",
+            ))
+            .into();
+        }
+        response.recv().unwrap_or_else(|_| {
+            Err(failure(
+                "UIA_WORKER_FAILED",
+                "The UI Automation MTA thread exited after a window action was dispatched.",
+            ))
+            .into()
+        })
     }
 
     #[napi]
@@ -146,7 +219,7 @@ impl UiaSession {
 }
 
 impl UiaSession {
-    fn action(&self, snapshot: String, element: String, value: Option<String>) -> ActionReply {
+    fn action(&self, snapshot: String, element: String, action: Action) -> ActionReply {
         let Some(sender) = &self.sender else {
             return Err(failure(
                 "UIA_DISPOSED",
@@ -156,7 +229,7 @@ impl UiaSession {
         };
         let (reply, response) = mpsc::sync_channel(1);
         if sender
-            .send(Request::Action(snapshot, element, value, reply))
+            .send(Request::Action(snapshot, element, action, reply))
             .is_err()
         {
             return Err(failure(

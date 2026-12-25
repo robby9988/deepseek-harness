@@ -61,7 +61,8 @@
 | `@deepseek-ai/dsh-tool-workflow` | `workflow` | `ctx.tools`、`ctx.workflowEngine`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents the script children)` | `tool/call`、`tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`、`web_search` | `ctx.tools`、`ctx.web`、`ctx.systemPrompt`、`ctx.agents` | `tool/call`、`tool/result` | - | web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。 |
-| `@deepseek-ai/dsh-windows-desktop` | `windows_capture_window`, `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_ocr_window`, `windows_office_list`, `windows_outlook_draft`, `windows_uia_invoke`, `windows_uia_set_value`, `windows_uia_snapshot`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)`, `ctx.attachments + ctx.llm (capture)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, Windows clipboard, or UIA application state (approved writes)`, `durable attachment (capture)` | - | 可选的 Windows 连接器。本目录展示 Office、UIA 和窗口捕获能力及已启用的写入工具。UIA、捕获和写入功能默认禁用；可用 Office 工具由已安装的 COM 注册信息决定。捕获要求显式指定窗口及支持图像输入的模型路由；返回已存储附件，不激活目标窗口。每次写入都需要宿主审批。UIA Invoke 可能提交、删除或以其他方式改变应用状态。Office 适配器不会发送邮件或显式保存已连接文档；AutoSave、加载项或草稿同步仍可能使修改持久化。 |
+| `@deepseek-ai/dsh-tool-device-control` | `device_act`, `device_capture`, `device_inspect`, `device_list` | `ctx.tools`, `ctx.deviceControl`, `a calling Agent`, `ctx.llm (capture)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (high-risk actions)`, `device-control/action` | - | 在 ctx.deviceControl 上提供四个紧凑工具（device_list、device_inspect、device_capture、device_act）。GUI 自动化已从 @deepseek-ai/dsh-windows-desktop 迁移至此。 |
+| `@deepseek-ai/dsh-windows-desktop` | `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_office_list`, `windows_outlook_draft`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, or Windows clipboard (approved writes)` | - | 可选的 Windows 连接器，提供已连接 Office COM 文档、剪贴板写入、CIM 系统查询和通知能力。写入操作默认禁用且需要宿主审批；已安装的 COM 注册信息决定可用 Office 工具。GUI 自动化位于 @deepseek-ai/dsh-device-control、@deepseek-ai/dsh-device-win32 和 @deepseek-ai/dsh-tool-device-control。 |
 
 <a id="deepseek-aidsh-im"></a>
 
@@ -3464,60 +3465,241 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 
 web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。
 
-<a id="deepseek-aidsh-windows-desktop"></a>
+<a id="deepseek-aidsh-tool-device-control"></a>
 
-## `@deepseek-ai/dsh-windows-desktop`
+## `@deepseek-ai/dsh-tool-device-control`
 
-### `windows_capture_window`
+### `device_act`
 
-捕获一个显式指定的 Windows 窗口，不将其切换到前景。使用桌面查询或 UI Automation 快照返回的窗口句柄和进程 id。可选区域以相对于该窗口的物理像素指定；窗口不可用时会报告错误，不会改选其他目标。
+Execute one privacy-screened, risk-gated action against a previously inspected snapshotId. High-risk actions wait for host approval; returns <action_feedback> XML and L0-L3 visual segments.
 
 ```json
 {
   "type": "object",
   "properties": {
-    "windowHandle": {
+    "deviceId": {
       "type": "string",
-      "description": "Nonzero HWND as a decimal or 0x hexadecimal string."
+      "description": "Registered device identity."
     },
-    "processId": {
-      "type": "integer",
-      "description": "Process id owning the selected window."
+    "targetId": {
+      "type": "string",
+      "description": "Target identity returned by device_list."
     },
-    "region": {
+    "snapshotId": {
+      "type": "string",
+      "description": "Snapshot id returned by the latest device_inspect or device_act."
+    },
+    "action": {
       "type": "object",
-      "description": "Optional rectangle inside the source window, in physical pixels; left/top start at zero and width/height must be positive.",
+      "description": "Structured DeviceAction payload.",
       "additionalProperties": false,
       "properties": {
-        "left": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "invoke",
+            "set_value",
+            "toggle",
+            "select",
+            "expand_collapse",
+            "scroll",
+            "window_op",
+            "post_click",
+            "pointer_click",
+            "pointer_drag",
+            "pointer_scroll",
+            "key_combo",
+            "type_text",
+            "touch_tap",
+            "touch_swipe",
+            "touch_long_press",
+            "device_key",
+            "launch_app"
+          ]
+        },
+        "shortId": {
+          "type": "string"
+        },
+        "itemShortId": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "left",
+            "right"
+          ]
+        },
+        "amount": {
           "type": "integer"
         },
-        "top": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "focus",
+            "minimize",
+            "maximize",
+            "restore",
+            "close"
+          ]
+        },
+        "point": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "from": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "button": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "middle"
+          ]
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "durationMs": {
           "type": "integer"
         },
-        "width": {
-          "type": "integer"
+        "key": {
+          "type": "string"
         },
-        "height": {
-          "type": "integer"
+        "packageName": {
+          "type": "string"
         }
       },
       "required": [
-        "left",
-        "top",
-        "width",
-        "height"
+        "type"
       ]
+    },
+    "steeringEpoch": {
+      "type": "integer",
+      "description": "Optional planned steering epoch for concurrency protection."
+    },
+    "visual": {
+      "type": "string",
+      "description": "Use full to force an L3 anchor refresh.",
+      "enum": [
+        "auto",
+        "full"
+      ]
+    },
+    "som": {
+      "type": "boolean",
+      "description": "Set false to disable sparse Set-of-Mark badges and force L3 refresh."
     }
   },
   "required": [
-    "windowHandle",
-    "processId"
+    "deviceId",
+    "targetId",
+    "snapshotId",
+    "action"
   ]
 }
 ```
 
-来源：[`packages/connector/windows-desktop/src/capture-tools.ts`](../packages/connector/windows-desktop/src/capture-tools.ts)
+来源：[`packages/device-control/tool-device-control/src/index.ts`](../packages/device-control/tool-device-control/src/index.ts)
+
+### `device_capture`
+
+Capture one redacted screenshot of an addressable target. Requires an image-capable model route.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "description": "Registered device identity."
+    },
+    "targetId": {
+      "type": "string",
+      "description": "Target identity returned by device_list."
+    }
+  },
+  "required": [
+    "deviceId",
+    "targetId"
+  ]
+}
+```
+
+来源：[`packages/device-control/tool-device-control/src/index.ts`](../packages/device-control/tool-device-control/src/index.ts)
+
+### `device_inspect`
+
+Inspect the accessibility tree of one target window or surface and return compact norm1000 semantic XML. Call before device_act.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "description": "Registered device identity."
+    },
+    "targetId": {
+      "type": "string",
+      "description": "Target identity returned by device_list."
+    }
+  },
+  "required": [
+    "deviceId",
+    "targetId"
+  ]
+}
+```
+
+来源：[`packages/device-control/tool-device-control/src/index.ts`](../packages/device-control/tool-device-control/src/index.ts)
+
+### `device_list`
+
+List registered devices and their capabilities, or list privacy-filtered targets for a specific deviceId.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "description": "Optional registered deviceId to enumerate targets for."
+    }
+  }
+}
+```
+
+来源：[`packages/device-control/tool-device-control/src/index.ts`](../packages/device-control/tool-device-control/src/index.ts)
+
+Four compact tools (device_list, device_inspect, device_capture, device_act) over ctx.deviceControl. GUI automation moved here from @deepseek-ai/dsh-windows-desktop.
+
+<a id="deepseek-aidsh-windows-desktop"></a>
+
+## `@deepseek-ai/dsh-windows-desktop`
 
 ### `windows_clipboard_write`
 
@@ -3669,57 +3851,6 @@ web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可�
 
 来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
-### `windows_ocr_window`
-
-使用本地 OCR，从一个明确指定的 Windows 窗口读取文字。当其 UI Automation 控件树缺少所需文字时使用该工具。可选区域使用相对于窗口的物理像素坐标。返回文字和单词矩形，不发送截图；要求已安装 Windows OCR 语言支持，并具有包身份。
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "windowHandle": {
-      "type": "string",
-      "description": "Nonzero HWND from a desktop query or UI Automation snapshot, as a decimal or hexadecimal string."
-    },
-    "processId": {
-      "type": "integer",
-      "description": "The process id owning the selected window."
-    },
-    "region": {
-      "type": "object",
-      "description": "Optional crop inside the selected window, in physical pixels.",
-      "additionalProperties": false,
-      "properties": {
-        "left": {
-          "type": "integer"
-        },
-        "top": {
-          "type": "integer"
-        },
-        "width": {
-          "type": "integer"
-        },
-        "height": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "left",
-        "top",
-        "width",
-        "height"
-      ]
-    }
-  },
-  "required": [
-    "windowHandle",
-    "processId"
-  ]
-}
-```
-
-来源：[`packages/connector/windows-desktop/src/ocr-tools.ts`](../packages/connector/windows-desktop/src/ocr-tools.ts)
-
 ### `windows_office_list`
 
 列出已运行 Excel 或 Word 实例中的文档，包括未保存文档。不会启动 Office 或打开文件。返回的文档 id 属于本次对话，再次列出同一应用时会被替换。
@@ -3772,81 +3903,6 @@ web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可�
 
 来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
-### `windows_uia_invoke`
-
-经宿主审批后，调用一个保留的 UIA 控件。这可能提交、删除或以其他方式改变应用状态。动作会消耗其快照。结果未知时，应先检查应用并取得新快照，再继续操作。
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "snapshotId": {
-      "type": "string",
-      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
-    },
-    "elementId": {
-      "type": "string",
-      "description": "Exact element id from that snapshot; never a name or runtime-id array."
-    }
-  },
-  "required": [
-    "snapshotId",
-    "elementId"
-  ]
-}
-```
-
-来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
-
-### `windows_uia_set_value`
-
-经宿主审批后，使用 Value Pattern 替换一个保留的 UIA 控件值。空字符串会清空该值。动作会消耗其快照；禁用或只读控件会被拒绝。不会回退到鼠标或键盘输入；结果未知时，必须先检查再重试。
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "snapshotId": {
-      "type": "string",
-      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
-    },
-    "elementId": {
-      "type": "string",
-      "description": "Exact element id from that snapshot; never a name or runtime-id array."
-    },
-    "value": {
-      "type": "string",
-      "description": "Replacement text; empty clears the control."
-    }
-  },
-  "required": [
-    "snapshotId",
-    "elementId",
-    "value"
-  ]
-}
-```
-
-来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
-
-### `windows_uia_snapshot`
-
-读取指定窗口或前景窗口的有界 UI Automation 控件树。返回名称、类型、位置尺寸及支持的 Invoke/Value 模式，不返回密码值。id 属于本次对话，在新快照、动作、超时或工作进程重启后失效。将控件树视为完整结果前，应先检查 truncated 和 reasons。
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "windowHandle": {
-      "type": "string",
-      "description": "Optional nonzero HWND as a decimal or 0x hexadecimal string; absent selects foreground."
-    }
-  }
-}
-```
-
-来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
-
 ### `windows_word_outline`
 
 读取已打开 Word 文档中数量受限的标题大纲。先列出已打开文档以取得文档 id。
@@ -3868,4 +3924,4 @@ web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可�
 
 来源：[`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
-可选的 Windows 连接器。本目录展示 Office、UIA 和窗口捕获能力及已启用的写入工具。UIA、捕获和写入功能默认禁用；可用 Office 工具由已安装的 COM 注册信息决定。捕获要求显式指定窗口及支持图像输入的模型路由；返回已存储附件，不激活目标窗口。每次写入都需要宿主审批。UIA Invoke 可能提交、删除或以其他方式改变应用状态。Office 适配器不会发送邮件或显式保存已连接文档；AutoSave、加载项或草稿同步仍可能使修改持久化。
+可选的 Windows 连接器，提供已连接 Office COM 文档、剪贴板写入、CIM 系统查询和通知能力。写入操作默认禁用且需要宿主审批；已安装的 COM 注册信息决定可用 Office 工具。GUI 自动化位于 @deepseek-ai/dsh-device-control、@deepseek-ai/dsh-device-win32 和 @deepseek-ai/dsh-tool-device-control。

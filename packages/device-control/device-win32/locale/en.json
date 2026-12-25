@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Windows 11 device provider",
+    "description": "Registers the local Windows 11 provider on ctx.deviceControl with isolated UIA, WGC capture, OCR, controlled input, and capture-excluded overlay workers."
+  }
+}

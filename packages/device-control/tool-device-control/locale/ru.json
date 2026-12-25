@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Инструменты управления устройствами",
+    "description": "Предоставляет device_list, device_inspect, device_capture и device_act через ctx.deviceControl с проверкой модальности изображений и отображением обратной связи L0-L3."
+  }
+}

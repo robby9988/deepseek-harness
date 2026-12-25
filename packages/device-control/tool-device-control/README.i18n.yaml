@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/device-control/tool-device-control/README.md
+/:
+  en: 91507cf078adff42
+  zh: b00717cc0a0832c3
+/deepseek-ai-dsh-tool-device-control:
+  en: fd23e7ccf64da572
+  zh: 3e58c3d4c1d4677c
+/deepseek-ai-dsh-tool-device-control/summary:
+  en: 21ad56e5c07f3319
+  zh: d2314a9cd0dae229
+/deepseek-ai-dsh-tool-device-control/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 3f32246b8cdaaea1
+/deepseek-ai-dsh-tool-device-control/use-this-package:
+  en: 1d75a89fc65aa105
+  zh: 12818be0abd95a58
+/deepseek-ai-dsh-tool-device-control/understand-the-implementation:
+  en: 4563f06e8833a125
+  zh: c619442d39e3beb9
+/deepseek-ai-dsh-tool-device-control/further-exploration:
+  en: 9e045a1d7682a6c5
+  zh: 9651f0180965407a
+/deepseek-ai-dsh-tool-device-control/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-tool-device-control/model-experience/installed-device-control-tools:
+  en: 242ddcfe0bba103e
+  zh: 7912e69b09be43ef
+/deepseek-ai-dsh-tool-device-control/model-experience/installed-device-control-tools/what-the-model-sees:
+  en: 38f520a9ea58732a
+  zh: 393d269bf4915476
+/deepseek-ai-dsh-tool-device-control/model-experience/installed-device-control-tools/token-effect:
+  en: 8129a970f1328e7a
+  zh: 5ec22050fa1ef3ea
+/deepseek-ai-dsh-tool-device-control/model-experience/installed-device-control-tools/kv-cache-effect:
+  en: 77c9d1861f463da6
+  zh: 531c87baeb2e7b21
+/deepseek-ai-dsh-tool-device-control/known-limitations-and-deferred-work:
+  en: 565dae3caba15d70
+  zh: 857fe0e72bf19a1a
+/deepseek-ai-dsh-tool-device-control/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 8ec3e73528ddb1a6

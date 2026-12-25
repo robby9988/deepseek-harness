@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Fournisseur de périphérique Windows 11",
+    "description": "Enregistre le fournisseur local Windows 11 sur ctx.deviceControl avec des processus isolés pour UIA, la capture WGC, l’OCR, les entrées contrôlées et la superposition exclue de capture."
+  }
+}
