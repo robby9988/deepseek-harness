@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
+use crate::burst::BurstConfig;
 use crate::capture::*;
+use crate::som::{DARK_BGRA, SomBadge, SomTheme, WHITE_BGRA};
 
 fn options() -> CaptureOptions {
     CaptureOptions {
@@ -12,6 +14,10 @@ fn options() -> CaptureOptions {
         max_dimension: 8_192.0,
         max_image_bytes: 4_000_000.0,
         timeout_ms: 5_000.0,
+        mask_rects: None,
+        som_badges: None,
+        som_theme: None,
+        som_max_badges: None,
     }
 }
 
@@ -281,4 +287,221 @@ fn deadline_rejects_the_exact_boundary_and_preserves_the_remaining_budget() {
         "TIMEOUT",
     );
     rejected(deadline.remaining(now + Duration::from_secs(1)), "TIMEOUT");
+}
+
+fn region(left: f64, top: f64, width: f64, height: f64) -> CaptureRegionInput {
+    CaptureRegionInput {
+        left,
+        top,
+        width,
+        height,
+    }
+}
+
+fn badge(label: &str) -> SomBadgeInput {
+    SomBadgeInput {
+        left: 1.0,
+        top: 2.0,
+        width: 30.0,
+        height: 12.0,
+        label: label.to_owned(),
+    }
+}
+
+#[test]
+fn overlays_validate_rectangles_labels_theme_and_cap() {
+    let overlays = validate_overlays(None, None, None, None).unwrap();
+    assert_eq!(
+        (overlays.masks.len(), overlays.badges.len(), overlays.theme, overlays.max_badges),
+        (0, 0, SomTheme::Day, 40)
+    );
+    assert!(!overlays.has_masks());
+
+    let mut input = options();
+    input.mask_rects = Some(vec![region(0.0, 0.0, 1.0, 1.0), region(10.5, 0.0, 1.0, 1.0)]);
+    rejected(validate_options(&input), "INVALID_ARGUMENT");
+    for invalid in [region(-1.0, 0.0, 1.0, 1.0), region(0.0, 0.0, 0.0, 1.0), region(0.0, 0.0, 1.0, f64::NAN)] {
+        input.mask_rects = Some(vec![invalid]);
+        rejected(validate_options(&input), "INVALID_ARGUMENT");
+    }
+    input.mask_rects = Some(vec![region(0.0, 0.0, 1.0, 1.0); MAX_OVERLAYS as usize + 1]);
+    rejected(validate_options(&input), "INVALID_ARGUMENT");
+    input.mask_rects = Some(vec![region(0.0, 0.0, 1.0, 1.0); MAX_OVERLAYS as usize]);
+    assert!(validate_options(&input).is_ok());
+
+    for invalid in ["", "12345", "a b", "标签", "x;", "with\ttab"] {
+        input.som_badges = Some(vec![badge(invalid)]);
+        rejected(validate_options(&input), "INVALID_ARGUMENT");
+    }
+    for valid in ["1", "40", "v1", "+2m", "A/B", "50%"] {
+        input.som_badges = Some(vec![badge(valid)]);
+        let overlays = validate_options(&input).unwrap().overlays;
+        assert_eq!(overlays.badges[0].label, valid);
+    }
+    input.som_theme = Some("dusk".to_owned());
+    rejected(validate_options(&input), "INVALID_ARGUMENT");
+    input.som_theme = Some("night".to_owned());
+    assert_eq!(validate_options(&input).unwrap().overlays.theme, SomTheme::Night);
+    for invalid in [-1.0, 257.0, 2.5, f64::NAN] {
+        input.som_max_badges = Some(invalid);
+        rejected(validate_options(&input), "INVALID_ARGUMENT");
+    }
+    input.som_max_badges = Some(256.0);
+    assert_eq!(validate_options(&input).unwrap().overlays.max_badges, 256);
+    input.som_max_badges = Some(0.0);
+    assert_eq!(validate_options(&input).unwrap().overlays.max_badges, 0);
+}
+
+#[test]
+fn overlays_crop_to_the_requested_region_and_paint_masks_before_badges() {
+    let masks = |regions: &[(u32, u32, u32, u32)]| {
+        regions
+            .iter()
+            .map(|(left, top, width, height)| CaptureRegion {
+                left: *left,
+                top: *top,
+                width: *width,
+                height: *height,
+            })
+            .collect()
+    };
+    let overlays = Overlays {
+        masks: masks(&[(0, 0, 10, 10), (5, 5, 10, 10), (100, 100, 5, 5)]),
+        badges: vec![
+            SomBadge {
+                rect: CaptureRegion { left: 12, top: 12, width: 4, height: 4 },
+                label: "1".to_owned(),
+            },
+            SomBadge {
+                rect: CaptureRegion { left: 0, top: 0, width: 2, height: 2 },
+                label: "2".to_owned(),
+            },
+        ],
+        theme: SomTheme::Night,
+        max_badges: 40,
+    };
+    let region = CaptureRegion { left: 10, top: 10, width: 20, height: 20 };
+    let shifted = overlays.shifted(&region);
+    // The first mask only touches the crop edge, the second clips to its visible half, the third lies outside.
+    assert_eq!(shifted.masks, masks(&[(0, 0, 5, 5)]));
+    assert_eq!(shifted.badges.len(), 1);
+    assert_eq!(shifted.badges[0].rect, CaptureRegion { left: 2, top: 2, width: 4, height: 4 });
+    assert_eq!(shifted.theme, SomTheme::Night);
+
+    let mut pixels = vec![0x7Fu8; 20 * 20 * 4];
+    shifted.paint(&mut pixels, 20, 20);
+    let pixel = |x: u32, y: u32| -> [u8; 4] {
+        <[u8; 4]>::try_from(&pixels[((y * 20 + x) * 4) as usize..((y * 20 + x) * 4 + 4) as usize]).unwrap()
+    };
+    assert_eq!(pixel(0, 0), DARK_BGRA, "the clipped mask paints its visible half");
+    assert_eq!(pixel(15, 15), [0x7F; 4], "pixels beyond the mask and badge stay untouched");
+    assert_eq!(pixel(2, 2), WHITE_BGRA, "the badge border stays visible over the mask");
+    assert_eq!(pixel(3, 3), SomTheme::Night.accent());
+    assert_eq!(pixel(0, 15), [0x7F; 4], "the badge outside the crop is never drawn");
+}
+
+#[test]
+fn burst_options_validate_timing_limits_and_the_previous_end_hash() {
+    let mut input = BurstOptions {
+        window_handle: "0x123".to_owned(),
+        process_id: 42.0,
+        max_observe_ms: 2_000.0,
+        quiet_ms: 300.0,
+        max_frame_pixels: 16_000_000.0,
+        max_image_pixels: 8_000_000.0,
+        max_dimension: 8_192.0,
+        max_image_bytes: 4_000_000.0,
+        prev_end_hash: None,
+        min_keyframe_gap_ms: None,
+        max_keyframes: None,
+        min_dirty_ratio: None,
+        max_aligned_hamming: None,
+        has_previous_anchor: None,
+        mask_rects: None,
+        som_badges: None,
+        som_theme: None,
+        som_max_badges: None,
+    };
+    let request = validate_burst_options(&input).unwrap();
+    assert_eq!((request.handle, request.process_id), (0x123, 42));
+    assert_eq!((request.max_observe_ms, request.quiet_ms), (2_000, 300));
+    assert_eq!(request.config, BurstConfig::default());
+    assert!(!request.has_previous_anchor);
+    assert_eq!(
+        (request.overlays.masks.len(), request.overlays.theme, request.overlays.max_badges),
+        (0, SomTheme::Day, 40)
+    );
+
+    for (observe, quiet) in [(300.0, 300.0), (299.0, 300.0), (0.0, 1.0), (2_000.5, 300.0)] {
+        input.max_observe_ms = observe;
+        input.quiet_ms = quiet;
+        rejected(validate_burst_options(&input), "INVALID_ARGUMENT");
+    }
+    input.max_observe_ms = 2_000.0;
+    input.quiet_ms = 300.0;
+    input.process_id = 0.0;
+    rejected(validate_burst_options(&input), "INVALID_ARGUMENT");
+    input.process_id = 42.0;
+    for invalid in ["", "0123456789abcde", "0123456789abcdef0", "0123456789ABCDEF", "0123456789abcdeg"] {
+        input.prev_end_hash = Some(invalid.to_owned());
+        rejected(validate_burst_options(&input), "INVALID_ARGUMENT");
+    }
+    input.prev_end_hash = Some("0123456789abcdef".to_owned());
+    let request = validate_burst_options(&input).unwrap();
+    assert_eq!(request.config.prev_end_hash, Some(0x0123_4567_89ab_cdef));
+    assert!(request.has_previous_anchor);
+    input.has_previous_anchor = Some(false);
+    input.min_keyframe_gap_ms = Some(120.0);
+    input.max_keyframes = Some(12.0);
+    input.min_dirty_ratio = Some(0.025);
+    input.max_aligned_hamming = Some(6.0);
+    let tuned = validate_burst_options(&input).unwrap();
+    assert!(!tuned.has_previous_anchor);
+    assert_eq!(tuned.config.min_keyframe_gap_ms, 120);
+    assert_eq!(tuned.config.max_keyframes, 12);
+    assert!((tuned.config.min_dirty_ratio - 2.5).abs() < 0.0001);
+    assert_eq!(tuned.config.max_aligned_hamming, 6);
+    for invalid in [-1.0, 60_001.0, 1.5, f64::NAN] {
+        input.min_keyframe_gap_ms = Some(invalid);
+        rejected(validate_burst_options(&input), "INVALID_ARGUMENT");
+    }
+    input.min_keyframe_gap_ms = None;
+    for invalid in [0.0, 33.0, 1.5, f64::NAN] {
+        input.max_keyframes = Some(invalid);
+        rejected(validate_burst_options(&input), "INVALID_ARGUMENT");
+    }
+    input.max_keyframes = None;
+    for invalid in [-0.01, 1.01, f64::NAN, f64::INFINITY] {
+        input.min_dirty_ratio = Some(invalid);
+        rejected(validate_burst_options(&input), "INVALID_ARGUMENT");
+    }
+    input.min_dirty_ratio = Some(0.0);
+    assert_eq!(validate_burst_options(&input).unwrap().config.min_dirty_ratio, 0.0);
+    input.min_dirty_ratio = Some(1.0);
+    assert_eq!(validate_burst_options(&input).unwrap().config.min_dirty_ratio, 100.0);
+    input.min_dirty_ratio = None;
+    for invalid in [-1.0, 65.0, 0.5, f64::NAN] {
+        input.max_aligned_hamming = Some(invalid);
+        rejected(validate_burst_options(&input), "INVALID_ARGUMENT");
+    }
+    input.max_aligned_hamming = None;
+    input.mask_rects = Some(vec![region(0.0, 0.0, 4.0, 4.0)]);
+    input.som_theme = Some("night".to_owned());
+    let request = validate_burst_options(&input).unwrap();
+    assert!(request.overlays.has_masks());
+    assert_eq!(request.overlays.theme, SomTheme::Night);
+}
+#[test]
+fn frame_crop_maps_window_relative_overlays_onto_the_captured_frame() {
+    let full = CaptureRegion { left: 0, top: 0, width: 1046, height: 693 };
+    // A 1060x700 window rectangle hides 7px borders left, right, and below the 1046x693 frame.
+    let crop = frame_crop(1060, 700, &full, 1046, 693);
+    assert_eq!(crop, CaptureRegion { left: 7, top: 0, width: 1046, height: 693 });
+    let region = CaptureRegion { left: 10, top: 20, width: 100, height: 50 };
+    assert_eq!(frame_crop(1060, 700, &region, 1046, 693), CaptureRegion { left: 17, top: 20, width: 100, height: 50 });
+    // A frame larger than or equal to the rectangle starts at the window origin.
+    assert_eq!(frame_crop(100, 100, &region, 100, 100), region);
+    assert_eq!(frame_crop(100, 100, &region, 120, 130), region);
+    // An odd difference keeps the extra pixel below the frame.
+    assert_eq!(frame_crop(101, 100, &full, 100, 100), CaptureRegion { left: 0, top: 0, width: 1046, height: 693 });
 }

@@ -31,7 +31,7 @@ pub struct UiaFailure {
 }
 
 #[cfg_attr(not(test), napi(object))]
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct UiaBounds {
     pub left: i32,
     pub top: i32,
@@ -55,6 +55,8 @@ pub struct UiaNode {
     pub password: bool,
     pub bounds: UiaBounds,
     pub patterns: Vec<String>,
+    /// Comma-separated pattern state tokens; always empty for password controls.
+    pub state: String,
 }
 
 #[cfg_attr(not(test), napi(object))]
@@ -67,6 +69,10 @@ pub struct UiaSnapshot {
     pub nodes: Vec<UiaNode>,
     pub truncated: bool,
     pub reasons: Vec<String>,
+    /// Physical bounding rectangle of the top-level window element.
+    pub window_bounds: UiaBounds,
+    /// Window-relative pixel rectangles of every password control, clamped to the window bounds.
+    pub sensitive_rects: Vec<UiaBounds>,
 }
 
 #[cfg_attr(not(test), napi(object))]

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +11,8 @@ const windowsOnly = process.platform === 'win32' ? false : 'Requires Windows Gra
 const fixturePath = process.env.DSH_UIA_TEST_FIXTURE;
 const fixtureOnly = windowsOnly || (!fixturePath && 'Set DSH_UIA_TEST_FIXTURE to the owned Win32 fixture.');
 
-function native(operation, args, timeoutMs = 20_000) {
+/** Runs one native operation in a fresh driver process; `onStarted` fires once the driver begins the operation. */
+function native(operation, args, timeoutMs = 20_000, onStarted = () => {}) {
   const driver = fileURLToPath(new URL('./fixtures/capture-driver.mjs', import.meta.url));
   const addon = fileURLToPath(new URL(`../packages/win32-${process.arch}/bin/uia.node`, import.meta.url));
   const child = spawn(process.execPath, [driver, addon], {
@@ -40,6 +43,7 @@ function native(operation, args, timeoutMs = 20_000) {
       if (message?.phase === 'started' && !started && !received) {
         started = true;
         deadline('operation', timeoutMs);
+        onStarted();
         return;
       }
       if (!started || received || (message?.phase !== 'result' && message?.phase !== 'error')) {
@@ -187,6 +191,17 @@ async function ownedFixture(t) {
       assert.equal(value.ok, true, `Fixture command ${command} failed.`);
       return value;
     },
+    /** Writes a command and resolves with the first later message carrying `event`. */
+    async signal(command, event) {
+      const reply = (async () => {
+        for (;;) {
+          const value = await next();
+          if (value.event === event) return value;
+        }
+      })();
+      child.stdin.write(`${command}\n`);
+      return reply;
+    },
   };
 }
 
@@ -270,5 +285,203 @@ test('WGC captures only the owned window, preserves crops and refuses protected 
     assert.notEqual(state.affinity, 0);
     try { failed(await native('captureWindow', options(fixture)), 'CAPTURE_ACCESS_DENIED'); }
     finally { await fixture.command('unprotect'); }
+  });
+});
+
+const DARK = Buffer.from([0x0B, 0x0D, 0x11, 0xFF]);
+const KLEIN_BLUE = Buffer.from([0x00, 0x2F, 0xA7, 0xFF]);
+const MECHA_RED = Buffer.from([0xE6, 0x2E, 0x2D, 0xFF]);
+const WHITE = Buffer.from([0xFF, 0xFF, 0xFF, 0xFF]);
+
+function pixelAt(decoded, x, y) {
+  const offset = (y * decoded.width + x) * 4;
+  return decoded.pixels.subarray(offset, offset + 4);
+}
+
+function countColor(decoded, color) {
+  let count = 0;
+  for (let offset = 0; offset < decoded.pixels.length; offset += 4) {
+    if (decoded.pixels[offset] === color[0] && decoded.pixels[offset + 1] === color[1]
+      && decoded.pixels[offset + 2] === color[2] && decoded.pixels[offset + 3] === color[3]) count += 1;
+  }
+  return count;
+}
+
+function assertMasked(decoded, rect, label) {
+  for (let y = rect.top; y < rect.top + rect.height; y += 1) {
+    for (let x = rect.left; x < rect.left + rect.width; x += 1) {
+      assert.ok(pixelAt(decoded, x, y).equals(DARK), `${label} pixel (${x}, ${y}) must be #0B0D11, got ${pixelAt(decoded, x, y)}`);
+    }
+  }
+}
+
+/** A successful burst may legitimately omit the PNG for a static layout. */
+function burstValue(reply) {
+  assert.equal(reply.error, undefined, JSON.stringify(reply.error));
+  assert.ok(reply.value);
+  return reply.value;
+}
+
+function burstOptions(fixture, extra = {}) {
+  return {
+    windowHandle: fixture.windowHandle, processId: fixture.processId,
+    maxObserveMs: 1_500, quietMs: 400,
+    maxFramePixels: 16_000_000, maxImagePixels: 8_000_000, maxDimension: 8_192, maxImageBytes: 4_000_000,
+    ...extra,
+  };
+}
+
+test('captureWindow masks exact window-relative pixels and draws sparse badges', { skip: fixtureOnly, timeout: 300_000 }, async t => {
+  const fixture = await ownedFixture(t);
+  const plain = succeeded(await native('captureWindow', options(fixture)));
+  const decoded = decodePng(plain.png);
+  assert.equal(decoded.width, plain.sourceWidth);
+  // DWM omits the invisible resize borders: the missing width splits into two sides and the height keeps the bottom.
+  const side = fixture.windowSize.width - plain.sourceWidth;
+  assert.ok(side >= 0 && side % 2 === 0, `window ${fixture.windowSize.width}px vs frame ${plain.sourceWidth}px`);
+  assert.equal(fixture.windowSize.height - plain.sourceHeight, side / 2);
+  const inset = side / 2;
+
+  await t.test('paints every masked pixel #0B0D11 and leaves everything else untouched', async () => {
+    const mask = { left: 40, top: 60, width: 80, height: 50 };
+    const masked = succeeded(await native('captureWindow', options(fixture, { maskRects: [mask] })));
+    const md = decodePng(masked.png);
+    assert.equal(md.width, decoded.width);
+    const frameRect = { left: mask.left - inset, top: mask.top, width: mask.width, height: mask.height };
+    assertMasked(md, frameRect, 'mask');
+    let compared = 0;
+    for (let y = 0; y < md.height; y += 7) {
+      for (let x = 0; x < md.width; x += 5) {
+        const inside = x >= frameRect.left && x < frameRect.left + frameRect.width && y >= frameRect.top && y < frameRect.top + frameRect.height;
+        if (inside) continue;
+        assert.ok(pixelAt(md, x, y).equals(pixelAt(decoded, x, y)), `unmasked pixel (${x}, ${y}) changed`);
+        compared += 1;
+      }
+    }
+    assert.ok(compared > 1_000);
+    assert.ok(countColor(decoded, DARK) < countColor(md, DARK));
+  });
+
+  await t.test('masks the UIA password rectangle without exposing its value', async () => {
+    const require = createRequire(import.meta.url);
+    const { UiaSession } = require(fileURLToPath(new URL(`../packages/win32-${process.arch}/bin/uia.node`, import.meta.url)));
+    const api = new UiaSession(randomUUID(), { connectionTimeoutMs: 1_000, transactionTimeoutMs: 3_000, snapshotTtlMs: 30_000 });
+    t.after(() => api.close());
+    const reply = api.snapshot({ windowHandle: fixture.windowHandle, maxNodes: 500, maxScanNodes: 2_000, maxDepth: 16, maxTextChars: 4_096, maxResultBytes: 1_000_000 });
+    assert.equal(reply.error, undefined, JSON.stringify(reply.error));
+    const [sensitive] = reply.value.sensitiveRects;
+    assert.ok(sensitive && sensitive.width > 0 && sensitive.height > 0);
+    assert.equal(reply.value.nodes.find((node) => node.automationId === '106').state, '');
+    const masked = succeeded(await native('captureWindow', options(fixture, { maskRects: reply.value.sensitiveRects })));
+    const md = decodePng(masked.png);
+    assertMasked(md, { left: sensitive.left - inset, top: sensitive.top, width: sensitive.width, height: sensitive.height }, 'sensitive');
+    assert.ok(Math.abs(sensitive.width - 260) <= 2 && Math.abs(sensitive.height - 26) <= 2, JSON.stringify(sensitive));
+  });
+
+  await t.test('draws Klein Blue and Mecha Red pills with white digits', async () => {
+    const badge = { left: 10, top: 10, width: 200, height: 120, label: '1' };
+    const day = decodePng(succeeded(await native('captureWindow', options(fixture, { somBadges: [badge], somTheme: 'day' }))).png);
+    const klein = countColor(day, KLEIN_BLUE);
+    assert.ok(klein > 20, `Klein Blue pixels: ${klein}`);
+    assert.ok(countColor(day, WHITE) > 40, 'white border and digit pixels');
+    assert.equal(countColor(day, MECHA_RED), 0);
+    const night = decodePng(succeeded(await native('captureWindow', options(fixture, { somBadges: [badge], somTheme: 'night' }))).png);
+    assert.ok(countColor(night, MECHA_RED) > 20);
+    assert.equal(countColor(night, KLEIN_BLUE), 0);
+    const capped = decodePng(succeeded(await native('captureWindow', options(fixture, { somBadges: [badge], somMaxBadges: 0 }))).png);
+    assert.equal(countColor(capped, KLEIN_BLUE), 0);
+    assert.equal(countColor(capped, MECHA_RED), 0);
+    // The pill anchors at the target's top-left corner in frame coordinates.
+    const pill = { left: badge.left - inset, top: badge.top };
+    assert.ok(pixelAt(day, pill.left, pill.top).equals(WHITE), 'pill border at the target corner');
+    assert.ok(pixelAt(day, pill.left + 1, pill.top + 1).equals(KLEIN_BLUE), 'pill accent');
+  });
+
+  await t.test('rejects invalid overlays before touching the window', async () => {
+    failed(await native('captureWindow', options(fixture, { somTheme: 'dusk' })), 'CAPTURE_INVALID_ARGUMENT');
+    failed(await native('captureWindow', options(fixture, { somBadges: [{ left: 0, top: 0, width: 10, height: 10, label: '12345' }] })), 'CAPTURE_INVALID_ARGUMENT');
+    failed(await native('captureWindow', options(fixture, { somBadges: [{ left: 0, top: 0, width: 10, height: 10, label: 'a b' }] })), 'CAPTURE_INVALID_ARGUMENT');
+    failed(await native('captureWindow', options(fixture, { somMaxBadges: 41 })), 'CAPTURE_INVALID_ARGUMENT');
+    failed(await native('captureWindow', options(fixture, { maskRects: [{ left: 0, top: 0, width: 0, height: 10 }] })), 'CAPTURE_INVALID_ARGUMENT');
+    failed(await native('captureWindow', options(fixture, { maskRects: [{ left: 1.5, top: 0, width: 10, height: 10 }] })), 'CAPTURE_INVALID_ARGUMENT');
+  });
+
+  await t.test('refuses masked pixels when the window moves under the masks', async () => {
+    let jittered;
+    const reply = await native('captureWindow', options(fixture, { maskRects: [{ left: 40, top: 60, width: 80, height: 50 }] }), 20_000, () => {
+      jittered = fixture.signal('jitter', 'jittered');
+    });
+    failed(reply, 'CAPTURE_TOCTOU_RETRY_REQUIRED');
+    assert.ok(jittered, 'the jitter started with the capture');
+    await jittered;
+    await fixture.command('capture-state');
+    // Without masks the same drift is captured normally.
+    succeeded(await native('captureWindow', options(fixture)));
+  });
+});
+
+test('captureBurst fuses static, aligned, drifted, and changing windows', { skip: fixtureOnly, timeout: 300_000 }, async t => {
+  const fixture = await ownedFixture(t);
+
+  await t.test('a static window yields no image and a reusable end hash', async () => {
+    const still = burstValue(await native('captureBurst', burstOptions(fixture)));
+    assert.equal(still.layout, 'static');
+    assert.equal(still.dirtyPct, 0);
+    assert.equal(still.png, undefined);
+    assert.equal(still.quiet, true);
+    assert.equal(still.seamContinuity, 'initial');
+    assert.deepEqual(still.dirtyBoxes, []);
+    assert.match(still.endHash, /^[0-9a-f]{16}$/);
+    assert.ok(still.keyframesCaptured >= 1);
+    assert.equal(still.anchorWidth, still.sourceWidth);
+    assert.equal(still.anchorHeight, still.sourceHeight);
+    assert.ok(still.observedMs >= 400 && still.observedMs < 1_500);
+    const aligned = burstValue(await native('captureBurst', burstOptions(fixture, { prevEndHash: still.endHash })));
+    assert.equal(aligned.seamContinuity, 'aligned');
+    assert.equal(aligned.layout, 'static');
+    assert.equal(aligned.png, undefined);
+    assert.equal(aligned.endHash, still.endHash);
+  });
+
+  await t.test('a mismatched previous hash is reported as external drift and keeps the anchor', async () => {
+    const drifted = burstValue(await native('captureBurst', burstOptions(fixture, { prevEndHash: 'ffffffffffffffff' })));
+    assert.equal(drifted.seamContinuity, 'external_drift_detected');
+    assert.equal(drifted.layout, 'anchor_with_roi_strip');
+    assert.equal(drifted.dirtyPct, 0);
+    assert.ok(Buffer.isBuffer(drifted.png));
+    const decoded = decodePng(drifted.png);
+    assert.equal(decoded.width, drifted.anchorWidth);
+    assert.equal(decoded.height, drifted.anchorHeight);
+    assert.deepEqual(drifted.dirtyBoxes, []);
+  });
+
+  await t.test('a real repaint produces dirty tiles, boxes, and an anchored composite', async () => {
+    let animated;
+    const dynamic = burstValue(await native('captureBurst', burstOptions(fixture, { maxObserveMs: 4_000, quietMs: 600 }), 30_000, () => {
+      animated = fixture.signal('animate', 'animated');
+    }));
+    assert.ok(animated, 'the repaint started with the observation');
+    await animated;
+    assert.ok(dynamic.dirtyPct > 0 && dynamic.dirtyPct <= 100, `dirtyPct ${dynamic.dirtyPct}`);
+    assert.ok(dynamic.dirtyBoxes.length > 0);
+    for (const box of dynamic.dirtyBoxes) {
+      assert.ok(box.width > 0 && box.height > 0 && box.left + box.width <= dynamic.sourceWidth && box.top + box.height <= dynamic.sourceHeight);
+    }
+    assert.equal(dynamic.quiet, true);
+    assert.equal(dynamic.layout, 'anchor_with_roi_strip');
+    assert.ok(dynamic.keyframesCaptured >= 2);
+    assert.match(dynamic.endHash, /^[0-9a-f]{16}$/);
+    assert.ok(Buffer.isBuffer(dynamic.png));
+    const decoded = decodePng(dynamic.png);
+    assert.ok(decoded.width >= dynamic.anchorWidth, `composite ${decoded.width}px must hold the ${dynamic.anchorWidth}px anchor`);
+    assert.ok(decoded.height >= dynamic.anchorHeight + 16, `composite ${decoded.height}px vs anchor ${dynamic.anchorHeight}px`);
+    assert.ok(decoded.width <= 8_192 && decoded.width * decoded.height <= 8_000_000);
+    assert.ok(dynamic.observedMs >= 600 && dynamic.observedMs < 4_000, `observedMs ${dynamic.observedMs}`);
+  });
+
+  await t.test('validates the observation window and the previous hash', async () => {
+    failed(await native('captureBurst', burstOptions(fixture, { maxObserveMs: 100, quietMs: 200 })), 'CAPTURE_INVALID_ARGUMENT');
+    failed(await native('captureBurst', burstOptions(fixture, { prevEndHash: '0123456789ABCDEG' })), 'CAPTURE_INVALID_ARGUMENT');
+    failed(await native('captureBurst', burstOptions(fixture, { quietMs: 0 })), 'CAPTURE_INVALID_ARGUMENT');
   });
 });

@@ -20,6 +20,7 @@ process.once('message', request => {
       switch (request.operation) {
         case 'captureSupported': reply({ phase: 'result', value: api.captureSupported() }); break;
         case 'captureWindow': reply({ phase: 'result', value: api.captureWindow(request.args) }); break;
+        case 'captureBurst': reply({ phase: 'result', value: api.captureBurst(request.args) }); break;
         default: throw new Error('Unsupported capture test operation.');
       }
     } catch (error) {

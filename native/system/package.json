@@ -26,7 +26,8 @@
     "release:verify-packed-install": "node ./scripts/verify-packed-install.mjs",
     "build:test-uia": "node ./scripts/build-test-uia.mjs",
     "test:uia": "node --test ./test/uia-native.test.js",
-    "test:capture": "node --test ./test/capture-native.test.js"
+    "test:capture": "node --test ./test/capture-native.test.js",
+    "test:input-overlay": "node --test ./test/input-overlay-native.test.js"
   },
   "devDependencies": {
     "@deepseek-ai/node-addon-system": "workspace:~",

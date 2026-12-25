@@ -1,6 +1,6 @@
 # Windows UI Automation
 
-This reference defines the native `@deepseek-ai/node-addon-system/uia` capability. It supports bounded control inspection and explicit Invoke/SetValue operations on Windows x64 and arm64. The entry resolves a precompiled `uia.node` from its matching optional platform package; importing it does not load the addon. There is no installation-time compiler, third-party driver, or fallback to a different control mechanism.
+This reference defines the native `@deepseek-ai/node-addon-system/uia` capability. It supports bounded control inspection and explicit Invoke, SetValue, Toggle, Select, ExpandCollapse, Scroll, and Window operations on Windows x64 and arm64. The entry resolves a precompiled `uia.node` from its matching optional platform package; importing it does not load the addon. There is no installation-time compiler, third-party driver, or fallback to a different control mechanism.
 
 ## Session ownership
 
@@ -10,11 +10,15 @@ All methods are synchronous. UIA connection and transaction timeouts bound provi
 
 ## Bounded reads and retained targets
 
-`snapshot()` selects an explicit window handle or the foreground window. It applies separate limits to returned nodes, scanned nodes, tree depth, text length, and serialized result bytes. The result carries a canonical window handle, process identity, node identities, and explicit truncation reasons. Control descriptions expose supported Invoke/Value patterns; password values are not read.
+`snapshot()` selects an explicit window handle or the foreground window. It applies separate limits to returned nodes, scanned nodes, tree depth, text length, and serialized result bytes. The result carries a canonical window handle, process identity, node identities, and explicit truncation reasons. Control descriptions expose the supported `invoke`, `value`, `toggle`, `selection`, `expand_collapse`, `scroll`, and `window` patterns; `selection` means SelectionItem, the pattern `select()` acts on. Password values are not read.
+
+Each node carries `state`, a comma-separated list of the pattern states its control currently reports: `toggle=on`, `toggle=off`, or `toggle=mixed`; `selected`; `expanded`, `collapsed`, or `partially_expanded`; `hscroll` and `vscroll`; and `maximized`, `minimized`, or `normal`. A password control always reports an empty `state`. The snapshot also carries `windowBounds`, the top-level window's physical pixel rectangle, and `sensitiveRects`, the window-relative physical pixel rectangles of every password control clamped to the window. All coordinates are physical pixels: the native layer rescales the DPI-virtualized coordinates this host process receives, so `sensitiveRects` align with a captured frame of the same window.
 
 Each successful read replaces the session's retained snapshot. Snapshot and element identities belong to that session and expire after its configured lifetime. An action accepts only a retained element, checks its window and process, and revalidates its ancestry. The native state consumes the snapshot before attempting the operation, including an operation that fails. Callers must read again before the next action.
 
-`invoke()` uses InvokePattern. `setValue()` uses a writable ValuePattern and accepts an empty string to clear a control. Disabled controls, unsupported patterns, read-only values, stale identities, and unavailable elements fail explicitly. The native layer does not inject mouse or keyboard input, elevate privileges, approve actions, or retry an uncertain write. A lost helper response cannot prove that an action did not occur; its supervisor must report an unknown outcome before another action is attempted.
+`invoke()` uses InvokePattern. `setValue()` uses a writable ValuePattern and accepts an empty string to clear a control. `toggle()` uses TogglePattern, `select()` uses SelectionItemPattern, and `expandCollapse()` uses ExpandCollapsePattern to expand or collapse its control. `scroll()` uses ScrollPattern with a `direction` of `up`, `down`, `left`, or `right` and an `amount` of `small` or `large`, which maps to the pattern's small or large decrement or increment. Disabled controls, unsupported patterns, read-only values, stale identities, and unavailable elements fail explicitly. The native layer does not inject mouse or keyboard input, elevate privileges, approve actions, or retry an uncertain write. A lost helper response cannot prove that an action did not occur; its supervisor must report an unknown outcome before another action is attempted.
+
+`windowOp()` acts on the snapshot's window instead of an element and consumes the snapshot the same way. `minimize`, `maximize`, and `restore` use WindowPattern; `close` uses WindowPattern's Close. `focus` is the one operation that changes the foreground window: it calls SetForegroundWindow explicitly and fails with `UIA_OPERATION_FAILED` when Windows refuses, never activating the window implicitly. An addon built before these operations existed reports `UIA_UNAVAILABLE` for them while `snapshot()`, `invoke()`, and `setValue()` keep working.
 
 ## Verification
 

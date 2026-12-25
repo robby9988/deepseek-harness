@@ -26,6 +26,14 @@
       "types": "./lib/capture.d.ts",
       "default": "./lib/capture.js"
     },
+    "./input": {
+      "types": "./lib/input.d.ts",
+      "default": "./lib/input.js"
+    },
+    "./overlay": {
+      "types": "./lib/overlay.d.ts",
+      "default": "./lib/overlay.js"
+    },
     "./ocr": {
       "types": "./lib/ocr.d.ts",
       "default": "./lib/ocr.js"

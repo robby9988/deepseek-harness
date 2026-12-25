@@ -8,6 +8,24 @@ export type UiaSnapshotId = string & { readonly __uiaSnapshotId: unique symbol }
 /** Opaque identity of a retained element within its owning snapshot. */
 export type UiaElementId = string & { readonly __uiaElementId: unique symbol }
 
+/** UIA patterns a control supports; `selection` means SelectionItem, the actionable selection contract. */
+export type UiaPattern =
+  'invoke' | 'value' | 'toggle' | 'selection' | 'expand_collapse' | 'scroll' | 'window'
+/** Scroll directions of the Scroll pattern. */
+export type UiaScrollDirection = 'up' | 'down' | 'left' | 'right'
+/** Scroll step sizes of the Scroll pattern. */
+export type UiaScrollAmount = 'small' | 'large'
+/** Explicit top-level window operations; `focus` is the only operation that changes the foreground window. */
+export type UiaWindowOp = 'focus' | 'minimize' | 'maximize' | 'restore' | 'close'
+
+/** Physical pixel rectangle; negative `left` or `top` places it on a monitor left of or above the primary one. */
+export interface UiaBounds {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
 /** UIA waits and the lifetime of the single retained snapshot. */
 export interface UiaSessionOptions {
   connectionTimeoutMs: number
@@ -36,8 +54,10 @@ export interface UiaNode {
   enabled: boolean
   offscreen: boolean
   password: boolean
-  bounds: { left: number; top: number; width: number; height: number }
-  patterns: ('invoke' | 'value')[]
+  bounds: UiaBounds
+  patterns: UiaPattern[]
+  /** Comma-separated pattern state tokens such as `toggle=on,selected`; always empty for password controls. */
+  state?: string
 }
 
 /** Current controls and explicit truncation facts for one selected window. */
@@ -48,6 +68,10 @@ export interface UiaSnapshot {
   nodes: UiaNode[]
   truncated: boolean
   reasons: string[]
+  /** Physical rectangle of the top-level window element. */
+  windowBounds?: UiaBounds
+  /** Window-relative rectangles of every password control, clamped to the window; usable as capture masks. */
+  sensitiveRects?: UiaBounds[]
 }
 
 /** Expected failures from validation, native loading, COM, and snapshot ownership. */
@@ -68,7 +92,26 @@ interface NativeSession {
   invoke(snapshotId: string, elementId: string): unknown
   setValue(snapshotId: string, elementId: string, value: string): unknown
   close(): void
+  /** Extended pattern and window actions; absent from addons that predate them. */
+  toggle?(snapshotId: string, elementId: string): unknown
+  select?(snapshotId: string, elementId: string): unknown
+  expandCollapse?(snapshotId: string, elementId: string, expand: boolean): unknown
+  scroll?(snapshotId: string, elementId: string, direction: string, amount: string): unknown
+  windowOp?(snapshotId: string, op: string): unknown
 }
+
+type ExtendedMethod = 'toggle' | 'select' | 'expandCollapse' | 'scroll' | 'windowOp'
+
+const SCROLL_DIRECTIONS: ReadonlySet<string> = new Set(['up', 'down', 'left', 'right'])
+const SCROLL_AMOUNTS: ReadonlySet<string> = new Set(['small', 'large'])
+const WINDOW_OPS: ReadonlySet<string> = new Set(['focus', 'minimize', 'maximize', 'restore', 'close'])
+const PATTERNS: ReadonlySet<string> = new Set([
+  'invoke', 'value', 'toggle', 'selection', 'expand_collapse', 'scroll', 'window',
+])
+const STATE_TOKENS: ReadonlySet<string> = new Set([
+  'toggle=on', 'toggle=off', 'toggle=mixed', 'selected', 'expanded', 'collapsed', 'partially_expanded',
+  'hscroll', 'vscroll', 'maximized', 'minimized', 'normal',
+])
 
 interface NativeModule {
   UiaSession: new (sessionId: string, options: UiaSessionOptions) => unknown
@@ -128,13 +171,52 @@ function nativeFailure(value: unknown): never {
   throw new UiaError(value.code as UiaErrorCode, value.message)
 }
 
+/** Validates the shared action envelope: either completion alone or a structured failure alone. */
+function completed(response: unknown): { completed: true } {
+  if (!object(response) || typeof response.completed !== 'boolean') protocol('The UIA addon returned an invalid action envelope.')
+  if (response.error !== undefined) {
+    if (response.completed) protocol('The UIA addon returned both completion and an error.')
+    nativeFailure(response.error)
+  }
+  if (!response.completed) protocol('The UIA addon omitted its action failure.')
+  return { completed: true }
+}
+
+function bounds(value: unknown): value is UiaBounds {
+  return object(value) && ['left', 'top', 'width', 'height'].every(key =>
+    typeof Reflect.get(value, key) === 'number' && Number.isFinite(Reflect.get(value, key)))
+    && Number(value.width) >= 0 && Number(value.height) >= 0
+}
+
+/** Canonical comma-separated state: known tokens, no repeats, no empty or trailing entries. */
+function stateTokens(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 64) return false
+  const tokens = value.split(',')
+  return (tokens.length === 1 && tokens[0] === '') || (tokens.every(token => STATE_TOKENS.has(token))
+    && new Set(tokens).size === tokens.length)
+}
+
+/** Window-relative password rectangle: integer, non-empty, and inside the window bounds. */
+function sensitiveRect(rect: unknown, window: UiaBounds): boolean {
+  return object(rect) && integer(rect.left, 0x7fffffff, 0) && integer(rect.top, 0x7fffffff, 0)
+    && integer(rect.width, 0x7fffffff) && integer(rect.height, 0x7fffffff)
+    && rect.left + rect.width <= window.width && rect.top + rect.height <= window.height
+}
+
 function validateSnapshot(value: unknown, limits: UiaSnapshotOptions): UiaSnapshot {
   if (!object(value) || !token(value.snapshotId) || !windowHandle(value.windowHandle)
     || !integer(value.processId, 0xffffffff) || !Array.isArray(value.nodes) || value.nodes.length > limits.maxNodes
     || typeof value.truncated !== 'boolean' || !Array.isArray(value.reasons)
     || value.reasons.some(reason => typeof reason !== 'string' || !REASONS.has(reason))
-    || new Set(value.reasons).size !== value.reasons.length || value.truncated !== (value.reasons.length > 0)) {
+    || new Set(value.reasons).size !== value.reasons.length || value.truncated !== (value.reasons.length > 0)
+    || (value.windowBounds !== undefined && !bounds(value.windowBounds))) {
     protocol('The UIA addon returned an invalid snapshot.')
+  }
+  const windowBounds = value.windowBounds
+  const sensitiveRects = value.sensitiveRects
+  if (sensitiveRects !== undefined && (!Array.isArray(sensitiveRects) || sensitiveRects.length > limits.maxNodes
+    || !bounds(windowBounds) || !sensitiveRects.every(rect => sensitiveRect(rect, windowBounds)))) {
+    protocol('The UIA addon returned invalid sensitive rectangles.')
   }
   const seen = new Set<string>()
   const nodes: UiaNode[] = []
@@ -147,13 +229,11 @@ function validateSnapshot(value: unknown, limits: UiaSnapshotOptions): UiaSnapsh
       || typeof node.className !== 'string' || node.className.length > limits.maxTextChars
       || !integer(node.controlType, 0x7fffffff, 0)
       || typeof node.enabled !== 'boolean' || typeof node.offscreen !== 'boolean' || typeof node.password !== 'boolean'
-      || !object(node.bounds) || !['left', 'top', 'width', 'height'].every(key =>
-        typeof node.bounds === 'object' && node.bounds !== null
-        && typeof Reflect.get(node.bounds, key) === 'number' && Number.isFinite(Reflect.get(node.bounds, key)))
-      || Number(node.bounds.width) < 0 || Number(node.bounds.height) < 0
-      || !Array.isArray(node.patterns) || node.patterns.length > 2
-      || node.patterns.some(pattern => pattern !== 'invoke' && pattern !== 'value')
-      || new Set(node.patterns).size !== node.patterns.length) {
+      || !bounds(node.bounds)
+      || !Array.isArray(node.patterns) || node.patterns.length > 7
+      || node.patterns.some(pattern => typeof pattern !== 'string' || !PATTERNS.has(pattern))
+      || new Set(node.patterns).size !== node.patterns.length
+      || (node.state !== undefined && (!stateTokens(node.state) || (node.password && node.state !== '')))) {
       protocol('The UIA addon returned an invalid control.')
     }
     seen.add(node.id)
@@ -166,12 +246,24 @@ function validateSnapshot(value: unknown, limits: UiaSnapshotOptions): UiaSnapsh
         left: Number(node.bounds.left), top: Number(node.bounds.top),
         width: Number(node.bounds.width), height: Number(node.bounds.height),
       },
-      patterns: node.patterns as ('invoke' | 'value')[],
+      patterns: node.patterns as UiaPattern[],
+      ...(node.state === undefined ? {} : { state: node.state }),
     })
   }
   const result: UiaSnapshot = {
     snapshotId: value.snapshotId as UiaSnapshotId, windowHandle: value.windowHandle,
     processId: value.processId, nodes, truncated: value.truncated, reasons: value.reasons as string[],
+  }
+  if (windowBounds !== undefined) {
+    result.windowBounds = {
+      left: Number(windowBounds.left), top: Number(windowBounds.top),
+      width: Number(windowBounds.width), height: Number(windowBounds.height),
+    }
+  }
+  if (sensitiveRects !== undefined) {
+    result.sensitiveRects = sensitiveRects.map((rect: UiaBounds) => ({
+      left: rect.left, top: rect.top, width: rect.width, height: rect.height,
+    }))
   }
   if (Buffer.byteLength(JSON.stringify(result), 'utf8') > limits.maxResultBytes) {
     protocol('The UIA addon exceeded its snapshot byte budget.')
@@ -252,13 +344,80 @@ export class UiaSession {
     const response = callNative(() => value === undefined
       ? this.native.invoke(snapshotId, elementId)
       : this.native.setValue(snapshotId, elementId, value))
-    if (!object(response) || typeof response.completed !== 'boolean') protocol('The UIA addon returned an invalid action envelope.')
-    if (response.error !== undefined) {
-      if (response.completed) protocol('The UIA addon returned both completion and an error.')
-      nativeFailure(response.error)
+    return completed(response)
+  }
+
+  /** Dispatch one extended action; an addon without that method fails loudly instead of simulating it. */
+  private extended(method: ExtendedMethod, args: [UiaSnapshotId, ...unknown[]]): { completed: true } {
+    this.assertOpen()
+    if (!token(args[0])) invalid('Invalid UIA snapshot identity.')
+    const native: unknown = Reflect.get(this.native, method)
+    if (typeof native !== 'function') {
+      throw new UiaError('UIA_UNAVAILABLE', `The loaded Windows UIA addon does not support ${method}.`)
     }
-    if (!response.completed) protocol('The UIA addon omitted its action failure.')
-    return { completed: true }
+    return completed(callNative(() => Reflect.apply(native, this.native, args)))
+  }
+
+  /**
+   * Toggle a retained control through its Toggle pattern; an attempted native action consumes the snapshot.
+   * @param snapshotId - current snapshot identity returned by this instance.
+   * @param elementId - control identity from that snapshot.
+   * @returns confirmed completion; transport loss still leaves the caller's outcome unknown.
+   */
+  toggle(snapshotId: UiaSnapshotId, elementId: UiaElementId): { completed: true } {
+    if (!token(elementId)) invalid('Invalid UIA element identity.')
+    return this.extended('toggle', [snapshotId, elementId])
+  }
+
+  /**
+   * Select a retained item through its SelectionItem pattern; an attempted native action consumes the snapshot.
+   * @param snapshotId - current snapshot identity returned by this instance.
+   * @param elementId - control identity from that snapshot.
+   * @returns confirmed completion; transport loss still leaves the caller's outcome unknown.
+   */
+  select(snapshotId: UiaSnapshotId, elementId: UiaElementId): { completed: true } {
+    if (!token(elementId)) invalid('Invalid UIA element identity.')
+    return this.extended('select', [snapshotId, elementId])
+  }
+
+  /**
+   * Expand or collapse a retained control through its ExpandCollapse pattern.
+   * @param snapshotId - current snapshot identity returned by this instance.
+   * @param elementId - control identity from that snapshot.
+   * @param expand - true expands the control; false collapses it.
+   * @returns confirmed completion; an attempted native action consumes the snapshot.
+   */
+  expandCollapse(snapshotId: UiaSnapshotId, elementId: UiaElementId, expand: boolean): { completed: true } {
+    if (!token(elementId) || typeof expand !== 'boolean') invalid('Invalid UIA element identity or expand flag.')
+    return this.extended('expandCollapse', [snapshotId, elementId, expand])
+  }
+
+  /**
+   * Scroll a retained container one step through its Scroll pattern.
+   * @param snapshotId - current snapshot identity returned by this instance.
+   * @param elementId - control identity from that snapshot.
+   * @param direction - axis and sign of the scroll step.
+   * @param amount - `small` for one line or unit, `large` for one page.
+   * @returns confirmed completion; an attempted native action consumes the snapshot.
+   */
+  scroll(snapshotId: UiaSnapshotId, elementId: UiaElementId, direction: UiaScrollDirection, amount: UiaScrollAmount): { completed: true } {
+    if (!token(elementId) || typeof direction !== 'string' || !SCROLL_DIRECTIONS.has(direction)
+      || typeof amount !== 'string' || !SCROLL_AMOUNTS.has(amount)) {
+      invalid('Invalid UIA element identity, scroll direction, or scroll amount.')
+    }
+    return this.extended('scroll', [snapshotId, elementId, direction, amount])
+  }
+
+  /**
+   * Apply one explicit operation to the snapshot's top-level window through its Window pattern; `focus` instead calls
+   * SetForegroundWindow and reports failure when Windows refuses. The action consumes the snapshot.
+   * @param snapshotId - current snapshot identity returned by this instance.
+   * @param op - window operation; `close` destroys the window.
+   * @returns confirmed completion; transport loss still leaves the caller's outcome unknown.
+   */
+  windowOp(snapshotId: UiaSnapshotId, op: UiaWindowOp): { completed: true } {
+    if (typeof op !== 'string' || !WINDOW_OPS.has(op)) invalid('Invalid UIA window operation.')
+    return this.extended('windowOp', [snapshotId, op])
   }
 
   /**

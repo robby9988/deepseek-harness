@@ -44,7 +44,7 @@ mkdirSync(join(root, 'test/bin'), { recursive: true });
 const temporary = mkdtempSync(join(tmpdir(), 'dsh-uia-fixture-'));
 try {
   const compiled = spawnSync('cl.exe', ['/nologo', '/W4', '/WX', '/O2', '/MT', '/DUNICODE', '/D_UNICODE',
-    join(root, 'test/fixtures/uia-window.c'), `/Fe:${output}`, '/link', 'user32.lib'], {
+    join(root, 'test/fixtures/uia-window.c'), `/Fe:${output}`, '/link', 'user32.lib', 'gdi32.lib'], {
     cwd: temporary, env: environment, stdio: 'inherit', windowsHide: true,
   });
   if (compiled.error) throw compiled.error;

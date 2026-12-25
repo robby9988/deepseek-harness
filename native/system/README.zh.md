@@ -1,5 +1,5 @@
 ---
-description: "为 Linux 隔离、POSIX 会话锁、Windows UI Automation 与窗口捕获提供预编译系统原语。"
+description: "为 Linux 隔离、POSIX 会话锁、Windows UI Automation、窗口捕获、受控输入与防捕获浮层提供预编译系统原语。"
 kind: "package-library"
 ---
 # @deepseek-ai/node-addon-system
@@ -26,11 +26,15 @@ kind: "package-library"
 
 导入任意入口都不会加载 addon。Landlock 可执行文件缺失时探测为不可用；flock 绑定缺失时拒绝获取。这些入口都不会进行编译，也不会静默允许不受支持的行为。
 
-独立的 `@deepseek-ai/node-addon-system/uia` 入口持有 Windows UI Automation 会话。[UIA 参考](docs/uia.md)定义线程、有界读取、显式操作以及实现硬超时所需的进程隔离。
+独立的 `@deepseek-ai/node-addon-system/uia` 入口持有 Windows UI Automation 会话。[UIA 参考](docs/uia.md)定义线程、带有模式状态和敏感矩形的读取，显式的 Invoke、Value、Toggle、Selection、ExpandCollapse、Scroll 与 Window 操作，以及实现硬超时所需的进程隔离。
 
-独立的 `@deepseek-ai/node-addon-system/capture` 入口提供窗口捕获支持探测和单帧 WGC 捕获。[捕获参考](docs/capture.md)定义窗口身份、像素预算、PNG 结果和调用方负责的进程截止时间。
+独立的 `@deepseek-ai/node-addon-system/capture` 入口提供窗口捕获支持探测、带遮罩和编号标记的单帧 WGC 捕获，以及多帧突发融合。[捕获参考](docs/capture.md)定义窗口身份、像素预算、遮罩捕获重试、突发布局、PNG 结果和调用方负责的进程截止时间。
 
 独立的 `./ocr` 和 `./notifications` 入口提供 CPU 文本识别，以及感知权限的新通知订阅。[桌面读取参考](docs/desktop-reads/README.zh.md)定义包标识、有界结果、显式授权拥有者和进程取消。
+
+独立的 `@deepseek-ai/node-addon-system/input` 入口提供失效关闭的 UIPI 完整性级别检查（`queryIntegrityLevel`）、有界的 Tier-2 `postClick`，以及与物理 `WH_MOUSE_LL`/`WH_KEYBOARD_LL` 急停钩子和 `interruptInput` 绑定的前台 Tier-3 `SendInput` 操作。
+
+独立的 `@deepseek-ai/node-addon-system/overlay` 入口提供点击穿透的双主题（`day` 克莱因蓝 / `night` 机甲红）分层 HUD 浮层；除非 Windows 接受 `WDA_EXCLUDEFROMCAPTURE`，否则构造会失效关闭。
 
 ## Support
 
