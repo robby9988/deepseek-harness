@@ -364,6 +364,11 @@
     - id: ui-plugin-manager
       name: '@deepseek-ai/dsh-client-ui-plugin-manager'
 
+    # Unified Skills tab on the Plugins page: read-only multi-source discovery,
+    # 4-tab local audit inspection, and managed skill lifecycle controls.
+    - id: ui-skill-market
+      name: '@deepseek-ai/dsh-client-ui-skill-market'
+
     # Connector account sections on the Plugins page; CLI app plugins and MCP
     # connectors register their accounts with `ctx.connectorAccounts`.
     - id: ui-connector-account

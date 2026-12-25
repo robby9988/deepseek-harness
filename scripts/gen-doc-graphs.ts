@@ -707,6 +707,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'skill-manager',
     title: 'Managed skill lifecycle',
     mode: 'core',
+    consumers: ['client-ui-skill-market'],
     note: 'Audits, installs, versions, and rolls back the skill trees it manages in user, workspace, and session scope; its skills policy decides whether a managed skill reaches the registry.',
   },
   {
@@ -714,7 +715,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'skill-market',
     title: 'Skill market sources',
     mode: 'core',
-    consumers: ['skill-market/tools'],
+    consumers: ['client-ui-skill-market', 'skill-market/tools'],
     note: 'Searches configured skill sources within bounded limits, previews audited trees and diffs, and delegates confirmed installs to skillManager.',
   },
   {
