@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Serviço de controle de dispositivos",
+    "description": "Registra provedores de dispositivos e aplica filtragem de privacidade, aprovação por nível de risco e planejamento de feedback antes que um modelo inspecione ou opere um dispositivo."
+  }
+}

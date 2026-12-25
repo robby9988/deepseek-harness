@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Gerätesteuerungsdienst",
+    "description": "Registriert Geräteanbieter und erzwingt Datenschutzauswahl, risikobasierte Freigaben und Feedback-Planung, bevor ein Modell ein Gerät prüft oder bedient."
+  }
+}

@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/device-control/device-win32/README.md
+/:
+  en: 4b2215278b3ee254
+  zh: 8d3fe2115dbc4512
+/deepseek-ai-dsh-device-win32:
+  en: b0f61a4c4b63e993
+  zh: 614bd3caef0de1d0
+/deepseek-ai-dsh-device-win32/summary:
+  en: ba9ef4de06ed2b8b
+  zh: 75d07c0ec4aea4e3
+/deepseek-ai-dsh-device-win32/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 3f32246b8cdaaea1
+/deepseek-ai-dsh-device-win32/use-this-package:
+  en: 284e58a6ae324699
+  zh: c9fd7701e09ed5f4
+/deepseek-ai-dsh-device-win32/use-this-package/lifecycle-and-workers:
+  en: 2c2d1d0d90ba3701
+  zh: 1c3027ce5eaf5cb1
+/deepseek-ai-dsh-device-win32/use-this-package/read-only-desktop-drive:
+  en: de6cea93282816eb
+  zh: 1c9d4dc8d6ff8e4b
+/deepseek-ai-dsh-device-win32/understand-the-implementation:
+  en: 147694b450c9bead
+  zh: dbbbd1892811f90c
+/deepseek-ai-dsh-device-win32/further-exploration:
+  en: 8f40273037d68a94
+  zh: 9b6c4f37b7317866
+/deepseek-ai-dsh-device-win32/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-device-win32/model-experience/snapshot-ids-and-feedback:
+  en: 6c4df41b842ec5d1
+  zh: 9e175e76d78a97b5
+/deepseek-ai-dsh-device-win32/model-experience/snapshot-ids-and-feedback/what-the-model-sees:
+  en: 9609a7e02d4b0bf7
+  zh: 20aba1d011778460
+/deepseek-ai-dsh-device-win32/model-experience/snapshot-ids-and-feedback/token-effect:
+  en: 4775fd61e12c3e14
+  zh: 9da341fc1e153dba
+/deepseek-ai-dsh-device-win32/model-experience/snapshot-ids-and-feedback/kv-cache-effect:
+  en: 9785fd5751403dab
+  zh: 8ec51656ecdea92b
+/deepseek-ai-dsh-device-win32/known-limitations-and-deferred-work:
+  en: a009c385763a5fd3
+  zh: 7a5b14b5a1556519
+/deepseek-ai-dsh-device-win32/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 8ec3e73528ddb1a6

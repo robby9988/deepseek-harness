@@ -1,0 +1,73 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/device-control/device-control/README.md
+/:
+  en: d0e5b803eaaffdef
+  zh: 0369eea63a3cb24e
+/deepseek-ai-dsh-device-control:
+  en: 170d2adcf0ee5cba
+  zh: 6be6d9a6b4ccb508
+/deepseek-ai-dsh-device-control/summary:
+  en: bb8994858e53a5b8
+  zh: 42aef1eb12e20ba4
+/deepseek-ai-dsh-device-control/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 9aa34fb1dc95d8cf
+/deepseek-ai-dsh-device-control/use-this-package:
+  en: 0c20963388e453cc
+  zh: 680229f3d3c94558
+/deepseek-ai-dsh-device-control/use-this-package/when-to-choose-it:
+  en: d2200a02274e0363
+  zh: 0a8734145600b5b6
+/deepseek-ai-dsh-device-control/use-this-package/minimal-configuration:
+  en: 3c60f20aedd505f1
+  zh: 9502f31375a344f8
+/deepseek-ai-dsh-device-control/use-this-package/provider-registration:
+  en: 82647867c31f8d75
+  zh: 32c665d389fe2f90
+/deepseek-ai-dsh-device-control/use-this-package/reads:
+  en: 396834cf16a97e91
+  zh: 0ddc2de73561e17d
+/deepseek-ai-dsh-device-control/use-this-package/actions:
+  en: 8e8d6b70a3e85669
+  zh: 25c6832419ebc6ae
+/deepseek-ai-dsh-device-control/use-this-package/actions/risk-rule-table:
+  en: b22bdd539ed353fb
+  zh: 130f7a28acaf462b
+/deepseek-ai-dsh-device-control/use-this-package/actions/feedback-tiers:
+  en: c92f22249304fc3e
+  zh: e9d233f5a0e43642
+/deepseek-ai-dsh-device-control/understand-the-implementation:
+  en: cadf6a24b00af7bd
+  zh: b371bc38366522a7
+/deepseek-ai-dsh-device-control/further-exploration:
+  en: 2ae065051d8e650c
+  zh: 9ae9c474dfe8d1d3
+/deepseek-ai-dsh-device-control/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-device-control/model-experience/device-state-and-action-feedback-xml:
+  en: 8d876cdd9c8b69d9
+  zh: c08923cdb4d48d38
+/deepseek-ai-dsh-device-control/model-experience/device-state-and-action-feedback-xml/what-the-model-sees:
+  en: 5e719dc21fd66a32
+  zh: 2b9a622fcd5b5279
+/deepseek-ai-dsh-device-control/model-experience/device-state-and-action-feedback-xml/what-the-model-sees/device-state:
+  en: 01843de2467c382b
+  zh: df2c884c4de13a88
+/deepseek-ai-dsh-device-control/model-experience/device-state-and-action-feedback-xml/what-the-model-sees/action-feedback:
+  en: f96bfa64fe2c2253
+  zh: 411bead953e74b45
+/deepseek-ai-dsh-device-control/model-experience/device-state-and-action-feedback-xml/token-effect:
+  en: a25750e6b7612b55
+  zh: 9b38061401b2e489
+/deepseek-ai-dsh-device-control/model-experience/device-state-and-action-feedback-xml/kv-cache-effect:
+  en: a2b5be9b79dd98d8
+  zh: 20d3a04b87bf19cd
+/deepseek-ai-dsh-device-control/known-limitations-and-deferred-work:
+  en: 54a02ab4addc61a2
+  zh: 755537f322184c29
+/deepseek-ai-dsh-device-control/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 8ec3e73528ddb1a6

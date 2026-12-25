@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "デバイス制御ツール",
+    "description": "ctx.deviceControl 経由で device_list、device_inspect、device_capture、device_act を公開し、画像モダリティ確認と L0-L3 フィードバック描画を行います。"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Service de contrôle des appareils",
+    "description": "Enregistre les fournisseurs d'appareils et applique le filtrage de confidentialité, l'approbation par niveau de risque et la planification des retours avant qu'un modèle n'inspecte ou ne commande un appareil."
+  }
+}

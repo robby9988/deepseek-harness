@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "设备控制工具",
+    "description": "通过 ctx.deviceControl 提供 device_list、device_inspect、device_capture 和 device_act 工具，支持模型图像模态准入检查和 L0-L3 反馈渲染。"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Gerätesteuerungswerkzeuge",
+    "description": "Stellt device_list, device_inspect, device_capture und device_act über ctx.deviceControl mit Bildmodalitätsprüfung und L0-L3-Rückmeldungsdarstellung bereit."
+  }
+}

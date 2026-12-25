@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Proveedor de dispositivo Windows 11",
+    "description": "Registra el proveedor local de Windows 11 en ctx.deviceControl con procesos aislados para UIA, captura WGC, OCR, entrada controlada y superposición excluida de captura."
+  }
+}

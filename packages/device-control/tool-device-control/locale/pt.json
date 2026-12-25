@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ferramentas de controle de dispositivos",
+    "description": "Expõe device_list, device_inspect, device_capture e device_act sobre ctx.deviceControl com verificação de modalidade de imagem e renderização de retorno L0-L3."
+  }
+}

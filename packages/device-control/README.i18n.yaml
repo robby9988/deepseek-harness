@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/device-control/README.md
+/:
+  en: 7b20282269520bb2
+  zh: 118117f358ca7f68
+/packages-device-control:
+  en: fc1fa687161f9849
+  zh: b0200807509e8278
+/packages-device-control/summary:
+  en: 180b7d0f6b558e70
+  zh: 045e8f68da0eb991
+/packages-device-control/table-of-contents:
+  en: 1eb35b015a6c423f
+  zh: a8a3dceee2c9e943
+/packages-device-control/packages:
+  en: 73adcc8883218ad4
+  zh: 21c505e95949cd21
+/packages-device-control/related-documentation:
+  en: ae3280116d51880a
+  zh: 864e65f2cd9a5336
+/packages-device-control/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

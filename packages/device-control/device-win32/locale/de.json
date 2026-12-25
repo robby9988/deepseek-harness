@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Windows 11-Geräteanbieter",
+    "description": "Registriert den lokalen Windows 11-Anbieter auf ctx.deviceControl mit isolierten Workern für UIA, WGC-Aufnahme, OCR, gesteuerte Eingaben und von der Aufnahme ausgeschlossene Overlays."
+  }
+}
