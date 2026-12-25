@@ -13,6 +13,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { sessionStatsProjectionDefinition } from './projection.ts'
 
 export type * from './types.ts'
+export { sessionStatsProjectionDefinition } from './projection.ts'
 
 /** Cordis plugin name. */
 export const name = 'session-stats'

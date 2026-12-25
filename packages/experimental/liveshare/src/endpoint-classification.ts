@@ -131,6 +131,11 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'settings/openSettingsDocument': 'owner-only', // owner settings
   'settings/replace': 'owner-only', // owner settings
   'settings/update': 'owner-only', // owner settings
+  'insights/getOverview': 'owner-only', // owner usage and cost over every Session
+  'insights/getDaySessions': 'owner-only', // owner usage and cost over every Session
+  'insights/inspectContext': 'owner-only', // owner context inspection of one Session
+  'insights/getFleet': 'owner-only', // owner fleet lineage
+  'insights/listPricingCatalog': 'owner-only', // owner pricing catalog and overrides
   'terminal/attach': 'owner-only', // owner terminals
   'terminal/close': 'owner-only', // owner terminals
   'terminal/create': 'owner-only', // owner terminals

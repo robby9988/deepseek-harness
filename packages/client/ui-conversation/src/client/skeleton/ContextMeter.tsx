@@ -4,7 +4,7 @@
  * Renders nothing until a provider reports both pressure and a route
  * capacity. */
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
 // Type-only: the `contextPressure` / `contextBreakdown` projection key merges.
 import type {} from '@deepseek-ai/dsh-token-meter/client'
@@ -52,16 +52,24 @@ export interface ContextMeterProps {
   t: ComposerBarProps['t']
   /** The owning bar's application-document portal, which holds the breakdown panel. */
   Portal: ReturnType<ComposerBarProps['useDocumentPortal']>
+  /** Optional session-scoped actions rendered at the foot of the breakdown panel. */
+  renderActions?: ((dismiss: () => void) => ReactNode) | undefined
 }
 
-export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
+export function ContextMeter({ useProjection, t, Portal, renderActions }: ContextMeterProps) {
   const pressure = useProjection('contextPressure')
   const breakdown = useProjection('contextBreakdown')
+  const tokenUsage = useProjection('tokenUsage')
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLSpanElement | null>(null)
   const panelRef = useRef<HTMLDivElement | null>(null)
   const context = contextOccupancy(pressure)
   const available = context !== null
+  const promptTotal = tokenUsage === undefined ? 0
+    : tokenUsage.uncachedInputTokens + tokenUsage.cacheReadTokens + tokenUsage.cacheWriteTokens
+  const cacheHit = tokenUsage !== undefined && promptTotal > 0
+    ? Math.round(tokenUsage.cacheReadTokens / promptTotal * 1000) / 10
+    : null
   const anchorName = `--dsh-context-${useId().replace(/[^\w-]/g, '')}`
   useDismissOnOutsidePointer(rootRef, open && available, setOpen, panelRef)
 
@@ -162,6 +170,13 @@ export function ContextMeter({ useProjection, t, Portal }: ContextMeterProps) {
               ))}
             </dl>
           )}
+          {cacheHit !== null && (
+            <div className={css.cacheHit}>
+              <span>{t('context.cacheHit')}</span>
+              <span>{cacheHit}%</span>
+            </div>
+          )}
+          <div className={css.actions}>{renderActions?.(() => { setOpen(false) })}</div>
         </div>
       </Portal>}
     </span>

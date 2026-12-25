@@ -605,7 +605,14 @@ export const InputBar = memo(function InputBar({
         {variant === 'composer' && input !== undefined && sessionId !== undefined
           ? renderSlot('conversation.composer.dock', {})
           : null}
-        {activity ? null : <ContextMeter useProjection={useProjection} t={t} Portal={Portal} />}
+        {activity ? null : (
+          <ContextMeter
+            useProjection={useProjection}
+            t={t}
+            Portal={Portal}
+            renderActions={sessionId === undefined ? undefined : dismiss => renderSlot('conversation.context.actions', { onDismiss: dismiss })}
+          />
+        )}
       </div>
     </div>
   )

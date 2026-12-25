@@ -93,6 +93,9 @@
       "path": "../settings-controller"
     },
     {
+      "path": "../insights-controller"
+    },
+    {
       "path": "../workspace-controller/tsconfig.client.json"
     },
     {

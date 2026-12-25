@@ -62,7 +62,6 @@ describe('release families', () => {
       '@deepseek-ai/dsh-client-ui-office-frame-forwarding',
       '@deepseek-ai/dsh-client-ui-read-aloud',
       '@deepseek-ai/dsh-client-ui-sidechat',
-      '@deepseek-ai/dsh-experimental-client-ui-stats',
       '@deepseek-ai/dsh-experimental-client-ui-voice-input',
       '@deepseek-ai/dsh-deepseek-chat-import',
       '@deepseek-ai/dsh-environment-local',

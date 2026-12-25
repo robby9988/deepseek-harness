@@ -59,7 +59,6 @@
   border: 0;
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-specific-menu);
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   box-shadow: var(--dsw-elevation-prominent);
   font-size: 12px;
@@ -170,6 +169,30 @@
 
 .row dt {
   color: var(--dsw-alias-label-secondary);
+}
+
+.cacheHit {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l3);
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cacheHit span:last-child {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.actions {
+  margin-top: 8px;
+}
+
+.actions:empty {
+  display: none;
 }
 
 .row dd {

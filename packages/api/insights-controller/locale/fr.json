@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "description": "Permet au client de lire l'utilisation, le coût, le contexte et la lignée des sessions.",
+    "title": "Interface d'analyses"
+  }
+}

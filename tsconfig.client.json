@@ -135,7 +135,7 @@
     { "path": "./packages/client/ui-secret-mask" },
     { "path": "./packages/client/ui-subagent" },
     { "path": "./packages/client/ui-agent-team" },
-    { "path": "./packages/experimental/client-ui-stats" },
+    { "path": "./packages/client/ui-insights" },
     { "path": "./packages/client/ui-dockkit" },
     { "path": "./packages/client/ui-sidebar-right" },
     { "path": "./packages/client/ui-entry-customization" },

@@ -6,11 +6,11 @@ Status: implemented
 
 ## 问题
 
-统计视图把每个 Session 窗口折叠成「每个 step 一个节点、每个 Code-Mode 根调用一个节点」。一次 PTC `run_code` 调用可能派发上万个嵌套子调用，而[折叠](../../../../packages/experimental/client-ui-stats/src/client/stats-fold.ts)对每个事件都浅拷贝两个随子调用数增长的对象：`tool/ptc-dispatch-start` 里的 `starts`，以及 `tool/ptc-dispatch` 里的 `calls`。于是单个根调用（n 个子调用）要做 O(n²) 次浅拷贝，仅折叠就要耗时数秒，面板迟迟无法渲染。
+统计视图把每个 Session 窗口折叠成「每个 step 一个节点、每个 Code-Mode 根调用一个节点」。一次 PTC `run_code` 调用可能派发上万个嵌套子调用，而[折叠](../../../../packages/client/ui-insights/src/client/performance/stats-fold.ts)对每个事件都浅拷贝两个随子调用数增长的对象：`tool/ptc-dispatch-start` 里的 `starts`，以及 `tool/ptc-dispatch` 里的 `calls`。于是单个根调用（n 个子调用）要做 O(n²) 次浅拷贝，仅折叠就要耗时数秒，面板迟迟无法渲染。
 
 [Chat 与 Trajectory 的 Tool Definition](2026-11-27-ptc-dispatch-fold-quadratic.zh.md)已经把各自的调用树折叠线性化；本包折叠的是自己的 per-step 记录，那两处修复并不覆盖它。
 
-发布侧同样如此。[`codeModeDefinition.buildViewNode`](../../../../packages/experimental/client-ui-stats/src/client/stats-definition.ts) 在每个分发事件上都调用 `stepMetrics(state)`，把完整调用索引物化并排序，最终却只输出至多 `CALL_LIMIT`（12）行；该 Definition 又没有声明发布节奏，装配器于每个分发事件都 flush 一次并重建目标快照。
+发布侧同样如此。[`codeModeDefinition.buildViewNode`](../../../../packages/client/ui-insights/src/client/performance/stats-definition.ts) 在每个分发事件上都调用 `stepMetrics(state)`，把完整调用索引物化并排序，最终却只输出至多 `CALL_LIMIT`（12）行；该 Definition 又没有声明发布节奏，装配器于每个分发事件都 flush 一次并重建目标快照。
 
 ## 决策
 
@@ -22,11 +22,11 @@ Code-Mode 节点改为通过 `innerCalls` 直接物化这段有界前缀，同�
 
 一个 Code-Mode Context 至多保留 `CALL_LIMIT` 条调用记录。结算事件只在「这条记录还进得了已发布前缀」时才写入：名字要能被 step 行展示（`!isCodeMode(name)`），且索引当前短于 `CALL_LIMIT`。已经保留的记录仍就地替换，所以重复结算照样更新自己那一行。分发分支自己维护的计数照旧覆盖每一次分发：`tools` 统计每个上报的工具名，`toolErrors` 记下每一次失败。调用路径上的 `toolPairs`、`toolMs`、`toolOpen`、`toolMissing` 由原生 `tool/call`、`tool/result` 分支更新，Code-Mode Context 根本收不到这些事件，所以保留上限影响不到它们。step Context 保留全部外层调用，因为它的 `tool/call`、`tool/result` 路径没有改动，保留上限只落在只有 Code-Mode Context（及其 `fallbackState` 重放）会走到的分发分支上。
 
-这个上限是安全的：Context 内部没有任何读者使用被丢弃的记录——发布出的 inner 贡献和 [stats-aggregate](../../../../packages/experimental/client-ui-stats/src/client/stats-aggregate.ts) 里的 step 合并，消费的都只是保留下来的前 `CALL_LIMIT` 条可展示分发。也正因为嵌 `run_code` 的分发不占这些槽位，派发了嵌套 runner 的运行会比以前多列出几条真实调用。代价是放弃了「展开查看全部嵌套调用」这类视图：将来要做，必须从 Session 事件里重新推导（或另建保留策略），不能指望从这份 State 里恢复。
+这个上限是安全的：Context 内部没有任何读者使用被丢弃的记录——发布出的 inner 贡献和 [stats-aggregate](../../../../packages/client/ui-insights/src/client/performance/stats-aggregate.ts) 里的 step 合并，消费的都只是保留下来的前 `CALL_LIMIT` 条可展示分发。也正因为嵌 `run_code` 的分发不占这些槽位，派发了嵌套 runner 的运行会比以前多列出几条真实调用。代价是放弃了「展开查看全部嵌套调用」这类视图：将来要做，必须从 Session 事件里重新推导（或另建保留策略），不能指望从这份 State 里恢复。
 
 ## 校准
 
-表中所有数字都来自[包内诊断](../../../../packages/experimental/client-ui-stats/tests/ptc-dispatch-fold.perf.client.ts)，机器为 macOS arm64、Node 24.18.0，运行命令 `pnpm exec vitest run --config vitest.web.perf.config.ts packages/experimental/client-ui-stats/tests/ptc-dispatch-fold.perf.client.ts`。「改造前」的数值是把改造前的源码取回工作树后跑同一份诊断得到的，负载、harness 与断言完全一致。`fold` 指把同一批事件折叠进一个 Code-Mode State，`publish` 指构建一次节点，`republish` 指对同一 Context 再构建 50 次的平均耗时，`live` 指把每个事件逐个 append 进真实的 `ConversationNodeAssembler` 并激活统计目标。
+表中所有数字都来自[包内诊断](../../../../packages/client/ui-insights/tests/ptc-dispatch-fold.perf.client.ts)，机器为 macOS arm64、Node 24.18.0，运行命令 `pnpm exec vitest run --config vitest.web.perf.config.ts packages/client/ui-insights/tests/ptc-dispatch-fold.perf.client.ts`。「改造前」的数值是把改造前的源码取回工作树后跑同一份诊断得到的，负载、harness 与断言完全一致。`fold` 指把同一批事件折叠进一个 Code-Mode State，`publish` 指构建一次节点，`republish` 指对同一 Context 再构建 50 次的平均耗时，`live` 指把每个事件逐个 append 进真实的 `ConversationNodeAssembler` 并激活统计目标。
 
 | 子调用数 | 事件数 | 折叠前 | 折叠后 | 发布前 | 发布后 | 复发布前 | live 前 | live 后 |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -49,6 +49,6 @@ Code-Mode 节点改为通过 `innerCalls` 直接物化这段有界前缀，同�
 
 一次分发只做常数次索引操作，因此宽 PTC 调用的开关成本与事件数成正比，面板也不必为了显示 12 行而重建整张调用表。每个 Code-Mode Context 最多保留 `CALL_LIMIT` 条调用、且不再残留已结算的开始时间；运行的真实总量仍记在标量计数与工具计数里。
 
-`packages/experimental/client-ui-stats` 的既有测试全部通过，发布输出不变。有三处断言随它们所固定的实现一起调整：State 集合改为 `Map`；调用顺序用例的 fixture 改为按 `seq` 递增构造，因为旧 fixture 故意让 key 顺序与 `seq` 相反；Code-Mode Definition 新增了发布节奏声明。包内测试补充了保留上限、已保留分发的就地替换、同节点复发布，以及节点未变时跳过快照重建；该包 17 个源文件的逐文件覆盖率仍为 100%。
+`packages/client/ui-insights` 的既有测试全部通过，发布输出不变。有三处断言随它们所固定的实现一起调整：State 集合改为 `Map`；调用顺序用例的 fixture 改为按 `seq` 递增构造，因为旧 fixture 故意让 key 顺序与 `seq` 相反；Code-Mode Definition 新增了发布节奏声明。包内测试补充了保留上限、已保留分发的就地替换、同节点复发布，以及节点未变时跳过快照重建；该包 17 个源文件的逐文件覆盖率仍为 100%。
 
 诊断不设阈值、不进入任何 CI 通道，所以线性度靠复跑诊断来验证，而不是靠门禁。它覆盖的是单个根调用在冷折叠与 live 追加下的情形；没有覆盖同一 step 内的多个根调用、仍在流中的分发事件、错误结果，以及整段前缀共享文本预算的情况。

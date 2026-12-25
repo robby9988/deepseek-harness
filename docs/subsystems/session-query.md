@@ -372,6 +372,128 @@ type SessionQueryErrorCode =
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxinsightscontroller--insightscontroller"></a>
+
+### `ctx.insightsController` — `InsightsController`
+
+Host service backing the generated `ctx.remote.insights` namespace. The namespace stays registered while `ctx.sessionInsights` is absent, so a profile without the session-insights plugin answers `insights/unavailable` instead of an unknown endpoint. Every request is validated against its wire schema before the provider runs, and an aborted call never reaches the provider. The two Session-addressed reads declare the `session` resource so `remoteAccess` decides them per Session; the other three touch `global`.
+
+```ts cordis-catalog
+/**
+ * The usage and cost overview of one reporting window over the derived index.
+ * @param request - the window, the session and route filters, and the clock; omitted reports the trailing 30 days.
+ * @param signal - caller lifetime; an aborted call returns no overview.
+ * @returns the overview with every contributor's sections appended.
+ * @throws RemoteError when the request is invalid, no provider is active, the index is disabled or fails, or the call aborts.
+ */
+@Remote async getOverview(request?: InsightsOverviewRequest, signal?: AbortSignal): Promise<InsightsOverviewResult>
+
+/**
+ * The sessions with a request on one UTC day.
+ * @param request - the day, the session and route filters, and the clock.
+ * @param signal - caller lifetime; an aborted call returns no listing.
+ * @returns the day listing.
+ * @throws RemoteError when the day is malformed, no provider is active, the index is disabled or fails, or the call aborts.
+ */
+@Remote async getDaySessions(request: InsightsDaySessionsRequest, signal?: AbortSignal): Promise<InsightsDaySessionsResult>
+
+/**
+ * Inspect the current context of one session.
+ * @param sessionId - the live or persisted session to inspect.
+ * @param options - the largest-items limit; omitted applies the service default.
+ * @param signal - caller lifetime; an aborted call returns no inspection.
+ * @returns the inspection with every contributor's sections appended.
+ * @throws RemoteError when the id or options are invalid, the session is unknown, no provider is active, or the call aborts.
+ */
+@Remote({ resources: { session: sessionId => sessionId } }) async inspectContext(sessionId: SessionId, options?: InspectContextOptions, signal?: AbortSignal): Promise<ContextInspectionResult>
+
+/**
+ * The fleet lineage of one session: the tree from its outermost known ancestor and its rollup.
+ * @param sessionId - the session the tree is rooted around.
+ * @param signal - caller lifetime; an aborted call returns no lineage.
+ * @returns the lineage tree and rollup.
+ * @throws RemoteError when the id is invalid, the session is unknown, no provider is active, or the call aborts.
+ */
+@Remote({ resources: { session: sessionId => sessionId } }) async getFleet(sessionId: SessionId, signal?: AbortSignal): Promise<FleetLineageResult>
+
+/**
+ * The effective pricing catalog: the live user overrides first, then the verified rows, then optionally the catalog fallback rows.
+ * @param options - extra overrides listed before the configured ones, and whether to append the catalog fallback rows.
+ * @returns the merged rows in precedence order.
+ * @throws RemoteError when the options are invalid or no provider is active.
+ */
+@Remote listPricingCatalog(options?: PricingCatalogListingOptions): readonly ModelPricingEntry[]
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/api/insights-controller/src/index.ts`](../../packages/api/insights-controller/src/index.ts)
+
+<a id="ctxsessioninsights--sessioninsightsservice"></a>
+
+### `ctx.sessionInsights` — `SessionInsightsService`
+
+The `ctx.sessionInsights` service.
+
+```ts cordis-catalog
+/**
+ * The overview of one reporting window over the reconciled derived index.
+ * @param request - the range, the session and route filters, and the clock; defaults to the trailing 30 days.
+ * @returns the overview with every contributor's sections appended.
+ * @throws {InsightsError} `INSIGHTS_SQLITE_DISABLED` under `openAt: 'never'`; `INSIGHTS_INVALID_REQUEST` for a
+ *   malformed range; `INSIGHTS_DATABASE_FAILED` when SQLite fails.
+ */
+async getOverview(request: InsightsOverviewRequest = {}): Promise<InsightsOverviewResult>
+
+/**
+ * The sessions with a request on one UTC day.
+ * @param request - the day, the session and route filters, and the clock.
+ * @returns the day listing.
+ * @throws {InsightsError} `INSIGHTS_SQLITE_DISABLED` under `openAt: 'never'`; `INSIGHTS_INVALID_REQUEST` for a
+ *   malformed day; `INSIGHTS_DATABASE_FAILED` when SQLite fails.
+ */
+async getDaySessions(request: InsightsDaySessionsRequest): Promise<InsightsDaySessionsResult>
+
+/**
+ * Inspect the context of one session.
+ * @param sessionId - the live or persisted session to inspect.
+ * @param options - the largest-items limit.
+ * @returns the inspection with every contributor's sections appended.
+ * @throws {InsightsError} `INSIGHTS_SESSION_NOT_FOUND` when the session is not in the logical corpus.
+ */
+async inspectContext(sessionId: SessionId, options?: InspectContextOptions): Promise<ContextInspectionResult>
+
+/**
+ * The fleet lineage of one session.
+ * @param sessionId - the session the tree is rooted around.
+ * @returns the tree from the outermost known ancestor and its rollup.
+ * @throws {InsightsError} `INSIGHTS_SESSION_NOT_FOUND` when the session is not in the logical corpus.
+ */
+async getFleet(sessionId: SessionId): Promise<FleetLineageResult>
+
+/**
+ * The effective pricing catalog: the configured overrides first, then the
+ * verified rows, then optionally the pi-ai rows.
+ * @param options - extra overrides listed before the configured ones, and whether to append the catalog fallback.
+ * @returns the merged rows in precedence order.
+ */
+listPricingCatalog(options: PricingCatalogListingOptions = {}): readonly ModelPricingEntry[]
+
+/**
+ * Register a contributor whose sections every overview and inspection appends.
+ * The registration is an effect on the calling fiber, so disposing that
+ * fiber removes the contributor; the returned disposer removes it earlier.
+ * @param contributor - the contributor to register.
+ * @returns an idempotent disposer.
+ * @throws {InsightsError} `INSIGHTS_DUPLICATE_CONTRIBUTOR` when the id is already registered.
+ */
+registerContributor(contributor: InsightsContributor): () => void
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/session-query/session-insights/src/index.ts`](../../packages/session-query/session-insights/src/index.ts)
+
 <a id="ctxsessionquery--sessionqueryengine-abstract-seam"></a>
 
 ### `ctx.sessionQuery` — `SessionQueryEngine` (abstract seam)

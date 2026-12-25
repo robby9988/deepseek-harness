@@ -53,7 +53,6 @@ export const LEGACY_PREFIXED_EXPERIMENTAL_PACKAGE_DIRECTORIES: readonly string[]
   'packages/experimental/claude-code-mods',
   'packages/experimental/client-ui-claude-code-mods',
   'packages/experimental/client-ui-forge',
-  'packages/experimental/client-ui-stats',
   'packages/experimental/client-ui-voice-input',
   'packages/experimental/forge',
   'packages/experimental/forge-bundle',

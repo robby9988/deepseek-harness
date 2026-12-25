@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/api/insights-controller/README.md
+/:
+  en: b3f79f92b3626b52
+  zh: 06d9e38bbbcd75e5
+/insights-controller:
+  en: 678b078e06edf282
+  zh: 3459bc39f937cb4d
+/insights-controller/summary:
+  en: 5cff96efdf06aabe
+  zh: 533aa41d916c8f93
+/insights-controller/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/insights-controller/use-this-package:
+  en: 83523f9413fe330c
+  zh: e63d0bba27d4dd5d
+/insights-controller/use-this-package/methods:
+  en: 93cce6292e8944b0
+  zh: 39604ab8ad51d3a7
+/insights-controller/use-this-package/validation-and-failures:
+  en: f55f3883061757c3
+  zh: db63df62e6f32d5d
+/insights-controller/use-this-package/access-control:
+  en: ed10b70b7409427b
+  zh: af075489d4b204ee
+/insights-controller/use-this-package/pricing-overrides-through-settings:
+  en: ab038c3f7618716d
+  zh: 01c9ae99e50a4ea8
+/insights-controller/understand-the-implementation:
+  en: 53214c5afce8b24b
+  zh: 0230ee91a029de7b
+/insights-controller/further-exploration:
+  en: 641fd48f74bffe7f
+  zh: 658692839868ce29
+/insights-controller/model-experience:
+  en: 4d21d235cc8eced7
+  zh: cf77c956bd9d12ea
+/insights-controller/model-experience/kv-cache-effect:
+  en: 6f0b901163fa13d5
+  zh: 60237378ed98291b
+/insights-controller/known-limitations-and-deferred-work:
+  en: dc22c797df59a6d9
+  zh: 02d418853730213a
+/insights-controller/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

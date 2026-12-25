@@ -1,0 +1,64 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/session-query/session-insights/README.md
+/:
+  en: d6a6bbbfb52ab701
+  zh: 8a9ede18472c32e5
+/deepseek-ai-dsh-session-insights:
+  en: a7f366f6845ffbf9
+  zh: 232d0699d2704bed
+/deepseek-ai-dsh-session-insights/summary:
+  en: 37cd5ff9c6294e03
+  zh: 4eca8b89d3abb10e
+/deepseek-ai-dsh-session-insights/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: f14f34fce35a8d90
+/deepseek-ai-dsh-session-insights/use-this-package:
+  en: 0c0fd98d37e3cece
+  zh: fa3a56e56b552d9b
+/deepseek-ai-dsh-session-insights/use-this-package/when-to-choose-it:
+  en: 5c0bca3d3910f992
+  zh: c800b10a7b36601e
+/deepseek-ai-dsh-session-insights/use-this-package/minimal-configuration:
+  en: 14251023d3a16a2e
+  zh: 519654796e2199dc
+/deepseek-ai-dsh-session-insights/use-this-package/queries:
+  en: 6f625c264f9ce9f8
+  zh: 980561a9dd70f5a4
+/deepseek-ai-dsh-session-insights/use-this-package/pricing-and-settings-persistence:
+  en: f807a89155697f98
+  zh: fc11487f7140baac
+/deepseek-ai-dsh-session-insights/use-this-package/failures-and-recovery:
+  en: e72ca9a9e7a94f00
+  zh: f9ba2f9027689242
+/deepseek-ai-dsh-session-insights/use-this-package/contributor-seam:
+  en: 8498cbe0facd35ff
+  zh: 8cf2decbf17cb147
+/deepseek-ai-dsh-session-insights/understand-the-implementation:
+  en: 6133f3219e92d614
+  zh: 1af15a49db75f70d
+/deepseek-ai-dsh-session-insights/understand-the-implementation/design-concept:
+  en: b358f4c3c029e645
+  zh: 2fdf4f95cdf817e8
+/deepseek-ai-dsh-session-insights/understand-the-implementation/source-map:
+  en: c79483070ee6b58d
+  zh: d2e71c521dc2078c
+/deepseek-ai-dsh-session-insights/understand-the-implementation/index-lifecycle:
+  en: 7838f149a45136a0
+  zh: 3e0bf60ad3d07150
+/deepseek-ai-dsh-session-insights/further-exploration:
+  en: 7f0d2e858c173d36
+  zh: f59cdee655dc3f5b
+/deepseek-ai-dsh-session-insights/model-experience:
+  en: 61baecdd0f5c53a7
+  zh: 4bd707319fdd8eb1
+/deepseek-ai-dsh-session-insights/model-experience/kv-cache-effect:
+  en: e599351da60427fd
+  zh: 4ecc481b38c5a39b
+/deepseek-ai-dsh-session-insights/known-limitations-and-deferred-work:
+  en: bf03f8b771285dd1
+  zh: 64789193c45fc15e
+/deepseek-ai-dsh-session-insights/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98
