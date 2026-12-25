@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Memory command",
+    "description": "Add the /memory slash command to inspect, promote, pin, archive, and audit persistent memories."
+  }
+}

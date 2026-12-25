@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ferramentas e linha de base de memória",
+    "description": "Injeta uma linha de base de memória segura para cache e fornece ferramentas para pesquisar, ler, gravar e excluir memórias."
+  }
+}

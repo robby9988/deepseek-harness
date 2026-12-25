@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Speicherwerkzeuge und Basislinie",
+    "description": "Injiziert eine Cache-stabile Speicher-Basislinie und stellt Werkzeuge zum Suchen, Lesen, Schreiben und Löschen bereit."
+  }
+}

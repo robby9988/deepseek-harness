@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/memory/command-memory/README.md
+/:
+  en: c10d1a9d8c0ec1f0
+  zh: 119edeb35910cc5f
+/deepseek-ai-dsh-command-memory:
+  en: d0dc2a636684a81c
+  zh: ce03fef42998f6f0
+/deepseek-ai-dsh-command-memory/summary:
+  en: d7af0736764736ed
+  zh: 9f00debcc24e4061
+/deepseek-ai-dsh-command-memory/table-of-contents:
+  en: 07f3642294ee905d
+  zh: b73c83ce583f5a94
+/deepseek-ai-dsh-command-memory/use-this-package:
+  en: f5eaa559c0df3b86
+  zh: 0c182e5ac4bf1d2e
+/deepseek-ai-dsh-command-memory/use-this-package/subcommands:
+  en: 811b2473a134148f
+  zh: 912fa6f39d527286
+/deepseek-ai-dsh-command-memory/understand-the-implementation:
+  en: 2ca6899a199bf1cb
+  zh: 32dd9dc2993d9f9c
+/deepseek-ai-dsh-command-memory/further-exploration:
+  en: 30091795d310f0e3
+  zh: d9ac5ba3253ac5c8
+/deepseek-ai-dsh-command-memory/dev-note:
+  en: 1405c48ebb59256e
+  zh: 1856b53c30669d37
+/deepseek-ai-dsh-command-memory/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-command-memory/model-experience/human-slash-command-execution:
+  en: 128604ef8be5b912
+  zh: d01ed6f51503b721
+/deepseek-ai-dsh-command-memory/model-experience/human-slash-command-execution/what-the-model-sees:
+  en: 737fedf0ca459c34
+  zh: 218d494a8b2cd24d
+/deepseek-ai-dsh-command-memory/model-experience/human-slash-command-execution/token-effect:
+  en: bd748cf008eaa7c0
+  zh: 125f8e11097392e7
+/deepseek-ai-dsh-command-memory/model-experience/human-slash-command-execution/kv-cache-effect:
+  en: e79368c214a56714
+  zh: f6dde71b588ffeda
+/deepseek-ai-dsh-command-memory/known-limitations-and-deferred-work:
+  en: 7f49cc8148dda511
+  zh: a012008cfc6bd54d

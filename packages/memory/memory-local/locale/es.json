@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Memoria persistente local",
+    "description": "Almacena memorias de proyecto y usuario en archivos Markdown locales con detección de deriva y caducidad sin uso."
+  }
+}

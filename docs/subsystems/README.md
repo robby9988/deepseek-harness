@@ -50,6 +50,7 @@ One page per subsystem of the DeepSeek Harness: what it is, the data structures 
 | [lsp.md](lsp.md) | the LSP navigation seam: `LspQueryRequest`/`Result`, `LspProvider`/`Service`, four operations, `LspError` |
 | [skills.md](skills.md) | the skill service: discovery priority, `SkillSummary`/`SkillDefinition`, session-prefix catalog, model-facing `skill` loading |
 | [compaction.md](compaction.md) | the compaction seam: the `compaction/*` session events, `CompactionResult`, the `CompactionEngine` interface |
+| [memory.md](memory.md) | the persistent memory seam: `MemoryEntry`, `MemoryWorkspaceKey`, `MemoryBaselineSource`, Muse entropy governance, and `ctx.memory` |
 | [subagent.md](subagent.md) | the subagent seam: the named-provider registry, `SubagentStartRequest`/`Result`/`Run`, the start-time-vs-runtime capability split |
 | [voice-input.md](voice-input.md) | experimental named recognizers, transient audio and revision-guarded draft insertion |
 | [read-aloud.md](read-aloud.md) | experimental named synthesizers and segment-paced reading of assistant replies |

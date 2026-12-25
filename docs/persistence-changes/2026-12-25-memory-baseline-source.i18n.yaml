@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-25-memory-baseline-source.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-25-memory-baseline-source.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-25-memory-baseline-source:
+  en: ece717a63e905090
+  zh: 49b5fb85cf4d4cd3
+/2026-12-25-memory-baseline-source/summary:
+  en: f2cfd687bf52d60e
+  zh: bcb62c1d425e4c81
+/2026-12-25-memory-baseline-source/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-25-memory-baseline-source/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-25-memory-baseline-source/compatibility:
+  en: 2134b89e062811a6
+  zh: 2f55b96804d645fa
+/2026-12-25-memory-baseline-source/verification:
+  en: 6cee4cb6848a8994
+  zh: e9c09c3c9f910f62
+/2026-12-25-memory-baseline-source/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Mémoire persistante locale",
+    "description": "Stocke les mémoires de projet et d’utilisateur dans des fichiers Markdown locaux avec détection de dérive et décroissance sans usage."
+  }
+}
