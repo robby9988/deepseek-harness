@@ -112,8 +112,7 @@ class ThreeWaveAdapter extends LlmAdapter {
 
     if (options.purpose === 'compaction') {
       this.compactionRequests.push(options)
-      const isStub = options.system?.includes('frozen archival index stub')
-        || options.messages.some(m => JSON.stringify(m.content).includes('index stub'))
+      const isStub = options.messages.some(m => JSON.stringify(m.content).includes('index entry'))
       if (isStub) {
         this.stubCount += 1
         return textReply(`Frozen stub #${String(this.stubCount)} covering archived span.\nKeywords: stub-${String(this.stubCount)}`)

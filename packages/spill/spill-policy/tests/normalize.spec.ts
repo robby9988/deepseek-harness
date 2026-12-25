@@ -33,6 +33,8 @@ describe('stripTerminalControl', () => {
     expect(stripTerminalControl('\x1b[3  \nnext')).toBe('\nnext')
     expect(stripTerminalControl('before\x1b]8;;unterminated')).toBe('before')
     expect(stripTerminalControl('before\x1bPunterminated')).toBe('before')
+    expect(stripTerminalControl('before\x1b]8;;unterminated\nafter')).toBe('before\nafter')
+    expect(stripTerminalControl('before\x1bPunterminated\r\nafter')).toBe('before\nafter')
   })
 
   it('handles bare BEL/ST, backspaces with surrogate pairs, CRLF, and carriage-return progress frames', () => {

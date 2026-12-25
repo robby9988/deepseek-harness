@@ -329,6 +329,7 @@ describe('KV-cache-safe baseline injection and model tools', () => {
         callId: ToolCallId('c-3'),
         name: 'memory_read',
         arguments: { id: 'manual-id' },
+        agent,
         signal: new AbortController().signal,
       })
       expect(readOk.isError).toBe(false)
@@ -376,6 +377,7 @@ describe('KV-cache-safe baseline injection and model tools', () => {
         callId: ToolCallId('c-s1'),
         name: 'memory_read',
         arguments: { id: staleDirect.id },
+        agent,
         signal: new AbortController().signal,
       })
       expect(readStale.isError).toBe(false)
@@ -384,6 +386,7 @@ describe('KV-cache-safe baseline injection and model tools', () => {
         callId: ToolCallId('c-5'),
         name: 'memory_delete',
         arguments: { id: 'manual-id' },
+        agent,
         signal: new AbortController().signal,
       })
       expect(archived.isError).toBe(false)
@@ -392,6 +395,7 @@ describe('KV-cache-safe baseline injection and model tools', () => {
         callId: ToolCallId('c-6'),
         name: 'memory_delete',
         arguments: { id: 'manual-id', mode: 'delete' },
+        agent,
         signal: new AbortController().signal,
       })
       expect(deleted.isError).toBe(false)
@@ -400,6 +404,7 @@ describe('KV-cache-safe baseline injection and model tools', () => {
         callId: ToolCallId('c-7'),
         name: 'memory_delete',
         arguments: { id: 'manual-id', mode: 'delete' },
+        agent,
         signal: new AbortController().signal,
       })
       expect(deletedMiss.isError).toBe(false)
@@ -884,6 +889,103 @@ describe('dual-track background auto-extractor', () => {
       await new Promise(resolve => setTimeout(resolve, 25))
       expect(extractedPayloads).toHaveLength(1)
       await handleA.dispose()
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects cross-workspace memory_read/memory_delete and preserves extractor cursor on truncated JSON', async () => {
+    let finishKind: 'max-tokens' | 'length' = 'max-tokens'
+    const { dir, repoDir, ctx, agent, adapter } = await mountTestWorld({
+      withSessionQuery: true,
+      config: {
+        autoExtract: {
+          enabled: true,
+          everyTurns: 1,
+          minTranscriptChars: 10,
+          provider: 'mock',
+          model: 'mock-1',
+          maxTokens: 64,
+        },
+      },
+      adapterRespond: async function* () {
+        yield { type: 'text-delta', index: 0, text: '[{"scope":"user"' }
+        yield { type: 'finish', reason: { kind: finishKind } as never }
+      },
+    })
+    const otherRepo = join(dir, 'other-repo')
+    await mkdir(join(otherRepo, '.git'), { recursive: true })
+    try {
+      const userEntry = await ctx.memory.write({
+        scope: 'user',
+        kind: 'user',
+        title: 'Readable user entry',
+        summary: 'Accessible across workspaces',
+        content: 'User-scoped memory readable from any active workspace.',
+      })
+      const allowedUserRead = await executeModelToolFixture(ctx, {
+        callId: ToolCallId('xw-user-read'),
+        name: 'memory_read',
+        arguments: { id: userEntry.id },
+        agent,
+        signal: new AbortController().signal,
+      })
+      expect(allowedUserRead.isError).toBe(false)
+
+      const otherEntry = await ctx.memory.write({
+        scope: 'project',
+        cwd: otherRepo,
+        kind: 'project',
+        title: 'Foreign secret',
+        summary: 'Belongs to other repo',
+        content: 'Project memory owned strictly by another repository workspace.',
+      })
+      const deniedRead = await executeModelToolFixture(ctx, {
+        callId: ToolCallId('xw-read'),
+        name: 'memory_read',
+        arguments: { id: otherEntry.id },
+        agent,
+        signal: new AbortController().signal,
+      })
+      expect(deniedRead.isError).toBe(true)
+      const deniedDelete = await executeModelToolFixture(ctx, {
+        callId: ToolCallId('xw-del'),
+        name: 'memory_delete',
+        arguments: { id: otherEntry.id, mode: 'delete' },
+        agent,
+        signal: new AbortController().signal,
+      })
+      expect(deniedDelete.isError).toBe(true)
+      expect(await ctx.memory.get(otherEntry.id, { recordHit: false })).toBeDefined()
+
+      // Truncated JSON with max-tokens and length keeps extractor retrying the span.
+      const msg = agent.session.append('user/message', createUserMessage({
+        content: [{ type: 'text', text: 'Durable note long enough to exceed minTranscriptChars for retry.' }],
+        source: { kind: 'user' },
+      }), { surfaceOp: 'append' })
+      agent.session.append('compaction/summary', {
+        compactionId: CompactionId('cmp-trunc-1'),
+        summary: [{ type: 'text', text: 's' }],
+        shadowedRange: { start: msg.seq, end: msg.seq },
+        shadowedSeqs: [msg.seq],
+        shadowedTokenCount: 1,
+        provider: 'mock',
+        model: 'mock-1',
+      })
+      await vi.waitFor(() => expect(adapter.requests.length).toBeGreaterThanOrEqual(1))
+      finishKind = 'length'
+      agent.session.append('compaction/summary', {
+        compactionId: CompactionId('cmp-trunc-2'),
+        summary: [{ type: 'text', text: 's' }],
+        shadowedRange: { start: msg.seq, end: msg.seq },
+        shadowedSeqs: [msg.seq],
+        shadowedTokenCount: 1,
+        provider: 'mock',
+        model: 'mock-1',
+      })
+      await vi.waitFor(() => expect(adapter.requests.length).toBeGreaterThanOrEqual(2))
+      expect(repoDir.length).toBeGreaterThan(0)
     } finally {
       await ctx.fiber.dispose()
       await rm(dir, { recursive: true, force: true })

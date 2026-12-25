@@ -67,13 +67,32 @@ function resolveCallCwd(ctx: Context, agent: { session: Parameters<Context['work
   return agent === undefined ? process.cwd() : ctx.workingDirectory.get(agent.session)
 }
 
+/** Assert that a project-scoped entry belongs to the caller's active workspace. */
+async function assertWorkspaceAccess(
+  ctx: Context,
+  entry: MemoryEntry,
+  cwd: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (entry.scope !== 'project' || entry.workspaceKey === undefined) return
+  const resolved = await ctx.memory.resolveWorkspace(cwd, signal)
+  if (entry.workspaceKey !== resolved.workspaceKey) {
+    throw new MemoryError(`memory entry not found: ${entry.id}`, 'MEMORY_NOT_FOUND')
+  }
+}
+
 /**
  * Construct the four static-schema model-facing memory tools.
  * @param ctx - plugin context supplying `ctx.memory` and `ctx.workingDirectory`.
  * @param maxSearchResults - hard ceiling applied to `memory_search` limits.
+ * @param onMutate - optional callback invoked when `memory_write` or `memory_delete` mutates storage.
  * @returns tool definitions ready for `ctx.tools.register()`.
  */
-export function createMemoryTools(ctx: Context, maxSearchResults: number): ToolDefinition[] {
+export function createMemoryTools(
+  ctx: Context,
+  maxSearchResults: number,
+  onMutate?: () => void,
+): ToolDefinition[] {
   const searchTool = defineTool({
     name: 'memory_search',
     description: 'Search persistent user and project memories by keywords, scope, kind, and lifecycle state.',
@@ -149,11 +168,15 @@ export function createMemoryTools(ctx: Context, maxSearchResults: number): ToolD
     },
     isConcurrencySafe: () => true,
     execute: async (args, exec) => {
-      const entry = await ctx.memory.get(MemoryId(args.id), { recordHit: true }, exec.signal)
+      const cwd = resolveCallCwd(ctx, exec.agent)
+      const entry = await ctx.memory.get(MemoryId(args.id), { recordHit: false }, exec.signal)
       if (entry === undefined) {
         throw new MemoryError(`memory entry not found: ${args.id}`, 'MEMORY_NOT_FOUND')
       }
-      return serializeEntryValue(entry)
+      await assertWorkspaceAccess(ctx, entry, cwd, exec.signal)
+      const recorded = await ctx.memory.get(MemoryId(args.id), { recordHit: true }, exec.signal)
+      /* v8 ignore next -- entry was just verified present under the same turn */
+      return serializeEntryValue(recorded ?? entry)
     },
   })
 
@@ -191,6 +214,7 @@ export function createMemoryTools(ctx: Context, maxSearchResults: number): ToolD
         ...(args.verifiedPaths === undefined ? {} : { verifiedPaths: args.verifiedPaths }),
         ...(exec.agent === undefined ? {} : { sourceSessionId: exec.agent.session.id }),
       }, exec.signal)
+      onMutate?.()
       return serializeEntryValue(entry)
     },
   })
@@ -220,13 +244,22 @@ export function createMemoryTools(ctx: Context, maxSearchResults: number): ToolD
       }],
     },
     execute: async (args, exec) => {
+      const cwd = resolveCallCwd(ctx, exec.agent)
       const mode = args.mode ?? 'archive'
       const targetId = MemoryId(args.id)
+      const existing = await ctx.memory.get(targetId, { recordHit: false }, exec.signal)
+      if (existing === undefined) {
+        return { id: args.id, mode, ok: false }
+      }
+      await assertWorkspaceAccess(ctx, existing, cwd, exec.signal)
       if (mode === 'delete') {
         const deleted = await ctx.memory.delete(targetId, exec.signal)
+        /* v8 ignore else -- delete of verified entry normally returns true */
+        if (deleted) onMutate?.()
         return { id: args.id, mode, ok: deleted }
       }
       await ctx.memory.archive(targetId, exec.signal)
+      onMutate?.()
       return { id: args.id, mode, ok: true }
     },
   })

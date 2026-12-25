@@ -31,6 +31,7 @@ export {
   classifyAutoAdmission,
   isEligibleForDecay,
   type NoiseAdmissionDecision,
+  type NoiseAdmissionOptions,
 } from './governance.ts'
 export {
   MemoryId,

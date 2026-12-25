@@ -6,7 +6,7 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
@@ -153,6 +153,36 @@ export class LocalMemoryService extends MemoryService {
   private domain!: Domain<typeof memoryLedgerDomainSpec>
   private table!: KvTable<MemoryId, MemoryEntry>
   private queue: Promise<void> = Promise.resolve()
+  private disposed = false
+  private mutationVersion = 0
+  private readonly mutationListeners = new Set<() => void>()
+
+  /**
+   * Current monotonic mutation counter bumped on every committed memory change.
+   * Used by callers to avoid rescanning disk/git when nothing has changed.
+   */
+  get version(): number {
+    return this.mutationVersion
+  }
+
+  /**
+   * Subscribe to committed mutation notifications (write/archive/delete/promote/setPinned/reconcile).
+   * @param listener - callback invoked when memory state mutates.
+   * @returns disposer removing the listener.
+   */
+  onDidMutate(listener: () => void): () => void {
+    this.mutationListeners.add(listener)
+    return () => {
+      this.mutationListeners.delete(listener)
+    }
+  }
+
+  private bumpVersion(): void {
+    this.mutationVersion += 1
+    for (const listener of this.mutationListeners) {
+      listener()
+    }
+  }
 
   /**
    * Construct and validate the local memory provider.
@@ -172,6 +202,7 @@ export class LocalMemoryService extends MemoryService {
     this.domain = await this.ctx.storageDomain.open(memoryLedgerDomainSpec)
     this.table = this.domain.table('entries')
     this.ctx.effect(() => async () => {
+      this.disposed = true
       await this.queue
       await this.domain.close()
     }, 'memory-local.domain')
@@ -179,7 +210,16 @@ export class LocalMemoryService extends MemoryService {
 
   /** Serialize mutating ledger and Markdown operations on one FIFO promise chain. */
   private enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(task)
+    if (this.disposed) {
+      return Promise.reject(new MemoryError('memory-local service has been disposed', 'MEMORY_STORAGE_ERROR'))
+    }
+    const run = this.queue.then(() => {
+      /* v8 ignore next -- guards tasks queued just before dispose finishes */
+      if (this.disposed) {
+        throw new MemoryError('memory-local service has been disposed', 'MEMORY_STORAGE_ERROR')
+      }
+      return task()
+    })
     this.queue = run.then(() => undefined, () => undefined)
     return run
   }
@@ -265,7 +305,7 @@ export class LocalMemoryService extends MemoryService {
   /** Apply the core write logic while already holding the serialization queue. */
   private async writeUnlocked(input: MemoryWriteInput, signal: AbortSignal | undefined): Promise<MemoryEntry> {
     signal?.throwIfAborted()
-    const verdict = evaluateNoiseAdmission(input)
+    const verdict = evaluateNoiseAdmission(input, { strictNoisePatterns: input.origin === 'auto-high' || input.origin === 'auto-low' })
     if (!verdict.accepted) {
       throw new MemoryError(`memory rejected by noise filter: ${verdict.reason}`, 'MEMORY_NOISE_REJECTED')
     }
@@ -327,7 +367,15 @@ export class LocalMemoryService extends MemoryService {
       verifiedPaths,
       ...(nextState === 'stale' && existing?.staleReason !== undefined ? { staleReason: existing.staleReason } : {}),
     })
+    const movedScope = existing !== undefined
+      && (existing.scope !== entry.scope || existing.workspaceKey !== entry.workspaceKey)
+    if (movedScope && existing !== undefined) {
+      const oldLayout = resolveScopeLayout(this.root, existing.scope, existing.workspaceKey)
+      await removeIfExists(oldLayout.entryPath(existing.id))
+      await this.rewriteIndex(existing.scope, existing.workspaceKey)
+    }
     await this.rewriteIndex(entry.scope, entry.workspaceKey)
+    this.bumpVersion()
     return entry
   }
 
@@ -339,21 +387,44 @@ export class LocalMemoryService extends MemoryService {
   ): Promise<void> {
     const layout = resolveScopeLayout(this.root, scope, workspaceKey)
     const files = await listEntryMarkdownFiles(layout.entriesDir)
+    const seenIds = new Set<MemoryId>()
+    let nonArchivedCount = this.bucketEntries(scope, workspaceKey).filter(entry => entry.state !== 'archived').length
+
     for (const filePath of files) {
       let diskEntry: MemoryEntry
       try {
         diskEntry = parseMemoryEntry(await readUtf8File(filePath))
+        assertSafeEntryId(diskEntry.id)
       } catch (error) {
         this.ctx.logger.warn(`memory-local: skipping unreadable memory file ${filePath}: ${String(error)}`)
         continue
       }
+      const fileStem = basename(filePath, '.md')
+      if (fileStem !== diskEntry.id) {
+        this.ctx.logger.warn(
+          `memory-local: skipping memory file ${filePath}: filename stem "${fileStem}" does not match id "${diskEntry.id}"`,
+        )
+        continue
+      }
+      seenIds.add(diskEntry.id)
       const ledgerEntry = this.table.get(diskEntry.id)
+      if (ledgerEntry === undefined && diskEntry.state !== 'archived' && nonArchivedCount >= this.maxEntriesPerScope) {
+        this.ctx.logger.warn(
+          `memory-local: skipping memory file ${filePath}: scope ${scope} reached maxEntriesPerScope (${String(this.maxEntriesPerScope)})`,
+        )
+        continue
+      }
+      const verifiedPathsChanged = ledgerEntry !== undefined
+        && JSON.stringify(diskEntry.verifiedPaths) !== JSON.stringify(ledgerEntry.verifiedPaths)
       const changed = ledgerEntry === undefined
         || diskEntry.title !== ledgerEntry.title
         || diskEntry.summary !== ledgerEntry.summary
         || diskEntry.content !== ledgerEntry.content
+        || diskEntry.kind !== ledgerEntry.kind
         || diskEntry.pinned !== ledgerEntry.pinned
         || diskEntry.state !== ledgerEntry.state
+        || diskEntry.staleReason !== ledgerEntry.staleReason
+        || verifiedPathsChanged
       if (!changed) continue
       const merged: MemoryEntry = compactEntry({
         ...diskEntry,
@@ -361,9 +432,21 @@ export class LocalMemoryService extends MemoryService {
         ...(scope === 'project' && workspaceKey !== undefined ? { workspaceKey } : {}),
         updatedAt: Math.max(diskEntry.updatedAt, ledgerEntry?.updatedAt ?? 0, Date.now()),
       })
+      const wasNonArchived = ledgerEntry !== undefined && ledgerEntry.state !== 'archived'
+      const isNonArchived = merged.state !== 'archived'
+      if (!wasNonArchived && isNonArchived) nonArchivedCount += 1
+      else if (wasNonArchived && !isNonArchived) nonArchivedCount -= 1
       await this.table.put(merged.id, merged)
       reconciled.push(merged.id)
     }
+
+    for (const ledgerEntry of this.bucketEntries(scope, workspaceKey)) {
+      if (!seenIds.has(ledgerEntry.id)) {
+        await this.table.delete(ledgerEntry.id)
+        reconciled.push(ledgerEntry.id)
+      }
+    }
+    if (reconciled.length > 0) this.bumpVersion()
   }
 
   /** Check drift and decay while already holding the serialization queue. */
@@ -495,23 +578,19 @@ export class LocalMemoryService extends MemoryService {
       if (!recordHit || sliced.length === 0) return sliced
 
       const now = Date.now()
-      const touchedScopes = new Map<string, { scope: MemoryScope; workspaceKey?: MemoryWorkspaceKey }>()
       const updatedHits: MemorySearchHit[] = []
+      const pendingUpdates: Array<[MemoryId, MemoryEntry]> = []
       for (const hit of sliced) {
-        const updated = await this.persistEntry({
+        const updated = compactEntry({
           ...hit.entry,
           hitCount: hit.entry.hitCount + 1,
           lastHitAt: now,
         })
+        pendingUpdates.push([updated.id, updated])
         updatedHits.push({ entry: updated, score: hit.score })
-        const bucketKey = updated.scope === 'user' ? 'user' : `project:${String(updated.workspaceKey)}`
-        touchedScopes.set(bucketKey, {
-          scope: updated.scope,
-          ...(updated.workspaceKey === undefined ? {} : { workspaceKey: updated.workspaceKey }),
-        })
       }
-      for (const bucket of touchedScopes.values()) {
-        await this.rewriteIndex(bucket.scope, bucket.workspaceKey)
+      for (const [id, updated] of pendingUpdates) {
+        await this.table.put(id, updated)
       }
       return updatedHits
     })
@@ -562,6 +641,10 @@ export class LocalMemoryService extends MemoryService {
         const existing = this.bucketEntries(candidate.scope, bucket).find(
           entry => entry.title.trim().toLowerCase() === loweredTitle,
         )
+        if (existing?.state === 'archived') {
+          results.push({ status: 'rejected', reason: 'matching entry is archived' })
+          continue
+        }
         const nextOrigin = existing !== undefined && (existing.origin === 'explicit' || existing.origin === 'user')
           ? existing.origin
           : existing?.origin === 'auto-high'
@@ -609,6 +692,7 @@ export class LocalMemoryService extends MemoryService {
         updatedAt: Date.now(),
       })
       await this.rewriteIndex(updated.scope, updated.workspaceKey)
+      this.bumpVersion()
       return updated
     })
   }
@@ -625,6 +709,7 @@ export class LocalMemoryService extends MemoryService {
         updatedAt: Date.now(),
       })
       await this.rewriteIndex(updated.scope, updated.workspaceKey)
+      this.bumpVersion()
       return updated
     })
   }
@@ -640,6 +725,7 @@ export class LocalMemoryService extends MemoryService {
         updatedAt: Date.now(),
       })
       await this.rewriteIndex(updated.scope, updated.workspaceKey)
+      this.bumpVersion()
       return updated
     })
   }
@@ -654,6 +740,7 @@ export class LocalMemoryService extends MemoryService {
       await removeIfExists(layout.entryPath(existing.id))
       await this.table.delete(existing.id)
       await this.rewriteIndex(existing.scope, existing.workspaceKey)
+      this.bumpVersion()
       return true
     })
   }

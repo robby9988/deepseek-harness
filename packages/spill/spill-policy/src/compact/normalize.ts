@@ -158,6 +158,8 @@ export function stripTerminalControl(text: string): string {
       } else if (code === 0x1b && text.charCodeAt(index + 1) === 0x5c) {
         state = 'ground'
         index += 2
+      } else if (code === 0x0a || code === 0x0d) {
+        state = 'ground'
       } else {
         index += 1
       }
@@ -170,6 +172,8 @@ export function stripTerminalControl(text: string): string {
     } else if (code === 0x1b && text.charCodeAt(index + 1) === 0x5c) {
       state = 'ground'
       index += 2
+    } else if (code === 0x0a || code === 0x0d) {
+      state = 'ground'
     } else {
       index += 1
     }

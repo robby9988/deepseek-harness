@@ -101,10 +101,14 @@ function conversationTarget(
 
 function isRecoveryNeeded(session: Session, state: RecallableCompactionState): boolean {
   const prefix = inspectCheckpointPrefix(session.surface.nodes, state)
-  const staleBySeed = state.unmatchedCompaction !== null
+  return prefix.hasCommittedStubWithoutState
+}
+
+function canBypassThresholdForSeedRecovery(state: RecallableCompactionState): boolean {
+  return state.unmatchedCompaction !== null
     && state.latestEndSeedSeq !== null
     && state.latestEndSeedSeq > state.unmatchedCompaction.seq
-  return prefix.hasCommittedStubWithoutState || (staleBySeed && state.latestStateSummarySeq !== null)
+    && state.latestStateSummarySeq !== null
 }
 
 const thresholdRatioSchema = z.number()
@@ -171,18 +175,18 @@ export class RecallableCompactionEngine extends CompactionEngine {
   private readonly warnedPressureConfigTargets = new Set<string>()
   private readonly overflowRetries = new WeakMap<Agent, number>()
   private readonly overflowAgents = new WeakMap<Session, Agent>()
-  private readonly recallProjection: Promise<ProjectionHandle<RecallableCompactionState>>
+  private recallProjection!: Promise<ProjectionHandle<RecallableCompactionState>>
 
   constructor(ctx: Context, config: RecallableCompactionConfig = {}) {
     super(ctx)
     this.config = resolveConfig(config)
-    this.recallProjection = this.ctx.sessionProjections.register(recallableCompactionProjectionDefinition)
-    if (this.config.auto) this._registerAutomaticCompaction()
   }
 
-  /** Fail plugin activation when the recallable-compaction projection cannot register. */
-  protected async [Service.init](): Promise<void> {
+  /** Register the recallable-compaction projection and automatic listeners during service init. */
+  protected override async [Service.init](): Promise<void> {
+    this.recallProjection = this.ctx.sessionProjections.register(recallableCompactionProjectionDefinition)
     await this.recallProjection
+    if (this.config.auto) this._registerAutomaticCompaction()
   }
 
   private _registerAutomaticCompaction(): void {
@@ -290,7 +294,7 @@ export class RecallableCompactionEngine extends CompactionEngine {
     const state = (await this.recallProjection).stateOf(agent.session)
     const target = conversationTarget(agent, state.answeredRoute)
     const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
-    return runSummaryCall(this.ctx, policy, buildStubMessages(input), policy.stubTokens, agent, target, signal)
+    return runSummaryCall(this.ctx, policy, buildStubMessages(input), policy.maxTokens, agent, target, signal)
   }
 
   /**
@@ -309,7 +313,7 @@ export class RecallableCompactionEngine extends CompactionEngine {
     const state = (await this.recallProjection).stateOf(agent.session)
     const target = conversationTarget(agent, state.answeredRoute)
     const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
-    return runSummaryCall(this.ctx, policy, buildStateMessages(input), policy.stateMaxTokens, agent, target, signal)
+    return runSummaryCall(this.ctx, policy, buildStateMessages(input), policy.maxTokens, agent, target, signal)
   }
 
   /**
@@ -330,10 +334,11 @@ export class RecallableCompactionEngine extends CompactionEngine {
       case 'pressure':
         return this.compactPressure(agent, header, signal, false)
       case 'context-overflow': {
-        this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
         const handle = await this.recallProjection
         const state = handle.stateOf(agent.session)
         const recoveryMode = isRecoveryNeeded(agent.session, state)
+        assertCompactionAvailable(agent.session, state, recoveryMode, 'context-overflow compaction')
+        this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
         const measurement = this.ctx.tokenMeter.measure(agent.session)
         const range = selectRecallableRange(agent.session, measurement, 0, state)
         if (range === null) return null
@@ -389,9 +394,10 @@ export class RecallableCompactionEngine extends CompactionEngine {
       info.context.contextWindow,
       reservedCompletionTokens(header, info.defaultMaxTokens),
     )
-    if (measurement.totalTokens < spec.thresholdTokens && !recoveryMode) return null
+    const seedRecovery = canBypassThresholdForSeedRecovery(state)
+    if (measurement.totalTokens < spec.thresholdTokens && !recoveryMode && !seedRecovery) return null
 
-    if (prune !== undefined && !recoveryMode) {
+    if (prune !== undefined && !recoveryMode && !seedRecovery) {
       prune.pruneSession(agent.session)
       measurement = meter.measure(agent.session, header)
       if (measurement.totalTokens < spec.thresholdTokens) return null
@@ -401,6 +407,7 @@ export class RecallableCompactionEngine extends CompactionEngine {
     for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
       const currentState = handle.stateOf(agent.session)
       const currentRecovery = isRecoveryNeeded(agent.session, currentState)
+      const currentSeedRecovery = canBypassThresholdForSeedRecovery(currentState)
       const retainTokens = currentRecovery ? 0 : spec.retainTokens
       const range = selectRecallableRange(agent.session, measurement, retainTokens, currentState)
       if (range === null) {
@@ -420,7 +427,7 @@ export class RecallableCompactionEngine extends CompactionEngine {
           stability: 'whole-surface',
           singleNodeState: false,
           allowDeferOnGuard: true,
-          recoveryMode: currentRecovery,
+          recoveryMode: currentRecovery || currentSeedRecovery,
           budgets: this.budgetsOf(spec),
         },
         signal,

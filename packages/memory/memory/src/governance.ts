@@ -24,13 +24,21 @@ export type NoiseAdmissionDecision =
   | { readonly accepted: true }
   | { readonly accepted: false; readonly reason: string }
 
+/** Options controlling noise filtering during admission. */
+export interface NoiseAdmissionOptions {
+  /** Apply transient-noise regexes (ports, timestamps, commit logs, temp notes); defaults to `true`. */
+  readonly strictNoisePatterns?: boolean
+}
+
 /**
- * Deterministic hard filter rejecting empty, too-short, or transient noise entries.
+ * Deterministic hard filter rejecting empty, too-short, or (when strict) transient noise entries.
  * @param candidate - title, summary, and Markdown body proposed for persistence.
+ * @param options - optional strictness override; explicit writes pass `{ strictNoisePatterns: false }`.
  * @returns acceptance verdict with a concrete rejection reason when denied.
  */
 export function evaluateNoiseAdmission(
   candidate: Pick<MemoryExtractedCandidate, 'title' | 'summary' | 'content'>,
+  options?: NoiseAdmissionOptions,
 ): NoiseAdmissionDecision {
   const title = candidate.title.trim()
   const summary = candidate.summary.trim()
@@ -40,6 +48,7 @@ export function evaluateNoiseAdmission(
   if (content.length < MIN_CONTENT_CHARS) {
     return { accepted: false, reason: `content must be at least ${String(MIN_CONTENT_CHARS)} non-whitespace characters` }
   }
+  if (options?.strictNoisePatterns === false) return { accepted: true }
   const combined = `${title}\n${summary}\n${content}`
   for (const rule of NOISE_PATTERNS) {
     if (rule.pattern.test(combined)) {

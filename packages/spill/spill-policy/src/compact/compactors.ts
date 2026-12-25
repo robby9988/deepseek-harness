@@ -52,6 +52,7 @@ const FAILURE_INDICATORS = [
 
 const MIN_FOLDED_PASSING_TESTS = 4
 const MAX_DUPLICATE_BLOCK_LINES = 8
+const MAX_JSON_DEPTH = 64
 
 /** Extract the target path from a `diff --git a/... b/...` header line. */
 function diffSectionPath(headerLine: string): string {
@@ -216,31 +217,40 @@ function compactJsonValue(
   maxArrayItems: number,
   maxStringChars: number,
   state: { changed: boolean },
+  depth: number,
 ): unknown {
   if (typeof value === 'string') {
     if (value.length <= maxStringChars) return value
-    state.changed = true
     const head = safePrefix(value, maxStringChars)
-    return `${head}... (${value.length - head.length} more chars truncated)`
+    const truncated = `${head}... (${value.length - head.length} more chars truncated)`
+    if (Buffer.byteLength(truncated, 'utf8') >= Buffer.byteLength(value, 'utf8')) return value
+    state.changed = true
+    return truncated
   }
+  if (depth >= MAX_JSON_DEPTH) return value
   if (Array.isArray(value)) {
     if (value.length <= maxArrayItems) {
-      return value.map(item => compactJsonValue(item, maxArrayItems, maxStringChars, state))
+      return value.map(item => compactJsonValue(item, maxArrayItems, maxStringChars, state, depth + 1))
     }
     state.changed = true
     const headCount = Math.ceil(maxArrayItems / 2)
     const tailCount = Math.floor(maxArrayItems / 2)
     const omitted = value.length - headCount - tailCount
     return [
-      ...value.slice(0, headCount).map(item => compactJsonValue(item, maxArrayItems, maxStringChars, state)),
+      ...value.slice(0, headCount).map(item => compactJsonValue(item, maxArrayItems, maxStringChars, state, depth + 1)),
       `... (${omitted} more items omitted; total ${value.length})`,
-      ...value.slice(value.length - tailCount).map(item => compactJsonValue(item, maxArrayItems, maxStringChars, state)),
+      ...value.slice(value.length - tailCount).map(item => compactJsonValue(item, maxArrayItems, maxStringChars, state, depth + 1)),
     ]
   }
   if (value !== null && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
+    const out = Object.create(null) as Record<string, unknown>
     for (const [key, entry] of Object.entries(value)) {
-      out[key] = compactJsonValue(entry, maxArrayItems, maxStringChars, state)
+      Object.defineProperty(out, key, {
+        enumerable: true,
+        configurable: true,
+        writable: true,
+        value: compactJsonValue(entry, maxArrayItems, maxStringChars, state, depth + 1),
+      })
     }
     return out
   }
@@ -270,7 +280,7 @@ export function compactJson(text: string, maxArrayItems: number, maxStringChars:
   }
 
   const state = { changed: false }
-  const compacted = compactJsonValue(parsed, maxArrayItems, maxStringChars, state)
+  const compacted = compactJsonValue(parsed, maxArrayItems, maxStringChars, state, 0)
   const serialized = JSON.stringify(compacted)
   if (!state.changed && Buffer.byteLength(serialized, 'utf8') >= Buffer.byteLength(text, 'utf8')) {
     return null
@@ -278,7 +288,7 @@ export function compactJson(text: string, maxArrayItems: number, maxStringChars:
   return serialized
 }
 
-/** Normalize volatile timestamps, hex pointers, and line:column numbers for repeat detection. */
+/** Normalize volatile timestamps and hex pointers while preserving line numbers for repeat detection. */
 function normalizeLineKey(line: string): string {
   const trimmed = line.trim()
   if (trimmed.length === 0) return ''
@@ -286,7 +296,6 @@ function normalizeLineKey(line: string): string {
     .replace(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g, '<ts>')
     .replace(/\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b/g, '<time>')
     .replace(/\b0x[0-9a-fA-F]{4,}\b/g, '<hex>')
-    .replace(/:\d+:\d+\b/g, ':<line>:<col>')
 }
 
 /** Compare two equal-length normalized key slices for equality. */

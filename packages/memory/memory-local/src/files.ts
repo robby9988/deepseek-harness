@@ -159,16 +159,33 @@ export async function fingerprintPath(
   const label = normalizePathLabel(rawPath)
   const resolvedPath = isAbsolute(rawPath) ? resolve(rawPath) : resolve(projectRoot, rawPath)
   if (fs !== undefined) {
-    const target = await fs.resolve(resolvedPath, signal === undefined ? undefined : { signal })
-    const info = await fs.stat(target, signal)
-    if (info === undefined) return { path: label, exists: false }
-    if (info.type !== 'file') return { path: label, exists: true }
-    if (info.size !== undefined && info.size > MAX_FINGERPRINT_BYTES) {
-      return { path: label, exists: true, size: info.size }
+    try {
+      const target = await fs.resolve(resolvedPath, signal === undefined ? undefined : { signal })
+      const info = await fs.stat(target, signal)
+      if (info === undefined) return { path: label, exists: false }
+      if (info.type !== 'file') return { path: label, exists: true }
+      if (info.size !== undefined && info.size > MAX_FINGERPRINT_BYTES) {
+        return { path: label, exists: true, size: info.size }
+      }
+      const bytes = await fs.readBytes(target, signal, MAX_FINGERPRINT_BYTES)
+      const sha256 = createHash('sha256').update(bytes).digest('hex')
+      return { path: label, exists: true, size: bytes.byteLength, sha256 }
+    } catch (error) {
+      signal?.throwIfAborted()
+      const code = (error as NodeJS.ErrnoException).code
+      if (
+        code === 'ENOENT'
+        || code === 'ENOTDIR'
+        || code === 'EACCES'
+        || code === 'EPERM'
+        || code === 'FS_OUTSIDE_ROOT'
+        || code === 'FS_NOT_FOUND'
+        || code === 'OUT_OF_SCOPE'
+      ) {
+        return { path: label, exists: false }
+      }
+      throw error
     }
-    const bytes = await fs.readBytes(target, signal, MAX_FINGERPRINT_BYTES)
-    const sha256 = createHash('sha256').update(bytes).digest('hex')
-    return { path: label, exists: true, size: bytes.byteLength, sha256 }
   }
   try {
     const info = await stat(resolvedPath)
@@ -181,7 +198,7 @@ export async function fingerprintPath(
     return { path: label, exists: true, size: info.size, sha256 }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || code === 'ENOTDIR') return { path: label, exists: false }
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EACCES' || code === 'EPERM') return { path: label, exists: false }
     throw error
   }
 }

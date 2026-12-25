@@ -54,6 +54,7 @@ export interface RecallableCompactionState {
   readonly pendingTurnStart: boolean
   readonly turnStartSeqs: readonly number[]
   readonly pendingSummarySeq: number | null
+  readonly pendingShadowedSeqs: Readonly<Record<string, readonly number[]>>
   readonly latestStateSummarySeq: number | null
   readonly checkpoints: Readonly<Record<string, CheckpointRecord>>
   readonly replacementCheckpoints: Readonly<Record<string, ReplacementCheckpointRecord>>
@@ -79,6 +80,7 @@ const recallableStateSchema: z.ZodType<RecallableCompactionState> = z.object({
   pendingTurnStart: z.boolean(),
   turnStartSeqs: z.array(z.number().int().nonnegative()),
   pendingSummarySeq: z.number().int().nonnegative().nullable(),
+  pendingShadowedSeqs: z.record(z.string(), z.array(z.number().int().nonnegative())),
   latestStateSummarySeq: z.number().int().nonnegative().nullable(),
   checkpoints: z.record(z.string(), z.object({
     kind: checkpointKindSchema,
@@ -112,6 +114,7 @@ function initialState(): RecallableCompactionState {
     pendingTurnStart: false,
     turnStartSeqs: [],
     pendingSummarySeq: null,
+    pendingShadowedSeqs: {},
     latestStateSummarySeq: null,
     checkpoints: {},
     replacementCheckpoints: {},
@@ -179,18 +182,24 @@ export const recallableCompactionProjectionDefinition = {
             ...event.data.sourceCommandId === undefined ? {} : { sourceCommandId: event.data.sourceCommandId },
           },
           pendingSummarySeq: null,
+          pendingShadowedSeqs: {},
         }
       case 'compaction/end':
         return {
           ...state,
           unmatchedCompaction: null,
           pendingSummarySeq: null,
+          pendingShadowedSeqs: {},
         }
       case 'compaction/summary': {
         const key = String(event.seq)
         return {
           ...state,
           pendingSummarySeq: event.seq,
+          pendingShadowedSeqs: {
+            ...state.pendingShadowedSeqs,
+            [key]: [...event.data.shadowedSeqs],
+          },
           checkpoints: {
             ...state.checkpoints,
             [key]: {
@@ -236,19 +245,41 @@ export const recallableCompactionProjectionDefinition = {
         }
         const text = extractMessageText(event.data.content)
         const footer = parseCheckpointFooter(text)
-        const checkpoints = { ...state.checkpoints }
-        const replacementCheckpoints = { ...state.replacementCheckpoints }
+        let checkpoints: Record<string, CheckpointRecord> = { ...state.checkpoints }
+        let replacementCheckpoints: Record<string, ReplacementCheckpointRecord> = { ...state.replacementCheckpoints }
+        let pendingShadowedSeqs: Record<string, readonly number[]> = { ...state.pendingShadowedSeqs }
         let latestStateSummarySeq = state.latestStateSummarySeq
+        let turnStartSeqs = surface.turnStartSeqs
+        const pruneShadowed = (summaryKey: string): void => {
+          const shadowed = pendingShadowedSeqs[summaryKey]
+          if (shadowed === undefined) return
+          pendingShadowedSeqs = Object.fromEntries(
+            Object.entries(pendingShadowedSeqs).filter(([k]) => k !== summaryKey),
+          )
+          const shadowedSet = new Set<number>(shadowed)
+          turnStartSeqs = turnStartSeqs.filter(seq => !shadowedSet.has(seq))
+          checkpoints = Object.fromEntries(
+            Object.entries(checkpoints).filter(
+              ([, record]) => record.replacementSeq === null || !shadowedSet.has(record.replacementSeq),
+            ),
+          )
+          replacementCheckpoints = Object.fromEntries(
+            Object.entries(replacementCheckpoints).filter(([repKey]) => !shadowedSet.has(Number(repKey))),
+          )
+        }
 
         if (footer !== null) {
           const key = String(footer.summarySeq)
           const existing = checkpoints[key]
+          pruneShadowed(key)
+          const startSeq = existing?.startSeq ?? footer.startSeq
+          const endSeq = existing?.endSeq ?? footer.endSeq
           const keywordLine = footer.kind === 'stub' ? extractKeywordLine(text) : null
           checkpoints[key] = {
             kind: footer.kind,
             summarySeq: footer.summarySeq,
-            startSeq: existing?.startSeq ?? footer.startSeq,
-            endSeq: existing?.endSeq ?? footer.endSeq,
+            startSeq,
+            endSeq,
             replacementSeq: event.seq,
             keywordLine,
           }
@@ -265,6 +296,7 @@ export const recallableCompactionProjectionDefinition = {
           if (linkedSeq !== null) {
             const key = String(linkedSeq)
             const existing = checkpoints[key]
+            pruneShadowed(key)
             if (existing !== undefined) {
               checkpoints[key] = {
                 ...existing,
@@ -285,8 +317,9 @@ export const recallableCompactionProjectionDefinition = {
           hasSurfaceEvent: surface.hasSurfaceEvent,
           systemHeadSeq: surface.systemHeadSeq,
           pendingTurnStart: surface.pendingTurnStart,
-          turnStartSeqs: surface.turnStartSeqs,
+          turnStartSeqs,
           pendingSummarySeq: null,
+          pendingShadowedSeqs,
           latestStateSummarySeq,
           checkpoints,
           replacementCheckpoints,

@@ -11,12 +11,12 @@ import { basename, dirname, join, resolve } from 'node:path'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import { MemoryWorkspaceKey, type MemoryResolvedWorkspace } from './types.ts'
 
-/** Normalize path separators, strip redundant trailing slashes, and lowercase Windows drive letters. */
+/** Normalize path separators, strip redundant trailing slashes, and lowercase Windows drive letters and paths. */
 function canonicalizePath(input: string): string {
   let normalized = input.replaceAll('\\', '/')
   /* v8 ignore next -- non-win32 branch executes on POSIX hosts */
   if (process.platform === 'win32') {
-    normalized = normalized.replace(/^([A-Za-z]):/, (_, drive: string) => `${drive.toLowerCase()}:`)
+    normalized = normalized.toLowerCase()
   }
   return normalized
 }

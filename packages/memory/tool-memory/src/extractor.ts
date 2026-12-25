@@ -82,7 +82,9 @@ export function parseExtractedCandidates(rawText: string): MemoryExtractedCandid
   let parsed: unknown
   try {
     parsed = JSON.parse(stripped)
-  } catch {
+  } catch (parseError) {
+    // Malformed model JSON falls back to undefined so callers fail closed without admitting partial memories.
+    void parseError
     return undefined
   }
   if (!Array.isArray(parsed)) return undefined
@@ -230,6 +232,7 @@ export class MemoryAutoExtractor {
 
     let deltaText = ''
     let blockText = ''
+    let truncated = false
     for await (const chunk of llm.stream({
       provider,
       model,
@@ -247,6 +250,10 @@ export class MemoryAutoExtractor {
           this.ctx.logger.warn(`tool-memory: extraction stream finished with ${chunk.reason.kind}: ${chunk.reason.failure.message}`)
         }
         return
+      } else if (chunk.type === 'finish' && (chunk.reason.kind as string) === 'max-tokens') {
+        truncated = true
+      } else if (chunk.type === 'finish' && (chunk.reason.kind as string) === 'length') {
+        truncated = true
       }
     }
     signal.throwIfAborted()
@@ -254,8 +261,10 @@ export class MemoryAutoExtractor {
     const candidates = parseExtractedCandidates(outputText)
     if (candidates === undefined) {
       this.ctx.logger.warn('tool-memory: ignoring malformed auto-extraction JSON output')
-      tracker.lastExtractedSeq = Math.max(tracker.lastExtractedSeq, maxSeq)
-      tracker.lastExtractedTurn = Math.max(tracker.lastExtractedTurn, state.turnsCompleted)
+      if (!truncated) {
+        tracker.lastExtractedSeq = Math.max(tracker.lastExtractedSeq, maxSeq)
+        tracker.lastExtractedTurn = Math.max(tracker.lastExtractedTurn, state.turnsCompleted)
+      }
       return
     }
     if (candidates.length > 0) {

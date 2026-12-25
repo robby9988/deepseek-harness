@@ -260,8 +260,9 @@ async function preparePass(
   const priorKeywordLines: string[] = []
   const committedStubTexts: string[] = []
   for (const stub of range.committedStubs) {
-    const text = extractEventText(eventsBySeq.get(stub.seq))
-    if (text === null) continue
+    const raw = extractEventText(eventsBySeq.get(stub.seq))
+    if (raw === null) continue
+    const text = stripTrailingFooter(raw)
     committedStubTexts.push(text)
     const keywordLine = extractKeywordLine(text)
     if (keywordLine !== null) priorKeywordLines.push(keywordLine)

@@ -8,6 +8,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-compaction'
 import type {} from '@deepseek-ai/dsh-memory'
@@ -116,7 +117,17 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     retirement: 'Persistent memory tools are no longer available in this session.',
   })
 
-  for (const tool of createMemoryTools(ctx, maxSearchResults)) {
+  const checkedBaselines = new WeakMap<Session, { compactionSeq: number; memoryVersion: number }>()
+  let localMemoryVersion = 0
+  const bumpLocalVersion = (): void => {
+    localMemoryVersion += 1
+  }
+  const readMemoryVersion = (): number => {
+    const provider = ctx.memory as { version?: number }
+    return typeof provider.version === 'number' ? provider.version : /* v8 ignore next -- non-local providers omit version */ localMemoryVersion
+  }
+
+  for (const tool of createMemoryTools(ctx, maxSearchResults, bumpLocalVersion)) {
     ctx.tools.register(tool)
   }
 
@@ -125,9 +136,24 @@ export async function apply(ctx: Context, config: Config = {}): Promise<void> {
     if (!injectBaseline || decision.kind === 'reject') return decision
     const state = projection.stateOf(agent.session)
     if (!state.needsBaseline) return decision
+    const memoryVersion = readMemoryVersion()
+    const prevCheck = checkedBaselines.get(agent.session)
+    if (
+      prevCheck !== undefined
+      && prevCheck.compactionSeq === state.lastCompactionSeq
+      && prevCheck.memoryVersion === memoryVersion
+    ) {
+      return decision
+    }
     const cwd = await ctx.workingDirectory.ensure(agent, signal)
     const snapshot = await ctx.memory.buildBaseline(cwd, signal)
-    if (snapshot.text.length === 0) return decision
+    if (snapshot.text.length === 0) {
+      checkedBaselines.set(agent.session, {
+        compactionSeq: state.lastCompactionSeq,
+        memoryVersion: readMemoryVersion(),
+      })
+      return decision
+    }
     const reminder = createUserMessage({
       content: [{
         type: 'text',

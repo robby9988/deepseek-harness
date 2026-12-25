@@ -503,6 +503,38 @@ describe('tool-recall plugin', () => {
     const emptySearch = await searchTool!.execute({ query: 'anything' }, execContext(emptySession)) as toolRecall.HistorySearchValue
     expect(emptySearch.hint).toContain('available: none')
 
+    // Overlapping compaction/summary spans deduplicate scanned events and hits.
+    const dupSession = ctx.sessions.create(brandString<SessionId>('recall-dup-spans'))
+    dupSession.append('turn/start', { turn: 1 })
+    const dupMsg = dupSession.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Shared span OVERLAP_NEEDLE appears once' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const cmpDupA = brandString<CompactionId>('cmp-dup-a')
+    const cmpDupB = brandString<CompactionId>('cmp-dup-b')
+    dupSession.append('compaction/summary', {
+      compactionId: cmpDupA,
+      summary: [{ type: 'text', text: 'First overlap' }],
+      shadowedRange: { start: dupMsg.seq, end: dupMsg.seq },
+      shadowedSeqs: [dupMsg.seq],
+      shadowedTokenCount: 10,
+      provider: 'mock',
+      model: 'm',
+    })
+    dupSession.append('compaction/summary', {
+      compactionId: cmpDupB,
+      summary: [{ type: 'text', text: 'Second overlap' }],
+      shadowedRange: { start: dupMsg.seq, end: dupMsg.seq },
+      shadowedSeqs: [dupMsg.seq],
+      shadowedTokenCount: 10,
+      provider: 'mock',
+      model: 'm',
+    })
+    const dupSearch = await searchTool!.execute({ query: 'OVERLAP_NEEDLE' }, execContext(dupSession)) as toolRecall.HistorySearchValue
+    expect(dupSearch.scannedCheckpoints).toBe(2)
+    expect(dupSearch.scannedEvents).toBe(1)
+    expect(dupSearch.matched).toBe(1)
+
     // Dispose unregisters both tools and prompt section (HMR safety).
     await (await recallFiber).dispose()
     expect(ctx.tools.get('history_read')).toBeUndefined()

@@ -293,12 +293,15 @@ export async function executeHistorySearch(
 
   const needle = args.query.toLowerCase()
   const hits: HistorySearchHit[] = []
+  const seenEventSeqs = new Set<SessionSeq>()
   let scannedEvents = 0
   let matched = 0
   let truncated = false
 
   for (const cp of checkpoints) {
     for (const shadowedSeq of cp.data.shadowedSeqs) {
+      if (seenEventSeqs.has(shadowedSeq)) continue
+      seenEventSeqs.add(shadowedSeq)
       scannedEvents += 1
       const event = eventsBySeq.get(shadowedSeq)
       if (event === undefined) continue

@@ -144,7 +144,7 @@ async function createEnv(config: ConstructorParameters<typeof RecallableCompacti
     ctx.tools.setRoot(root)
     await ctx.plugin(toolRecall)
   }
-  const engine = new ScriptedRecallEngine(ctx, {
+  await ctx.plugin(ScriptedRecallEngine, {
     headroomTokens: 100,
     retainTokens: 120,
     chunkTokens: 400,
@@ -153,6 +153,7 @@ async function createEnv(config: ConstructorParameters<typeof RecallableCompacti
     thresholdRatio: 0.5,
     ...config,
   })
+  const engine = ctx.compaction as ScriptedRecallEngine
   return { ctx, engine }
 }
 
@@ -700,7 +701,7 @@ describe('RecallableCompactionEngine end-to-end', () => {
     new TokenMeter(ctxDirect)
     ctxDirect.llm.registerAdapter([MODEL], new WindowAdapter({ [MODEL]: 2_000 }))
     await ctxDirect.plugin(SessionQuerySqlite, { path: ':memory:', openAt: 'never' })
-    const directEngine = new RecallableCompactionEngine(ctxDirect, {
+    await ctxDirect.plugin(RecallableCompactionEngine, {
       headroomTokens: 100,
       retainTokens: 40,
       chunkTokens: 280,
@@ -708,6 +709,7 @@ describe('RecallableCompactionEngine end-to-end', () => {
       stateMaxTokens: 256,
       thresholdRatio: 0.2,
     })
+    const directEngine = ctxDirect.compaction as RecallableCompactionEngine
     const ds = ctxDirect.sessions.create(brandString<SessionId>('direct-llm'))
     appendTurn(ds, 1, `Chunk1 ${'a '.repeat(260)}`, `Reply1 ${'b '.repeat(120)}`, { withHeader: true })
     appendTurn(ds, 2, `Chunk2 ${'c '.repeat(260)}`, `Reply2 ${'d '.repeat(120)}`)
@@ -839,7 +841,7 @@ describe('RecallableCompactionEngine end-to-end', () => {
     new TokenMeter(ctxNR)
     ctxNR.llm.registerAdapter([MODEL], new WindowAdapter({ [MODEL]: 2_000 }))
     await ctxNR.plugin(SessionQuerySqlite, { path: ':memory:', openAt: 'never' })
-    const nrRun = new RecallableCompactionEngine(ctxNR, {
+    await ctxNR.plugin(RecallableCompactionEngine, {
       auto: false,
       summarizationProvider: MODEL,
       summarizationModel: MODEL,
@@ -849,6 +851,7 @@ describe('RecallableCompactionEngine end-to-end', () => {
       stubTokens: 64,
       stateMaxTokens: 256,
     })
+    const nrRun = ctxNR.compaction as RecallableCompactionEngine
     const nrOnly = ctxNR.sessions.create(brandString<SessionId>('nr-only'))
     nrOnly.append('turn/start', { turn: 1 })
     nrOnly.append('user/message', createUserMessage({

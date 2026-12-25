@@ -190,8 +190,8 @@ describe('compactJson', () => {
   })
 
   it('truncates oversized arrays and strings without splitting surrogate pairs', () => {
-    const longEmoji = `${'a'.repeat(31)}😀tail`
-    const longAscii = 'x'.repeat(50)
+    const longEmoji = `${'a'.repeat(31)}😀${'tail'.repeat(12)}`
+    const longAscii = 'x'.repeat(80)
     const payload = JSON.stringify({
       items: Array.from({ length: 10 }, (_, i) => ({
         index: i,
@@ -203,20 +203,39 @@ describe('compactJson', () => {
     const parsed = JSON.parse(compacted!) as { items: unknown[] }
     expect(parsed.items).toHaveLength(5)
     expect(parsed.items[2]).toBe('... (6 more items omitted; total 10)')
-    expect((parsed.items[0] as { text: string }).text).toBe(`${'a'.repeat(31)}... (6 more chars truncated)`)
-    expect((parsed.items[1] as { text: string }).text).toBe(`${'x'.repeat(32)}... (18 more chars truncated)`)
+    expect((parsed.items[0] as { text: string }).text).toBe(`${'a'.repeat(31)}... (50 more chars truncated)`)
+    expect((parsed.items[1] as { text: string }).text).toBe(`${'x'.repeat(32)}... (48 more chars truncated)`)
 
     const rootArray = compactJson(JSON.stringify(Array.from({ length: 8 }, (_, i) => i)), 4, 32)
     expect(rootArray).toBe('[0,1,"... (4 more items omitted; total 8)",6,7]')
   })
+
+  it('preserves __proto__ as an own key, caps recursion depth, and skips expanding strings', () => {
+    const protoJson = '{"__proto__":{"polluted":true},"pad":"' + 'p'.repeat(80) + '"}'
+    const protoOut = compactJson(protoJson, 4, 32)
+    expect(protoOut).not.toBeNull()
+    expect(protoOut).toContain('"__proto__":')
+    expect(({} as { polluted?: boolean }).polluted).toBeUndefined()
+
+    // String slightly over maxStringChars where marker would make it longer stays unchanged.
+    const almost = `{"s":"${'a'.repeat(35)}"}`
+    expect(compactJson(almost, 4, 32)).toBeNull()
+
+    // Deeply nested JSON beyond MAX_JSON_DEPTH stops recursing without throwing.
+    const nested = `${'['.repeat(80)}1${']'.repeat(80)}`
+    expect(compactJson(nested, 4, 32)).toBeNull()
+  })
 })
 
 describe('compactDuplicateLines', () => {
-  it('collapses repeated normalized single lines and repeated multiline blocks', () => {
+  it('collapses repeated normalized single lines and repeated multiline blocks while preserving line numbers', () => {
     const repeatedSingles = [
       '2026-12-25T10:00:01.001Z warn 0x1a2b at file.ts:12:4',
-      '2026-12-25T10:00:02.002Z warn 0x3c4d at file.ts:19:8',
-      '2026-12-25T10:00:03.003Z warn 0x5e6f at file.ts:21:1',
+      '2026-12-25T10:00:02.002Z warn 0x3c4d at file.ts:12:4',
+      '2026-12-25T10:00:03.003Z warn 0x5e6f at file.ts:12:4',
+      'err at file.ts:10:1',
+      'err at file.ts:20:2',
+      'err at file.ts:30:3',
       '',
       '',
       '',
@@ -234,6 +253,9 @@ describe('compactDuplicateLines', () => {
     expect(compacted).toBe([
       '2026-12-25T10:00:01.001Z warn 0x1a2b at file.ts:12:4',
       '[... repeated 2 more times ...]',
+      'err at file.ts:10:1',
+      'err at file.ts:20:2',
+      'err at file.ts:30:3',
       '',
       '',
       '',

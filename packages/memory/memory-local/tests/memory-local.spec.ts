@@ -480,4 +480,128 @@ describe('LocalMemoryService lifecycle, Muse ledger, and worktree sharing', () =
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  it('enforces reconcileScope integrity, cross-scope moves, archived preservation, dispose guard, and mutation listener', async () => {
+    const { dir, repoDir, memRoot, ctx } = await createTempFixture({ withFs: true, maxEntriesPerScope: 10 })
+    const service = ctx.memory as LocalMemoryService
+    const otherRepo = join(dir, 'other-ws')
+    await mkdir(join(otherRepo, '.git'), { recursive: true })
+    try {
+      let notifications = 0
+      const disposeListener = service.onDidMutate(() => {
+        notifications += 1
+      })
+      const versionBefore = service.version
+
+      const moved = await ctx.memory.write({
+        id: MemoryId('move-me'),
+        scope: 'user',
+        kind: 'user',
+        title: 'Movable entry',
+        summary: 'Moves to project',
+        content: 'Entry created in user scope then moved to project scope.',
+      })
+      expect(service.version).toBe(versionBefore + 1)
+      expect(notifications).toBe(1)
+      disposeListener()
+
+      const movedToProject = await ctx.memory.write({
+        id: moved.id,
+        scope: 'project',
+        cwd: repoDir,
+        kind: 'project',
+        title: 'Movable entry',
+        summary: 'Now project scoped',
+        content: 'Entry updated to move cleanly from user scope to project scope.',
+      })
+      expect(movedToProject.scope).toBe('project')
+      await expect(readFile(join(memRoot, 'user', 'entries', 'move-me.md'), 'utf8')).rejects.toThrow()
+
+      // Archived entries are never silently un-archived by admitExtracted on title match.
+      await ctx.memory.archive(moved.id)
+      const archivedRes = await ctx.memory.admitExtracted(repoDir, [{
+        scope: 'project',
+        kind: 'project',
+        title: 'Movable entry',
+        summary: 'Should remain archived',
+        content: 'Attempt to re-admit an archived entry by matching its title.',
+        confidence: 'high',
+      }])
+      expect(archivedRes[0]?.status).toBe('rejected')
+      expect((await ctx.memory.get(moved.id, { recordHit: false }))?.state).toBe('archived')
+
+      // reconcileScope skips filename/id mismatch, enforces maxEntriesPerScope, and prunes deleted .md files.
+      const resolved = await ctx.memory.resolveWorkspace(repoDir)
+      const projEntriesDir = join(memRoot, 'projects', resolved.workspaceKey, 'entries')
+      await writeFile(join(projEntriesDir, 'wrong-name.md'), serializeMemoryEntry({
+        ...movedToProject,
+        id: MemoryId('different-id'),
+        state: 'active',
+        title: 'Mismatched',
+        content: 'Filename stem does not match frontmatter id.',
+      }), 'utf8')
+      for (let i = 0; i < 10; i += 1) {
+        await ctx.memory.write({
+          id: MemoryId(`cap-${String(i)}`),
+          scope: 'project',
+          cwd: repoDir,
+          kind: 'project',
+          title: `Cap ${String(i)}`,
+          summary: `Cap summary ${String(i)}`,
+          content: `Entry ${String(i)} filling the project scope to maxEntriesPerScope.`,
+        })
+      }
+      await writeFile(join(projEntriesDir, 'over-cap.md'), serializeMemoryEntry({
+        ...movedToProject,
+        id: MemoryId('over-cap'),
+        state: 'active',
+        title: 'Over cap disk',
+        content: 'Disk-added entry exceeding maxEntriesPerScope limit.',
+      }), 'utf8')
+      await rm(join(projEntriesDir, 'cap-9.md'))
+      const recReport = await ctx.memory.maintain(repoDir)
+      expect(recReport.reconciledFromDisk).toContain(MemoryId('cap-9'))
+      expect(await ctx.memory.get(MemoryId('cap-9'), { recordHit: false })).toBeUndefined()
+      expect(await ctx.memory.get(MemoryId('over-cap'), { recordHit: false })).toBeUndefined()
+      expect(await ctx.memory.get(MemoryId('different-id'), { recordHit: false })).toBeUndefined()
+      // Archiving an entry directly on disk decrements the active bucket count and reconciles.
+      const cap8 = await ctx.memory.get(MemoryId('cap-8'), { recordHit: false })
+      await writeFile(join(projEntriesDir, 'cap-8.md'), serializeMemoryEntry({
+        ...cap8!,
+        state: 'archived',
+      }), 'utf8')
+      const archReport = await ctx.memory.maintain(repoDir)
+      expect(archReport.reconciledFromDisk).toContain(MemoryId('cap-8'))
+      expect((await ctx.memory.get(MemoryId('cap-8'), { recordHit: false }))?.state).toBe('archived')
+
+      // fingerprintPath handles FS_OUTSIDE_ROOT and aborted signals cleanly when ctx.fs is present.
+      const origResolve = ctx.fs.resolve.bind(ctx.fs)
+      const outsideSpy = vi.spyOn(ctx.fs, 'resolve').mockImplementation(async (targetPath, opts) => {
+        if (targetPath.includes('outside-err')) {
+          const err = new Error('outside root') as NodeJS.ErrnoException
+          err.code = 'FS_OUTSIDE_ROOT'
+          throw err
+        }
+        return origResolve(targetPath, opts)
+      })
+      const outsideFp = await fingerprintPath('outside-err.txt', repoDir, ctx.fs, undefined)
+      expect(outsideFp.exists).toBe(false)
+      const aborted = new AbortController()
+      aborted.abort(new Error('canceled fp'))
+      await expect(fingerprintPath('outside-err.txt', repoDir, ctx.fs, aborted.signal)).rejects.toThrow('canceled fp')
+      outsideSpy.mockRestore()
+
+      // Post-disposal enqueue rejects cleanly instead of hitting closed storage.
+      await ctx.fiber.dispose()
+      await expect(service.write({
+        scope: 'user',
+        kind: 'user',
+        title: 'After dispose',
+        summary: 'Should reject',
+        content: 'Write attempted after LocalMemoryService disposal.',
+      })).rejects.toThrow('disposed')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })
