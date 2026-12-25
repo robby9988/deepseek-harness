@@ -397,6 +397,20 @@
       name: '@deepseek-ai/dsh-spill-policy'
       config:
         maxInlineTokens: 12500
+        compaction:
+          enabled: true
+          stripTerminalControl: true
+          minBytes: 4096
+          minSavingsRatio: 0.3
+          strategies:
+            gitDiff: true
+            testOutput: true
+            json: true
+            duplicateLines: true
+          jsonMaxArrayItems: 6
+          jsonMaxStringChars: 512
+          diffMaxHunkLines: 120
+          duplicateMinRepeat: 3
 
     # Durability checkpoints before each model request and top-level dispatch.
     - id: session-checkpoint-policy

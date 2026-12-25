@@ -41,6 +41,7 @@ kind: "package-reference"
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `maxInlineTokens` | 省略 | 保留的文字、图片、图片说明和提示的估算 token 上限；省略时禁用策略 |
+| `compaction` | 禁用 | 可选的终端控制清洗（`stripTerminalControl`）与确定性结构感知压缩（`git-diff`、`test-output`、`json`、`duplicate-lines`）；在首尾保留前运行，并将完整原始文本最多保存一次 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-spill-policy)是每个受支持字段的穷尽式真源。负数或小数上限会让插件加载失败，而不是破坏每次调用的行为。
 
@@ -98,6 +99,10 @@ PTC 程序收到完整的规范值。含图片的子结果在转发给模型前�
 | [`src/index.ts`](src/index.ts) | 插件入口：`Config` 校验、两个 waterfall 监听器、共享替换辅助函数 |
 | [`src/notice.ts`](src/notice.ts) | 浏览器安全的通知格式化与识别，以 `./notice` 发布 |
 | [`src/retention.ts`](src/retention.ts) | 有序图文首尾保留的纯函数 |
+| [`src/compact/config.ts`](src/compact/config.ts) | 压缩配置类型、默认值与加载期校验 |
+| [`src/compact/normalize.ts`](src/compact/normalize.ts) | 单遍线性时间终端控制序列与回车覆写清洗 |
+| [`src/compact/compactors.ts`](src/compact/compactors.ts) | 确定性 `git-diff`、`test-output`、`json`、`duplicate-lines` 压缩器 |
+| [`src/compact/pipeline.ts`](src/compact/pipeline.ts) | 内容预处理、节省率门控与压缩摘要标记格式化 |
 
 ### 故障模式
 

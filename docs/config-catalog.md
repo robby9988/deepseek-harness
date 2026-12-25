@@ -4209,13 +4209,49 @@ export interface Config {
 ## `@deepseek-ai/dsh-spill-policy`
 
 - `inject`: `tools`
-- `source`: [`packages/spill/spill-policy/src/index.ts:26`](../packages/spill/spill-policy/src/index.ts)
+- `source`: [`packages/spill/spill-policy/src/index.ts:40`](../packages/spill/spill-policy/src/index.ts)
 
 ```ts config-catalog
-/** Optional result-retention budget. */
+/** Optional result-retention and structure-aware compaction configuration. */
 export interface Config {
   /** Maximum estimated tokens in a retained result, including image descriptors and omission notices. Omitted disables retention. */
   maxInlineTokens?: number
+  /** Optional terminal-control cleanup and structure-aware compaction applied before head/tail retention. */
+  compaction?: OutputCompactionConfig
+}
+
+/** Opt-in lossless terminal cleanup and structure-aware output compaction settings. */
+export interface OutputCompactionConfig {
+  /** Enable structural lossy compaction strategies. */
+  enabled?: boolean
+  /** Remove terminal control sequences, backspaces, and carriage-return frames. */
+  stripTerminalControl?: boolean
+  /** Minimum cleaned UTF-8 text bytes before structural compaction runs. */
+  minBytes?: number
+  /** Minimum byte savings ratio in the exclusive range (0, 1) required to accept compaction. */
+  minSavingsRatio?: number
+  /** Maximum JSON array item count retained before head/tail truncation. */
+  jsonMaxArrayItems?: number
+  /** Maximum JSON string character count retained before suffix truncation. */
+  jsonMaxStringChars?: number
+  /** Maximum diff hunk body line count retained before head/tail folding. */
+  diffMaxHunkLines?: number
+  /** Minimum consecutive duplicate count required to collapse lines or blocks. */
+  duplicateMinRepeat?: number
+  /** Optional per-strategy switches; omitted strategies run. */
+  strategies?: CompactionStrategiesConfig
+}
+
+/** Optional per-strategy compaction switches; omitted strategies are enabled. */
+export interface CompactionStrategiesConfig {
+  /** Fold git diff lockfile/generated sections and oversized hunks. */
+  gitDiff?: boolean
+  /** Fold contiguous passing test-run lines. */
+  testOutput?: boolean
+  /** Compact JSON and truncate oversized arrays and strings. */
+  json?: boolean
+  /** Collapse repeated lines and repeated multiline blocks. */
+  duplicateLines?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-spill-policy -->
