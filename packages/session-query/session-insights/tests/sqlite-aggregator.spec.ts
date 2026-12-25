@@ -139,11 +139,21 @@ describe('derived index ownership guard', () => {
     reset.close()
   })
 
-  it('reports an unreadable file as a database failure', async () => {
+  it('recovers a corrupted derived index file and removes its sidecars instead of failing', async () => {
     const dir = await directory()
     const garbage = join(dir, 'garbage.sqlite')
     await writeFile(garbage, 'this is not a database file at all, just text that sqlite cannot read')
-    await expect(openInsightsDatabase(garbage, 'wal')).rejects.toBeInstanceOf(InsightsError)
+    await writeFile(`${garbage}-wal`, 'stale wal bytes')
+    await writeFile(`${garbage}-shm`, 'stale shm bytes')
+    const rebuilt = await openInsightsDatabase(garbage, 'wal')
+    expect(rebuilt.prepare('PRAGMA application_id').get()).toEqual({ application_id: SESSION_INSIGHTS_SQLITE_APPLICATION_ID })
+    expect(rebuilt.prepare('PRAGMA user_version').get()).toEqual({ user_version: SESSION_INSIGHTS_SQLITE_SCHEMA_VERSION })
+    rebuilt.close()
+  })
+
+  it('reports a non-corruption open error as a database failure', async () => {
+    const dir = await directory()
+    await expect(openInsightsDatabase(dir, 'wal')).rejects.toBeInstanceOf(InsightsError)
   })
 })
 
@@ -226,7 +236,7 @@ describe('reconciliation', () => {
     await ctx.fiber.dispose()
   })
 
-  it('serves a session whose ledger is cached without reading its log, defaulting missing rows', async () => {
+  it('serves a session whose cache snapshot is complete and fresh, and re-folds partial or stale snapshots', async () => {
     const stats = { turns: 4, steps: 5, llmMs: 60, toolMs: 70, ttftMs: 8, ttftSteps: 2, decodeMs: 90, decodeTokens: 12 }
     const ledger = {
       buckets: [{
@@ -241,20 +251,51 @@ describe('reconciliation', () => {
           return { asOfSeq: 9, values: { sessionUsageLedger: ledger, sessionStats: stats, title: 'From cache' } }
         }
         if (meta.id === brandString('ledger-only')) return { asOfSeq: 9, values: { sessionUsageLedger: ledger } }
+        if (meta.id === brandString('stale')) {
+          return { asOfSeq: 1, values: { sessionUsageLedger: ledger, sessionStats: stats, title: 'Stale cache' } }
+        }
         return undefined
       },
     })
     persistence.store('cached', new LogBuilder().turn(MONDAY, 1, usage(999, 999)))
-    persistence.store('ledger-only', new LogBuilder().turn(MONDAY, 1, usage(1, 1)))
+    persistence.store('ledger-only', new LogBuilder().turn(MONDAY, 1, usage(11, 2)))
+    persistence.store('stale', new LogBuilder().turn(MONDAY, 1, usage(22, 3)), { reportEventCount: true })
     const readSession = vi.spyOn(ctx.sessionQuery, 'readSession')
     const overview = await ctx.sessionInsights.getOverview({ nowMs: NOW })
-    expect(readSession).not.toHaveBeenCalled()
+    expect(readSession).toHaveBeenCalledTimes(2)
+    expect(readSession).not.toHaveBeenCalledWith(brandString('cached'))
+    expect(readSession).toHaveBeenCalledWith(brandString('ledger-only'))
+    expect(readSession).toHaveBeenCalledWith(brandString('stale'))
     expect(overview.topSessions).toEqual([
-      expect.objectContaining({ sessionId: 'cached', title: 'From cache', turns: 4, steps: 5 }),
-      expect.objectContaining({ sessionId: 'ledger-only', title: null, turns: 0, steps: 0 }),
+      expect.objectContaining({ sessionId: 'stale', title: null, turns: 1, steps: 1, uncachedInputTokens: 22 }),
+      expect.objectContaining({ sessionId: 'ledger-only', title: null, turns: 1, steps: 1, uncachedInputTokens: 11 }),
+      expect.objectContaining({ sessionId: 'cached', title: 'From cache', turns: 4, steps: 5, uncachedInputTokens: 7 }),
     ])
-    expect(overview.kpis.compactionCount).toBe(2)
-    expect(overview.kpis.shadowedTokens).toBe(80)
+    expect(overview.kpis.compactionCount).toBe(1)
+    expect(overview.kpis.shadowedTokens).toBe(40)
+    await ctx.fiber.dispose()
+  })
+
+  it('does not double-count inherited events from forked sessions in overview totals', async () => {
+    const { ctx, persistence } = await mount()
+    const parentLog = new LogBuilder().header(MONDAY).turn(MONDAY, 1, usage(1000, 100))
+    const inheritedCount = parentLog.events.length
+    const childLog = new LogBuilder()
+    for (const ev of parentLog.events) childLog.events.push(ev)
+    childLog.events.push({ seq: inheritedCount, time: TUESDAY, type: 'session/end-seed', data: { inherited: true } } as never)
+    const childOwn = new LogBuilder().turn(TUESDAY, 2, usage(250, 25))
+    let seq = inheritedCount + 1
+    for (const ev of childOwn.events) childLog.events.push({ ...ev, seq: seq++ } as never)
+    persistence.store('parent', parentLog, { cwd: ALPHA_CWD })
+    persistence.store('child', childLog, {
+      cwd: ALPHA_CWD,
+      parentSession: 'parent',
+      inheritedEventCount: inheritedCount,
+    })
+    const overview = await ctx.sessionInsights.getOverview({ nowMs: NOW })
+    expect(overview.kpis.uncachedInputTokens).toBe(1250)
+    expect(overview.kpis.outputTokens).toBe(125)
+    expect(overview.kpis.requestCount).toBe(2)
     await ctx.fiber.dispose()
   })
 
@@ -502,6 +543,15 @@ describe('overview', () => {
     expect(ctx.sessionInsights.listPricingCatalog()[0]).toMatchObject({
       key: DEEPSEEK.model, sourceKind: 'user-override', provider: '',
     })
+    const deduped = ctx.sessionInsights.listPricingCatalog({
+      overrides: [
+        override(DEEPSEEK.model, { input: 3, output: 3, cacheRead: 3, cacheWrite: 3 }),
+        override(DEEPSEEK.model, { input: 4, output: 4, cacheRead: 4, cacheWrite: 4 }),
+      ],
+    })
+    expect(deduped.filter(row => row.key === DEEPSEEK.model)).toEqual([
+      expect.objectContaining({ key: DEEPSEEK.model, rates: { input: 3, output: 3, cacheRead: 3, cacheWrite: 3 } }),
+    ])
     const withFallback = ctx.sessionInsights.listPricingCatalog({ includeCatalogFallback: true }).length
     expect(withFallback).toBeGreaterThan(ctx.sessionInsights.listPricingCatalog().length)
     await ctx.fiber.dispose()
@@ -590,6 +640,7 @@ describe('pure aggregation', () => {
     })
     expect(overview.kpis).toMatchObject({
       avgTtftMs: 100, avgTps: 50, cacheHitRate: 0, cacheWriteTokens: 4, cacheWriteLongTokens: 1,
+      totalPromptTokens: 5, totalTokens: 15,
       compactionCount: 1, pruneCount: 2, sessionCount: 2, requestCount: 1, turns: 1,
     })
     expect(overview.dailySeries.find(point => point.day === '2026-01-07'))
@@ -685,6 +736,35 @@ describe('SQLite failures', () => {
     await ctx.fiber.dispose()
   })
 
+  it('waits for queued reconciliations before closing and rejects reconciliations queued after close', async () => {
+    const { ctx } = await mount()
+    const db = await openInsightsDatabase(':memory:', 'wal')
+    const ledger: ProjectionHandle<LedgerState> = {
+      stateOf: () => {
+        throw new Error('unused')
+      },
+      readerFor: () => () => {
+        throw new Error('unused')
+      },
+      dispose: () => Promise.resolve(),
+    }
+    const store = new InsightsSqliteStore(db, {
+      sessions: ctx.sessions,
+      query: ctx.sessionQuery,
+      projections: ctx.sessionProjections,
+      ledger,
+      persistence: undefined,
+      cache: undefined,
+    })
+    const pending = store.reconcile()
+    const closing = store.close()
+    await expect(store.reconcile()).rejects.toMatchObject(failure('INSIGHTS_DATABASE_FAILED'))
+    await pending
+    await closing
+    await store.close()
+    await ctx.fiber.dispose()
+  })
+
   it('keeps the reconciliation queue alive after a failed listing and rolls back a row SQLite refuses', async () => {
     let poison = false
     const { ctx, persistence } = await mount({
@@ -695,7 +775,14 @@ describe('SQLite failures', () => {
           day: '2026-01-05', provider: DEEPSEEK.provider, model: DEEPSEEK.model, timeSlot: 'peak', promptBand: 'le100k',
           uncachedInputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, requests: 1.5,
         }
-        return { asOfSeq: 1, values: { sessionUsageLedger: { buckets: [cell], compactions: [] } } }
+        return {
+          asOfSeq: 1,
+          values: {
+            sessionUsageLedger: { buckets: [cell], compactions: [] },
+            sessionStats: { turns: 1, steps: 1, llmMs: 1, toolMs: 0, ttftMs: 0, ttftSteps: 0, decodeMs: 0, decodeTokens: 0 },
+            title: null,
+          },
+        }
       },
     })
     persistence.store('poisoned', new LogBuilder().turn(MONDAY, 1, usage(1, 1)))

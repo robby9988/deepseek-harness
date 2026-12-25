@@ -63,6 +63,7 @@ const compactionSchema = z.object({
 
 /** The usage-ledger unit's state schema; the state type is inferred from it. */
 const ledgerStateSchema = z.object({
+  inheritedEventCount: count,
   route: z.object({ provider: z.string(), model: z.string() }).strict().nullable(),
   buckets: z.array(bucketSchema),
   compactions: z.array(compactionSchema),
@@ -241,9 +242,9 @@ function withRoute(state: LedgerState, provider: string, model: string): LedgerS
  */
 export const sessionUsageLedgerProjectionDefinition = {
   key: 'sessionUsageLedger',
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema: ledgerStateSchema,
-  init: (_header, _inheritedEventCount) => ({ route: null, buckets: [], compactions: [], lastAttempt: null }),
+  init: (_header, inheritedEventCount) => ({ inheritedEventCount, route: null, buckets: [], compactions: [], lastAttempt: null }),
   apply: (state: LedgerState, event: SessionEvent): LedgerState => {
     switch (event.type) {
       case 'request/header':
@@ -251,6 +252,7 @@ export const sessionUsageLedgerProjectionDefinition = {
       case 'request/context':
         return withRoute(state, event.data.provider, event.data.model)
       case 'llm/retry-started': {
+        if (event.seq < state.inheritedEventCount) return state
         const last = state.lastAttempt
         return last !== null && last.turn === event.data.turn && last.step === event.data.step
           ? { ...state, lastAttempt: null }
@@ -258,8 +260,10 @@ export const sessionUsageLedgerProjectionDefinition = {
       }
       case 'assistant/message':
       case 'assistant/attempt':
+        if (event.seq < state.inheritedEventCount) return state
         return settle(state, event)
       case 'compaction/summary': {
+        if (event.seq < state.inheritedEventCount) return state
         const summarized = addCompaction(state, event)
         if (event.data.usage === undefined) return summarized
         const tokens = tokensOf(event.data.usage)
@@ -267,6 +271,7 @@ export const sessionUsageLedgerProjectionDefinition = {
         return { ...summarized, buckets: addUsage(summarized.buckets, key, tokens) }
       }
       case 'compaction/prune':
+        if (event.seq < state.inheritedEventCount) return state
         return addCompaction(state, event)
       default:
         return state

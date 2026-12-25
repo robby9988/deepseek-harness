@@ -33,13 +33,13 @@ import type {
 const MILLION = 1_000_000
 const DAY_MS = 86_400_000
 
-/** The lowest prompt-token total of each band: the figure a tier bound is tested against. */
-const PROMPT_BAND_FLOOR: Readonly<Record<UsagePromptBand, number>> = {
-  le100k: 0,
-  '100k_200k': 100_001,
-  '200k_272k': 200_001,
-  '272k_512k': 272_001,
-  gt512k: 512_001,
+/** Inclusive prompt-token bounds of each band; `gt512k` has no upper bound. */
+const PROMPT_BAND_RANGE: Readonly<Record<UsagePromptBand, readonly [floor: number, ceiling: number]>> = {
+  le100k: [0, 100_000],
+  '100k_200k': [100_001, 200_000],
+  '200k_272k': [200_001, 272_000],
+  '272k_512k': [272_001, 512_000],
+  gt512k: [512_001, Number.POSITIVE_INFINITY],
 }
 
 const OFFICIAL_BY_KEY: ReadonlyMap<string, ModelPricingEntry> = new Map(
@@ -91,32 +91,59 @@ function overrideRowFor(
 /** One row's rates and tiers on one day, plus the first change after it. */
 interface DayRates {
   rates: TokenRates
+  offPeakRates?: TokenRates
   tiers: readonly PromptTierRates[]
   upcomingChange?: ScheduledPriceChange
 }
 
+function isZeroRates(rates: TokenRates): boolean {
+  return rates.input === 0
+    && rates.output === 0
+    && rates.cacheRead === 0
+    && rates.cacheWrite === 0
+    && (rates.cacheWriteLong ?? 0) === 0
+}
+
 /**
- * Rates and tiers on one day, and the first change after it.
+ * Rates and tiers on one day, and the first change after it. Changes are
+ * sorted chronologically by `effectiveFrom` and applied to both base and
+ * off-peak rates when present.
  * @param row - the row's base rates and dated changes.
  * @param asOfDay - UTC day `YYYY-MM-DD` whose rates apply.
  * @returns the day's rates and tiers plus the first change not yet in effect.
  */
-function onDay(row: ModelPricingEntry, asOfDay: string): DayRates {
-  const upcomingChange = row.scheduledChanges?.find(change => change.effectiveFrom > asOfDay)
+export function onDay(row: ModelPricingEntry, asOfDay: string): DayRates {
+  const changes = [...(row.scheduledChanges ?? [])].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))
+  const upcomingChange = changes.find(change => change.effectiveFrom > asOfDay)
   let rates = row.rates
+  let offPeakRates = row.offPeakRates
   const tiers = row.tiers ?? []
-  for (const change of row.scheduledChanges ?? []) {
-    if (change.effectiveFrom > asOfDay) continue
-    rates = { ...rates, ...change.rates }
+  for (const change of changes) {
+    if (change.effectiveFrom > asOfDay) break
+    if (change.rates !== undefined) {
+      rates = { ...rates, ...change.rates }
+      if (offPeakRates !== undefined) {
+        offPeakRates = { ...offPeakRates, ...change.rates }
+      }
+    }
     if (change.cacheWriteInputMultiplier !== undefined) {
       rates = { ...rates, cacheWrite: rates.input * change.cacheWriteInputMultiplier }
+      if (offPeakRates !== undefined) {
+        offPeakRates = { ...offPeakRates, cacheWrite: offPeakRates.input * change.cacheWriteInputMultiplier }
+      }
     }
   }
-  return { rates, tiers, ...(upcomingChange === undefined ? {} : { upcomingChange }) }
+  return {
+    rates,
+    ...(offPeakRates === undefined ? {} : { offPeakRates }),
+    tiers,
+    ...(upcomingChange === undefined ? {} : { upcomingChange }),
+  }
 }
 
 /**
- * Freshness of a priced route.
+ * Freshness of a priced route. Verification staleness takes precedence over
+ * upcoming scheduled changes.
  * @param row - the row that supplied the price.
  * @param upcomingChange - the next dated change, when one exists.
  * @param staleAfterDays - age in days after which the verification counts as stale.
@@ -130,10 +157,10 @@ function freshnessOf(
   nowMs: number,
 ): PricingFreshness {
   if (row.sourceKind === 'user-override') return 'user-override'
-  if (upcomingChange !== undefined) return 'upcoming-change'
   if (row.verifiedAt !== undefined && nowMs - Date.parse(`${row.verifiedAt}T00:00:00Z`) > staleAfterDays * DAY_MS) {
     return 'stale'
   }
+  if (upcomingChange !== undefined) return 'upcoming-change'
   return row.sourceKind === 'official-verified' ? 'fresh' : 'catalog-fallback'
 }
 
@@ -159,8 +186,9 @@ export function resolveModelPricing(
     return { provider, model, key: routeKey, rates: null, tiers: [], sourceKind: 'unpriced', freshness: 'unpriced', knownFree: false }
   }
   const day = onDay(row, asOfDay)
-  const { input, output, cacheRead, cacheWrite } = day.rates
-  const unpriced = input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0 && row.knownFree !== true
+  const unpriced = isZeroRates(day.rates)
+    && (day.offPeakRates === undefined || isZeroRates(day.offPeakRates))
+    && row.knownFree !== true
   if (unpriced) {
     return { provider, model, key: row.key, rates: null, tiers: [], sourceKind: 'unpriced', freshness: 'unpriced', knownFree: false }
   }
@@ -169,7 +197,7 @@ export function resolveModelPricing(
     model,
     key: row.key,
     rates: day.rates,
-    ...(row.offPeakRates === undefined ? {} : { offPeakRates: row.offPeakRates }),
+    ...(day.offPeakRates === undefined ? {} : { offPeakRates: day.offPeakRates }),
     tiers: day.tiers,
     sourceKind: row.sourceKind,
     freshness: freshnessOf(row, day.upcomingChange, options.staleAfterDays, nowMs),
@@ -220,7 +248,14 @@ export function evaluateBucketCost(
   if (resolved.rates === null) return { ...sourceMetadata, costUsd: null }
   const offPeak = resolved.offPeakRates
   const base = offPeak !== undefined && bucket.timeSlot === 'offpeak' ? offPeak : resolved.rates
-  const rates = tierRatesFor(resolved.tiers, PROMPT_BAND_FLOOR[bucket.promptBand]) ?? base
+  const [floor, ceiling] = PROMPT_BAND_RANGE[bucket.promptBand]
+  const promptTotal = bucket.uncachedInputTokens
+    + bucket.cacheReadTokens
+    + bucket.cacheWriteTokens
+    + (bucket.cacheWriteLongTokens ?? 0)
+  const avgPrompt = bucket.requests > 0 ? promptTotal / bucket.requests : floor
+  const effectivePrompt = Math.min(ceiling, Math.max(floor, avgPrompt))
+  const rates = tierRatesFor(resolved.tiers, effectivePrompt) ?? base
   const cacheWriteLongRate = rates.cacheWriteLong ?? rates.cacheWrite
   const costUsd = (
     bucket.uncachedInputTokens * rates.input
@@ -252,20 +287,22 @@ export function listEffectivePricingCatalog(options: PricingCatalogListingOption
 }
 
 /**
- * The cost of a session's ledger, grouped by route in first-seen order.
+ * Summarize the cost of a session's ledger using a caller-supplied per-bucket
+ * evaluator, grouping by route in first-seen order and propagating `null` when
+ * any bucket of a route is unpriced.
  * @param buckets - the session's ledger cells.
- * @param options - evaluation day, clock, staleness age, and user overrides.
+ * @param evaluate - per-bucket cost evaluator.
  * @returns the priced total, which is `null` when any request is unpriced, and the per-route rows.
  */
-export function summarizeSessionCost(
+export function summarizeCostWith(
   buckets: readonly UsageLedgerBucket[],
-  options: PricingEvaluationOptions,
+  evaluate: (bucket: UsageLedgerBucket) => BucketCostEvaluation,
 ): SessionCostSummary {
   const routes = new Map<string, ModelCostSummary>()
   let pricedTotal = 0
   let unpricedRequests = 0
   for (const bucket of buckets) {
-    const evaluation = evaluateBucketCost(bucket, options)
+    const evaluation = evaluate(bucket)
     const key = `${bucket.provider}:${bucket.model}`
     const route = routes.get(key)
     if (route === undefined) {
@@ -278,12 +315,26 @@ export function summarizeSessionCost(
         freshness: evaluation.freshness,
       })
     } else {
-      if (route.costUsd !== null && evaluation.costUsd !== null) route.costUsd += evaluation.costUsd
+      route.costUsd = route.costUsd === null || evaluation.costUsd === null
+        ? null
+        : route.costUsd + evaluation.costUsd
       route.requests += bucket.requests
     }
     if (evaluation.costUsd === null) unpricedRequests += bucket.requests
     else pricedTotal += evaluation.costUsd
   }
-  const byModel = [...routes.values()]
-  return { totalUsd: unpricedRequests === 0 ? pricedTotal : null, unpricedRequests, byModel }
+  return { totalUsd: unpricedRequests === 0 ? pricedTotal : null, unpricedRequests, byModel: [...routes.values()] }
+}
+
+/**
+ * The cost of a session's ledger, grouped by route in first-seen order.
+ * @param buckets - the session's ledger cells.
+ * @param options - evaluation day, clock, staleness age, and user overrides.
+ * @returns the priced total, which is `null` when any request is unpriced, and the per-route rows.
+ */
+export function summarizeSessionCost(
+  buckets: readonly UsageLedgerBucket[],
+  options: PricingEvaluationOptions,
+): SessionCostSummary {
+  return summarizeCostWith(buckets, bucket => evaluateBucketCost(bucket, options))
 }

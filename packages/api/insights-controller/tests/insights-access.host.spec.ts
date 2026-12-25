@@ -173,4 +173,238 @@ describe('insights Gateway access', () => {
     expect(fake.inspectContext).not.toHaveBeenCalled()
     expect(fake.getFleet).not.toHaveBeenCalled()
   })
+
+  it('redacts unauthorized ancestors, siblings, and descendants from getFleet for non-owner callers', async () => {
+    const { ctx, fake, held } = await harness()
+    const ALLOWED_CHILD = brandString<SessionId>('allowed-child')
+    const PRIVATE_CHILD = brandString<SessionId>('private-child')
+    const PRIVATE_SIBLING = brandString<SessionId>('private-sibling')
+    const GRANDPARENT = brandString<SessionId>('allowed-grandparent')
+    const node = (
+      id: string,
+      parentSessionId: string | null,
+      title: string,
+      cwd: string,
+      input: number,
+      cost: number | null,
+      children: readonly unknown[] = [],
+    ) => ({
+      sessionId: id,
+      parentSessionId,
+      title,
+      createdAt: 1,
+      cwd,
+      live: true,
+      isTarget: id === SESSION,
+      tokenUsage: { uncachedInputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      cacheHitRate: 0,
+      contextPressure: { pressureTokens: input, projectedTokens: null, contextWindow: 1000, occupancyPercent: input / 10 },
+      stats: { turns: 1, steps: 1, llmMs: 10, toolMs: 0 },
+      costSummary: {
+        totalUsd: cost,
+        unpricedRequests: cost === null ? 1 : 0,
+        byModel: [{ provider: 'p', model: 'm', costUsd: cost, requests: 1, sourceKind: cost === null ? 'unpriced' : 'official-verified', freshness: cost === null ? 'unpriced' : 'fresh' }],
+      },
+      children,
+    })
+    const tree = {
+      targetSessionId: SESSION,
+      root: node(GRANDPARENT, null, 'Allowed GP', 'C:\\gp', 1000, 1.0, [
+        node(PRIVATE, GRANDPARENT, 'Secret Root', 'C:\\secret', 5000, 5.0, [
+          node(PRIVATE_SIBLING, PRIVATE, 'Secret Sibling', 'C:\\sibling', 2000, 2.0),
+          node(SESSION, PRIVATE, 'Target Session', 'C:\\target', 100, 0.1, [
+            node(PRIVATE_CHILD, SESSION, 'Secret Child', 'C:\\child', 3000, null),
+            node(ALLOWED_CHILD, SESSION, 'Allowed Child', 'C:\\allowed', 200, 0.2),
+          ]),
+        ]),
+      ]),
+      rollup: {
+        agentCount: 6,
+        liveCount: 6,
+        tokens: {
+          uncachedInputTokens: 11300,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWriteLongTokens: 7,
+          totalPromptTokens: 11300,
+          totalTokens: 11300,
+          cacheHitRate: 0,
+        },
+        estimatedCostUsd: 8.3,
+        unpricedRequests: 1,
+        turns: 6,
+        steps: 6,
+      },
+    }
+    fake.getFleet.mockResolvedValue(tree as never)
+
+    // Owner sees the full tree verbatim (including exact cacheWriteLongTokens).
+    const ownerResult = await call(ctx, OWNER, 'getFleet', { sessionId: SESSION })
+    expect(ownerResult).toBe(tree)
+
+    // Guest allowed on SESSION, ALLOWED_CHILD, and GRANDPARENT (separated by unauthorized PRIVATE).
+    held.push(
+      { role: READER, resource: { kind: 'session', id: SESSION } },
+      { role: READER, resource: { kind: 'session', id: ALLOWED_CHILD } },
+      { role: READER, resource: { kind: 'session', id: GRANDPARENT } },
+    )
+    const guestResult = await call(ctx, GUEST, 'getFleet', { sessionId: SESSION }) as typeof tree
+    expect(guestResult.targetSessionId).toBe(SESSION)
+    expect(guestResult.root.sessionId).toBe(SESSION)
+    expect(guestResult.root.parentSessionId).toBeNull()
+    expect(guestResult.root.children.map(child => child.sessionId)).toEqual([ALLOWED_CHILD])
+    const serialized = JSON.stringify(guestResult)
+    expect(serialized).not.toContain('Secret Root')
+    expect(serialized).not.toContain('Secret Sibling')
+    expect(serialized).not.toContain('Secret Child')
+    expect(serialized).not.toContain('Allowed GP')
+    expect(serialized).not.toContain('C:\\\\secret')
+    expect(guestResult.rollup.agentCount).toBe(2)
+    expect(guestResult.rollup.tokens.uncachedInputTokens).toBe(300)
+    expect(guestResult.rollup.estimatedCostUsd).toBeCloseTo(0.3, 12)
+    expect(guestResult.rollup.unpricedRequests).toBe(0)
+    expect(guestResult.rollup.turns).toBe(2)
+    expect(guestResult.rollup.steps).toBe(2)
+  })
+
+  it('keeps authorized ancestors when the ancestor chain is unbroken and prunes unauthorized sibling branches', async () => {
+    const { ctx, fake, held } = await harness()
+    const ALLOWED_PARENT = brandString<SessionId>('allowed-parent')
+    const ALLOWED_SIBLING = brandString<SessionId>('allowed-sibling')
+    const CLEAN_SIBLING = brandString<SessionId>('clean-sibling')
+    const PRIVATE_SIBLING = brandString<SessionId>('private-sibling')
+    const PRIVATE_SIBLING_CHILD = brandString<SessionId>('private-sibling-child')
+    const ALLOWED_CHILD = brandString<SessionId>('allowed-child')
+    const PRIVATE_GRANDCHILD = brandString<SessionId>('private-grandchild')
+    const node = (id: string, parentSessionId: string | null, input: number, cost: number | null, children: readonly unknown[] = []) => ({
+      sessionId: id,
+      parentSessionId,
+      title: id,
+      createdAt: 1,
+      cwd: null,
+      live: false,
+      isTarget: id === SESSION,
+      tokenUsage: { uncachedInputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      cacheHitRate: 0,
+      contextPressure: { pressureTokens: input, projectedTokens: null, contextWindow: 1000, occupancyPercent: input / 10 },
+      stats: { turns: 1, steps: 1, llmMs: 10, toolMs: 0 },
+      costSummary: {
+        totalUsd: cost,
+        unpricedRequests: cost === null ? 1 : 0,
+        byModel: [{ provider: 'p', model: 'm', costUsd: cost, requests: 1, sourceKind: cost === null ? 'unpriced' : 'official-verified', freshness: cost === null ? 'unpriced' : 'fresh' }],
+      },
+      children,
+    })
+    fake.getFleet.mockResolvedValue({
+      targetSessionId: SESSION,
+      root: node(ALLOWED_PARENT, null, 0, null, [
+        node(PRIVATE_SIBLING, ALLOWED_PARENT, 900, 9),
+        node(CLEAN_SIBLING, ALLOWED_PARENT, 0, null),
+        node(ALLOWED_SIBLING, ALLOWED_PARENT, 0, null, [node(PRIVATE_SIBLING_CHILD, ALLOWED_SIBLING, 900, 9)]),
+        node(SESSION, ALLOWED_PARENT, 0, null, [
+          node(ALLOWED_CHILD, SESSION, 0, null, [node(PRIVATE_GRANDCHILD, ALLOWED_CHILD, 500, 5)]),
+        ]),
+      ]),
+      rollup: {
+        agentCount: 7, liveCount: 0,
+        tokens: {
+          uncachedInputTokens: 2300,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWriteLongTokens: 0,
+          totalPromptTokens: 2300,
+          totalTokens: 2300,
+          cacheHitRate: 0,
+        },
+        estimatedCostUsd: 14, unpricedRequests: 5, turns: 7, steps: 7,
+      },
+    } as never)
+    held.push(
+      { role: READER, resource: { kind: 'session', id: SESSION } },
+      { role: READER, resource: { kind: 'session', id: ALLOWED_PARENT } },
+      { role: READER, resource: { kind: 'session', id: CLEAN_SIBLING } },
+      { role: READER, resource: { kind: 'session', id: ALLOWED_SIBLING } },
+      { role: READER, resource: { kind: 'session', id: ALLOWED_CHILD } },
+    )
+    const result = await call(ctx, GUEST, 'getFleet', { sessionId: SESSION }) as { root: { sessionId: string; children: Array<{ sessionId: string; children: unknown[] }> }; rollup: { agentCount: number; tokens: { uncachedInputTokens: number; cacheHitRate: number | null }; estimatedCostUsd: number | null } }
+    expect(result.root.sessionId).toBe(ALLOWED_PARENT)
+    expect(result.root.children.map(child => child.sessionId)).toEqual([CLEAN_SIBLING, ALLOWED_SIBLING, SESSION])
+    expect(result.root.children[1]?.children).toEqual([])
+    expect(result.rollup.agentCount).toBe(5)
+    expect(result.rollup.tokens.uncachedInputTokens).toBe(0)
+    expect(result.rollup.tokens.cacheHitRate).toBeNull()
+    expect(result.rollup.estimatedCostUsd).toBeNull()
+
+    // Defensive check: when target itself is denied inside scopeFleetByAccess, reject with remote-access/denied.
+    fake.getFleet.mockResolvedValueOnce({
+      targetSessionId: PRIVATE,
+      root: node(PRIVATE, null, 1, null),
+      rollup: {
+        agentCount: 1, liveCount: 0,
+        tokens: {
+          uncachedInputTokens: 1,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWriteLongTokens: 0,
+          totalPromptTokens: 1,
+          totalTokens: 1,
+          cacheHitRate: 0,
+        },
+        estimatedCostUsd: null, unpricedRequests: 1, turns: 1, steps: 1,
+      },
+    } as never)
+    await expect(call(ctx, GUEST, 'getFleet', { sessionId: SESSION })).rejects.toMatchObject(refused('insights/getFleet', 'no-allow'))
+  })
+
+  it('fails closed to the addressed session when remoteAccess is absent for a non-owner call', async () => {
+    const ctx = new Context()
+    roots.push(ctx)
+    await ctx.plugin(InsightsController)
+    const fake = fakeInsights()
+    ctx.provide('sessionInsights', fake)
+    const OTHER = brandString<SessionId>('other-node')
+    fake.getFleet.mockResolvedValue({
+      targetSessionId: SESSION,
+      root: {
+        sessionId: OTHER, parentSessionId: null, title: 'Secret', createdAt: 1, cwd: null, live: false, isTarget: false,
+        tokenUsage: { uncachedInputTokens: 500, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        cacheHitRate: 0,
+        contextPressure: { pressureTokens: 500, projectedTokens: null, contextWindow: 1000, occupancyPercent: 50 },
+        stats: { turns: 1, steps: 1, llmMs: 10, toolMs: 0 },
+        costSummary: { totalUsd: null, unpricedRequests: 1, byModel: [] },
+        children: [{
+          sessionId: SESSION, parentSessionId: OTHER, title: 'Target', createdAt: 2, cwd: null, live: false, isTarget: true,
+          tokenUsage: { uncachedInputTokens: 10, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+          cacheHitRate: 0,
+          contextPressure: { pressureTokens: 10, projectedTokens: null, contextWindow: 1000, occupancyPercent: 1 },
+          stats: { turns: 1, steps: 1, llmMs: 10, toolMs: 0 },
+          costSummary: { totalUsd: null, unpricedRequests: 1, byModel: [] },
+          children: [],
+        }],
+      },
+      rollup: {
+        agentCount: 2, liveCount: 0,
+        tokens: {
+          uncachedInputTokens: 510,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWriteLongTokens: 0,
+          totalPromptTokens: 510,
+          totalTokens: 510,
+          cacheHitRate: 0,
+        },
+        estimatedCostUsd: null, unpricedRequests: 2, turns: 2, steps: 2,
+      },
+    } as never)
+    const scoped = ctx.extend({ invocation: { peer: peer(ctx, GUEST), request: { namespace: 'insights', method: 'getFleet', args: { sessionId: SESSION } } } as never }).get('insightsController')!
+    const result = await scoped.getFleet(SESSION)
+    expect(result.root.sessionId).toBe(SESSION)
+    expect(result.root.parentSessionId).toBeNull()
+    expect(result.rollup.agentCount).toBe(1)
+    expect(result.rollup.tokens.uncachedInputTokens).toBe(10)
+  })
 })

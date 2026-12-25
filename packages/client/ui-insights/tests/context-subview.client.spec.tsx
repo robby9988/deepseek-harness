@@ -156,7 +156,7 @@ describe('ContextSubView', () => {
     )
 
     expect(screen.getByText('正在加载洞察…')).toBeTruthy()
-    expect(await screen.findByText('已用 50%')).toBeTruthy()
+    expect(await screen.findByText('已用 31.3%')).toBeTruthy()
     expect(screen.getByText('deepseek / deepseek-v4-pro')).toBeTruthy()
     expect(screen.getByText('近似估算')).toBeTruthy()
     expect(screen.getByText('agent-instructions')).toBeTruthy()
@@ -244,6 +244,41 @@ describe('ContextSubView', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('此环境无法检查上下文')
   })
 
+  it('uses composite keys for sectioned system rows sharing the same seq and falls back when occupancyPercent is null', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const loadContext = vi.fn(async () => sampleContext({
+      pressure: {
+        pressureTokens: 32_000,
+        projectedTokens: 64_000,
+        contextWindow: 128_000,
+        occupancyPercent: null,
+      },
+      systemSections: [
+        { seq: 1, source: 'core', chars: 100, estimatedTokens: 25, preview: 'Core' },
+        { seq: 1, source: 'skills', chars: 200, estimatedTokens: 50, preview: 'Skills' },
+        { seq: 1, source: null, chars: 50, estimatedTokens: 13, preview: 'Notice' },
+      ],
+    }))
+
+    render(
+      <ContextSubView
+        sessionId={SID}
+        loadContext={loadContext}
+        inspectCall={undefined}
+        inspectRequest={undefined}
+        t={t}
+      />,
+    )
+
+    expect(await screen.findByText('已用 50%')).toBeTruthy()
+    expect(screen.getByText('core')).toBeTruthy()
+    expect(screen.getByText('skills')).toBeTruthy()
+    expect(screen.getByText('未命名')).toBeTruthy()
+    const keyWarnings = consoleError.mock.calls.filter(args => String(args[0]).includes('same key'))
+    expect(keyWarnings).toEqual([])
+    consoleError.mockRestore()
+  })
+
   it('retains prior data during refresh failure, retries cleanly, and ignores aborted settlements', async () => {
     let resolveFirst!: (value: ContextInspectionResult) => void
     let rejectSecond!: (reason: unknown) => void
@@ -276,7 +311,7 @@ describe('ContextSubView', () => {
     await act(async () => {
       resolveFirst(sampleContext())
     })
-    expect(screen.getByText('已用 50%')).toBeTruthy()
+    expect(screen.getByText('已用 31.3%')).toBeTruthy()
 
     // Trigger refresh -> fails with generic error while retaining previous data.
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
@@ -285,7 +320,7 @@ describe('ContextSubView', () => {
       rejectSecond('network-down')
     })
     expect(screen.getByRole('alert').textContent).toContain('上下文检查失败')
-    expect(screen.getByText('已用 50%')).toBeTruthy()
+    expect(screen.getByText('已用 31.3%')).toBeTruthy()
 
     // Retry succeeds.
     fireEvent.click(screen.getByRole('button', { name: '重试' }))

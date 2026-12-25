@@ -19,6 +19,8 @@ export interface FleetDependencies {
   query: SessionQueryEngine
   sources: SessionFactsSources & { sessions: { get(id: SessionId): Session | undefined } }
   pricing: PricingContext
+  /** Optional per-node authorization check; unauthorized nodes are skipped without reading their logs. */
+  authorize?: (sessionId: SessionId) => boolean
 }
 
 /** One loaded node with its rolled token totals and loaded children. */
@@ -155,7 +157,11 @@ async function traceFleet(query: SessionQueryEngine, sessionId: SessionId): Prom
 
 async function subtree(deps: FleetDependencies, node: SessionLineageNode): Promise<BuiltTree> {
   const built = await loadNode(deps, node.session)
-  built.children = await Promise.all(node.descendants.map(child => subtree(deps, child)))
+  const { authorize } = deps
+  const visible = authorize === undefined
+    ? node.descendants
+    : node.descendants.filter(child => authorize(child.session.id))
+  built.children = await Promise.all(visible.map(child => subtree(deps, child)))
   return built
 }
 
@@ -175,6 +181,10 @@ export async function getFleet(deps: FleetDependencies, sessionId: SessionId): P
   const target = await subtree(deps, { session: trace.target, descendants: trace.descendants })
   let root = target
   for (const ancestor of trace.ancestors) {
+    if (deps.authorize !== undefined && !deps.authorize(ancestor.header.id)) {
+      root.node.parentSessionId = null
+      break
+    }
     const wrapper = await loadNode(deps, ancestor)
     wrapper.children = [root]
     root = wrapper

@@ -16,10 +16,12 @@ import {
 import {
   evaluateBucketCost,
   listEffectivePricingCatalog,
+  onDay,
   resolveModelPricing,
+  summarizeCostWith,
   summarizeSessionCost,
 } from '../src/pricing-engine.ts'
-import type { PricingEvaluationOptions, UsageLedgerBucket, UsagePromptBand, UserPricingOverride } from '../src/types.ts'
+import type { ModelPricingEntry, PricingEvaluationOptions, UsageLedgerBucket, UsagePromptBand, UserPricingOverride } from '../src/types.ts'
 
 const DAY = '2026-12-25'
 const MILLION = 1_000_000
@@ -116,13 +118,50 @@ describe('tier 1: user overrides', () => {
     expect(costOf(bucket('deepseek', 'deepseek-flash', { timeSlot: 'offpeak' }), options)).toBeCloseTo(0.17, 12)
   })
 
-  it('evaluate zero rates as $0.00 only when marked knownFree', () => {
+  it('evaluate zero rates as $0.00 only when marked knownFree and treat cacheWriteLong/offPeakRates as priced', () => {
     const free = at(DAY, { overrides: [override('free-model', ZERO, { knownFree: true })] })
     expect(resolveModelPricing('x', 'free-model', free)).toMatchObject({ sourceKind: 'user-override', rates: ZERO, knownFree: true })
     expect(evaluateBucketCost(bucket('x', 'free-model'), free).costUsd).toBe(0)
     expect(resolveModelPricing('x', 'zero-model', at(DAY, { overrides: [override('zero-model', ZERO)] }))).toMatchObject({
       sourceKind: 'unpriced', freshness: 'unpriced', rates: null, knownFree: false,
     })
+    const longOnly = resolveModelPricing('x', 'long-only', at(DAY, {
+      overrides: [override('long-only', { ...ZERO, cacheWriteLong: 2 })],
+    }))
+    expect(longOnly.sourceKind).toBe('user-override')
+    const offPeakOnly = resolveModelPricing('x', 'offpeak-only', at(DAY, {
+      overrides: [override('offpeak-only', ZERO, { offPeakRates: { input: 1, output: 0, cacheRead: 0, cacheWrite: 0 } })],
+    }))
+    expect(offPeakOnly.sourceKind).toBe('user-override')
+  })
+
+  it('sort scheduledChanges chronologically and apply them to offPeakRates too', () => {
+    const outOfOrder: ModelPricingEntry = {
+      key: 'custom:scheduled',
+      provider: 'custom',
+      model: 'scheduled',
+      sourceKind: 'official-verified',
+      rates: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      offPeakRates: { input: 0.5, output: 0.5, cacheRead: 0, cacheWrite: 0 },
+      scheduledChanges: [
+        { effectiveFrom: '2027-02-01', cacheWriteInputMultiplier: 1.5, note: 'feb' },
+        { effectiveFrom: '2027-01-01', rates: { input: 2 }, note: 'jan' },
+      ],
+    }
+    const before = onDay(outOfOrder, '2026-12-31')
+    expect(before.upcomingChange?.effectiveFrom).toBe('2027-01-01')
+    expect(before.rates.input).toBe(1)
+    expect(before.offPeakRates?.input).toBe(0.5)
+
+    const between = onDay(outOfOrder, '2027-01-15')
+    expect(between.upcomingChange?.effectiveFrom).toBe('2027-02-01')
+    expect(between.rates.input).toBe(2)
+    expect(between.offPeakRates?.input).toBe(2)
+
+    const after = onDay(outOfOrder, '2027-02-01')
+    expect(after.upcomingChange).toBeUndefined()
+    expect(after.rates).toEqual({ input: 2, output: 1, cacheRead: 0, cacheWrite: 3 })
+    expect(after.offPeakRates).toEqual({ input: 2, output: 0.5, cacheRead: 0, cacheWrite: 3 })
   })
 })
 
@@ -187,7 +226,7 @@ describe('tier 2: official verified rows', () => {
     const edge = { nowMs: Date.parse('2027-01-23T00:00:00Z'), staleAfterDays: 30 }
     expect(resolveModelPricing('openai', 'gpt-6-luna', at('2026-12-25', edge)).freshness).toBe('fresh')
     expect(evaluateBucketCost(bucket('openai', 'gpt-6-luna'), at('2026-12-25', late)).freshness).toBe('stale')
-    expect(resolveModelPricing('google', 'gemini-3.8-flash', at('2026-12-31', late)).freshness).toBe('upcoming-change')
+    expect(resolveModelPricing('google', 'gemini-3.8-flash', at('2026-12-31', late)).freshness).toBe('stale')
   })
 
   it('default the clock to Date.now() and the evaluation day to its UTC day', () => {
@@ -222,16 +261,27 @@ describe('tier 3: pi-ai catalog fallback', () => {
     expect(costOf(bucket('google', 'gemini-4-argon', { ...uncached, cacheWriteTokens: MILLION }), at('2027-01-12'))).toBeCloseTo(4.5, 12)
   })
 
-  it('pick the passing tier with the highest bound and bill long cache writes at cacheWrite when no long rate exists', () => {
+  it('pick the passing tier with the highest bound including non-aligned thresholds inside a band', () => {
     const qwen = PI_AI_CATALOG_PRICING.find(row => row.key === 'openrouter:qwen/qwen3.7-flash')
     expect(qwen?.tiers).toHaveLength(2)
-    const first = evaluateBucketCost(bucket('openrouter', 'qwen/qwen3.7-flash', { ...uncached, promptBand: '200k_272k' }), at(DAY))
+    // Inside 200k_272k: 220k hits the 32k tier (0.1), 260k hits the 256k tier (0.2).
+    const first = evaluateBucketCost(
+      bucket('openrouter', 'qwen/qwen3.7-flash', { uncachedInputTokens: 220_000, outputTokens: 0, cacheReadTokens: 0, promptBand: '200k_272k' }),
+      at(DAY),
+    )
     expect(first).toMatchObject({ sourceKind: 'pi-ai-catalog', freshness: 'catalog-fallback' })
-    expect(first.costUsd).toBeCloseTo(0.1, 12)
-    expect(costOf(bucket('openrouter', 'qwen/qwen3.7-flash', { ...uncached, promptBand: 'gt512k' }), at(DAY))).toBeCloseTo(0.2, 12)
+    expect(first.costUsd).toBeCloseTo(0.22 * 0.1, 12)
+    const above256k = evaluateBucketCost(
+      bucket('openrouter', 'qwen/qwen3.7-flash', { uncachedInputTokens: 260_000, outputTokens: 0, cacheReadTokens: 0, promptBand: '200k_272k' }),
+      at(DAY),
+    )
+    expect(above256k.costUsd).toBeCloseTo(0.26 * 0.2, 12)
+    expect(costOf(bucket('openrouter', 'qwen/qwen3.7-flash', { uncachedInputTokens: 600_000, outputTokens: 0, cacheReadTokens: 0, promptBand: 'gt512k' }), at(DAY))).toBeCloseTo(0.6 * 0.2, 12)
     expect(resolveModelPricing('openrouter', 'qwen/qwen3.7-flash', at(DAY)).rates).toEqual(qwen?.rates)
-    const longWrite = { promptBand: '200k_272k' as const, uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteLongTokens: MILLION }
-    expect(costOf(bucket('openrouter', 'qwen/qwen3.7-flash', longWrite), at(DAY))).toBeCloseTo(0.125, 12)
+    const longWrite = { promptBand: '200k_272k' as const, uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteLongTokens: 200_000 }
+    expect(costOf(bucket('openrouter', 'qwen/qwen3.7-flash', longWrite), at(DAY))).toBeCloseTo(0.2 * 0.125, 12)
+    // Zero-request buckets fall back to the band floor.
+    expect(costOf(bucket('openrouter', 'qwen/qwen3.7-flash', { ...longWrite, requests: 0 }), at(DAY))).toBeCloseTo(0.2 * 0.125, 12)
     expect('sourceUrl' in first).toBe(false)
     expect('verifiedAt' in first).toBe(false)
   })
@@ -324,6 +374,30 @@ describe('summarizeSessionCost', () => {
 
   it('total an empty ledger at zero', () => {
     expect(summarizeSessionCost([], options)).toEqual({ totalUsd: 0, unpricedRequests: 0, byModel: [] })
+  })
+
+  it('null a route costUsd when a later bucket of the same route is unpriced', () => {
+    // Gemini 3.8 Flash switches on 2027-01-01; use an override on one route via per-day pricing by mixing an unpriced cell.
+    const summary = summarizeSessionCost([
+      bucket('google', 'gemma-4-26b-a4b-it'),
+      bucket('google', 'gemma-4-26b-a4b-it'),
+    ], options)
+    expect(summary.totalUsd).toBeNull()
+    expect(summary.byModel[0]?.costUsd).toBeNull()
+    // Mixed priced then unpriced for the same route via scheduled change / summarizeCostWith.
+    const mixed = summarizeCostWith(
+      [bucket('openai', 'gpt-6-luna'), bucket('openai', 'gpt-6-luna')],
+      (() => {
+        let i = 0
+        return () => {
+          i += 1
+          return { costUsd: i === 1 ? 0.5 : null, sourceKind: i === 1 ? 'official-verified' : 'unpriced', freshness: i === 1 ? 'fresh' : 'unpriced' }
+        }
+      })(),
+    )
+    expect(mixed.totalUsd).toBeNull()
+    expect(mixed.unpricedRequests).toBe(1)
+    expect(mixed.byModel[0]).toMatchObject({ provider: 'openai', model: 'gpt-6-luna', costUsd: null, requests: 2 })
   })
 })
 

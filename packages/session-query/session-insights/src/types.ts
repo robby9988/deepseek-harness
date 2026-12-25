@@ -301,8 +301,9 @@ export interface InsightsOverviewRequest {
 }
 
 /**
- * Token totals over a set of settled requests. `cacheWriteLongTokens` is the
- * part of `cacheWriteTokens` billed at a long-retention rate, not an addition.
+ * Token totals over a set of settled requests. `cacheWriteLongTokens` counts
+ * long-retention cache writes separately from `cacheWriteTokens`, matching the
+ * additive billing formula.
  */
 export interface InsightsTokenTotals {
   uncachedInputTokens: number
@@ -310,7 +311,7 @@ export interface InsightsTokenTotals {
   cacheReadTokens: number
   cacheWriteTokens: number
   cacheWriteLongTokens: number
-  /** Uncached input plus cache reads plus cache writes. */
+  /** Uncached input plus cache reads plus cache writes (standard and long retention). */
   totalPromptTokens: number
   /** `totalPromptTokens` plus output tokens. */
   totalTokens: number

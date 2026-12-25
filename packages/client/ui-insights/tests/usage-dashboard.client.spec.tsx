@@ -533,4 +533,67 @@ describe('ui-insights slice 3 plugin wiring', () => {
 
     await fiber.dispose()
   })
+
+  it('rejects lazily resolved main panel calls when optional services are unloaded after injection', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SlotRegistry).await()
+
+    ctx.provide('locale', { register: vi.fn(() => () => {}), bind: () => t })
+    ctx.provide('sessions', { binding: () => undefined })
+    ctx.provide('uiConversation', {
+      events: { register: vi.fn(() => () => {}) },
+      views: { register: vi.fn(() => () => {}) },
+      binding: () => ({ target: () => ({ getSnapshot: () => EMPTY_STATS_SNAPSHOT, subscribe: () => () => {} }) }),
+      imageUrl: vi.fn(async () => null),
+      openView: vi.fn(() => true),
+    })
+    const insights = {
+      getOverview: vi.fn(async () => ({ ok: true as const, value: sampleOverview() })),
+      getDaySessions: vi.fn(async () => ({ ok: true as const, value: { day: '2026-12-24', sessions: [] } })),
+      listPricingCatalog: vi.fn(async () => ({ ok: true as const, value: [] })),
+    }
+    const settings = { update: vi.fn(async () => ({ ok: true as const, value: undefined })) }
+    const selectPanel = vi.fn()
+    const openSession = vi.fn()
+    ctx.provide('remote', { insights, settings })
+    ctx.provide('remote.insights', insights)
+    ctx.provide('remote.settings', settings)
+    ctx.provide('uiWorkspace', { openSession })
+    ctx.provide('remoteAccess', {
+      whenAccess: (_perm: string, fn: () => Generator<() => void>) => {
+        const disposers = [...fn()]
+        return () => { for (const d of disposers) d() }
+      },
+    })
+    ctx.provide('layout', { selectPanel })
+
+    ctx.slots.register({
+      name: 'root',
+      children: {
+        'conversation.view': { kind: 'list', scope: 'session' },
+        'conversation.context.actions': { kind: 'list', scope: 'session' },
+        'sidebar.panellist': { kind: 'list', scope: 'root' },
+        main: { kind: 'keyed', scope: 'root' },
+      },
+    } as never, () => null)
+
+    const fiber = ctx.plugin({ apply: clientApply, inject: clientInject })
+    await fiber.await()
+
+    const mainEntry = ctx.slots.entriesOfSlot('main').find(entry => entry.options.key === PANEL_ID)!
+    const injected = mainEntry.inject!() as UsageDashboardInjected
+
+    // Simulate optional services unloading after injection.
+    vi.spyOn(ctx, 'get').mockImplementation(() => undefined)
+    const signal = new AbortController().signal
+    await expect(injected.loadOverview({}, signal)).rejects.toMatchObject({ code: 'insights/unavailable' })
+    await expect(injected.loadDaySessions({ day: '2026-12-24' }, signal)).rejects.toMatchObject({ code: 'insights/unavailable' })
+    await expect(injected.loadPricingCatalog()).rejects.toMatchObject({ code: 'insights/unavailable' })
+    await expect(injected.savePricingOverrides!([])).rejects.toMatchObject({ code: 'insights/unavailable' })
+    injected.openSession!(SID)
+    expect(selectPanel).not.toHaveBeenCalled()
+    expect(openSession).not.toHaveBeenCalled()
+
+    await fiber.dispose()
+  })
 })

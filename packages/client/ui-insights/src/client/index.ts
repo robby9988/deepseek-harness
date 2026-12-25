@@ -70,6 +70,11 @@ const HOOK = 'stats'
 /** Preference hook name; the view's `usePreferences` prop. */
 const PREFERENCES_HOOK = 'preferences'
 
+/** Error raised when a lazily resolved Remote service is unavailable at invocation time. */
+function unavailableRemoteError(service: string): Error {
+  return Object.assign(new Error(`ui-insights: ${service} is unavailable`), { code: 'insights/unavailable' })
+}
+
 /**
  * Client plugin body: register the locale dictionaries, the event Definitions,
  * the view target, and the tab itself. Every registration rides the caller's
@@ -98,7 +103,6 @@ export function apply(ctx: Context): void {
     locale: NS,
     label: () => t('view.insights'),
     inject: (sessionId: SessionId): StatsViewInjected & InsightsViewInjected => {
-      const insights = ctx.get('remote.insights') as Context['remote']['insights'] | undefined
       const workspace = ctx.get('uiWorkspace')
       const binding = ctx.sessions.binding(sessionId)
       const session = binding?.session
@@ -150,13 +154,19 @@ export function apply(ctx: Context): void {
         // The shared Conversation cache reads the durable bytes once per Session
         // and owns the resulting browser URL until its binding is released.
         loadImage: (attachment: ImageAttachmentRef) => ctx.uiConversation.imageUrl(sessionId, attachment),
-        loadContext: insights === undefined ? undefined : (target, signal) => (
-          unwrapRemoteResult(insights.inspectContext(target, undefined, signal))
-        ),
-        loadFleet: insights === undefined ? undefined : (target, signal) => (
-          unwrapRemoteResult(insights.getFleet(target, signal))
-        ),
-        openSession: workspace === undefined ? undefined : (target) => { workspace.openSession(target) },
+        loadContext: (target, signal) => {
+          const insights = ctx.get('remote.insights') as Context['remote']['insights'] | undefined
+          if (insights === undefined) return Promise.reject(unavailableRemoteError('remote.insights'))
+          return unwrapRemoteResult(insights.inspectContext(target, undefined, signal))
+        },
+        loadFleet: (target, signal) => {
+          const insights = ctx.get('remote.insights') as Context['remote']['insights'] | undefined
+          if (insights === undefined) return Promise.reject(unavailableRemoteError('remote.insights'))
+          return unwrapRemoteResult(insights.getFleet(target, signal))
+        },
+        openSession: workspace === undefined ? undefined : (target) => {
+          ctx.get('uiWorkspace')?.openSession(target)
+        },
       }
     },
   }, InsightsView))
@@ -196,21 +206,37 @@ export function apply(ctx: Context): void {
         key: PANEL_ID,
         locale: NS,
         inject: (): UsageDashboardInjected => {
-          const insights = scope.remote.insights
-          const settings = scope.get('remote.settings') as Context['remote']['settings'] | undefined
-          const workspace = scope.get('uiWorkspace')
+          const hasSettings = scope.get('remote.settings') !== undefined
+          const hasWorkspace = scope.get('uiWorkspace') !== undefined
+          const requireInsights = (): Context['remote']['insights'] => {
+            const insights = scope.get('remote.insights') as Context['remote']['insights'] | undefined
+            if (insights === undefined) throw unavailableRemoteError('remote.insights')
+            return insights
+          }
           return {
-            loadOverview: (request, signal) => unwrapRemoteResult(insights.getOverview(request, signal)),
-            loadDaySessions: (request, signal) => unwrapRemoteResult(insights.getDaySessions(request, signal)),
-            loadPricingCatalog: options => unwrapRemoteResult(insights.listPricingCatalog(options)),
-            savePricingOverrides: settings === undefined ? undefined : async (overrides) => {
+            loadOverview: (request, signal) => {
+              const insights = scope.get('remote.insights') as Context['remote']['insights'] | undefined
+              if (insights === undefined) return Promise.reject(unavailableRemoteError('remote.insights'))
+              return unwrapRemoteResult(insights.getOverview(request, signal))
+            },
+            loadDaySessions: (request, signal) => {
+              const insights = scope.get('remote.insights') as Context['remote']['insights'] | undefined
+              if (insights === undefined) return Promise.reject(unavailableRemoteError('remote.insights'))
+              return unwrapRemoteResult(insights.getDaySessions(request, signal))
+            },
+            loadPricingCatalog: async options => unwrapRemoteResult(requireInsights().listPricingCatalog(options)),
+            savePricingOverrides: !hasSettings ? undefined : async (overrides) => {
+              const settings = scope.get('remote.settings') as Context['remote']['settings'] | undefined
+              if (settings === undefined) throw unavailableRemoteError('remote.settings')
               await unwrapRemoteResult(
                 settings.update('session-insights', { pricingOverrides: serializeOverrides(overrides) }, undefined),
               )
             },
-            openSession: workspace === undefined ? undefined : (target) => {
+            openSession: !hasWorkspace ? undefined : (target) => {
+              const currentWorkspace = scope.get('uiWorkspace')
+              if (currentWorkspace === undefined) return
               scope.layout.selectPanel(null)
-              workspace.openSession(target)
+              currentWorkspace.openSession(target)
               scope.uiConversation.openView(target, 'insights', { kind: 'insights-tab', tab: 'context' })
             },
           }

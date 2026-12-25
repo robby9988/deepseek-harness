@@ -100,15 +100,14 @@ function systemSectionsOf(events: readonly SurfaceEvent[], estimate: (message: M
       })
       continue
     }
-    // A sectioned message's blocks are all text; the ones no active section cites are notices.
+    // A sectioned message's blocks are all text; blocks no active section cites are notices and still count as system tokens.
     for (const [index, block] of message.content.entries()) {
       const section = active.find(candidate => candidate.contentIndex === index)
-      if (section === undefined) continue
       const text = textOf([block])
       sections.push({
         seq: event.seq,
-        source: section.name,
-        chars: text.length,
+        source: section?.name ?? null,
+        chars: charsOf([block]),
         estimatedTokens: estimateContent([block]),
         preview: previewOf(text),
       })
@@ -213,8 +212,9 @@ export async function inspectContext(
   const pressure: ContextPressure = livePressure === undefined ? foldContextPressure(log) : toContextPressure(livePressure)
   const tools: ContextToolSchemaItem[] = header === undefined ? [] : (header.data.header.tools ?? []).map(tool => ({
     name: tool.name,
-    estimatedTokens: estimateToolsTokens({ ...header.data.header, tools: [tool] }),
+    estimatedTokens: Math.ceil(JSON.stringify(tool).length / 4),
   }))
+  const toolsTokens = header === undefined ? 0 : estimateToolsTokens(header.data.header)
   const systemSections = systemSectionsOf(surface.events, estimate)
 
   return {
@@ -224,7 +224,7 @@ export async function inspectContext(
     pressure,
     breakdown: {
       systemTokens: systemSections.reduce((tokens, section) => tokens + section.estimatedTokens, 0),
-      toolsTokens: tools.reduce((tokens, tool) => tokens + tool.estimatedTokens, 0),
+      toolsTokens,
       messageTokens: items.filter(entry => !entry.isSystem).reduce((tokens, entry) => tokens + entry.item.estimatedTokens, 0),
       heuristic: true,
     },

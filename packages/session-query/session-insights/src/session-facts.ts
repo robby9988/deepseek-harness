@@ -11,13 +11,13 @@ import { lastAssistantStreamChunk, type TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionHeader } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-stats/types'
 import type { SessionStatsProjection } from '@deepseek-ai/dsh-session-stats/types'
-import { sessionStatsProjectionDefinition } from '@deepseek-ai/dsh-session-stats/src/projection.ts'
+import { sessionStatsProjectionDefinition } from '@deepseek-ai/dsh-session-stats'
 import type {} from '@deepseek-ai/dsh-session-title/types'
 import { foldSessionTitle } from '@deepseek-ai/dsh-session-title'
 import type {} from '@deepseek-ai/dsh-token-meter'
 import type { ContextPressureProjection } from '@deepseek-ai/dsh-token-meter'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
-import type { SessionProjectionRegistry, ProjectionHandle, ProjectionKeySelection } from '@deepseek-ai/dsh-session-projection'
+import type { SessionProjectionRegistry, ProjectionHandle, ProjectionKeySelection, ProjectionSnapshot } from '@deepseek-ai/dsh-session-projection'
 import type { SessionProjectionCache } from '@deepseek-ai/dsh-session-projection-cache'
 import type { SessionLogSnapshot, SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import { sessionUsageLedgerProjectionDefinition } from './ledger-projection.ts'
@@ -56,15 +56,21 @@ export const NODE_KEYS: ProjectionKeySelection = ['sessionUsageLedger', 'session
 /** Projection keys a live session reads from the registry beside the handle-served ledger. */
 export const LIVE_KEYS: ProjectionKeySelection = ['sessionStats', 'title', 'contextPressure'] as const
 
-const ZERO_STATS: SessionStatsProjection = {
-  turns: 0,
-  steps: 0,
-  llmMs: 0,
-  toolMs: 0,
-  ttftMs: 0,
-  ttftSteps: 0,
-  decodeMs: 0,
-  decodeTokens: 0,
+function isSnapshotFresh(
+  snapshot: ProjectionSnapshot | undefined,
+  expectedEventCount: number | undefined,
+): snapshot is ProjectionSnapshot {
+  if (snapshot === undefined) return false
+  if (expectedEventCount === undefined) return true
+  return snapshot.asOfSeq >= expectedEventCount - 1
+}
+
+function factsOf(
+  ledger: SessionUsageLedgerProjection,
+  stats: SessionStatsProjection,
+  title: string | null,
+): SessionFacts {
+  return { ledger, stats, title }
 }
 
 /**
@@ -86,14 +92,6 @@ export function foldSessionFacts(log: SessionLogSnapshot): SessionFacts {
   }
 }
 
-function factsOf(
-  ledger: SessionUsageLedgerProjection,
-  stats: SessionStatsProjection | undefined,
-  title: string | null | undefined,
-): SessionFacts {
-  return { ledger, stats: stats ?? ZERO_STATS, title: title ?? null }
-}
-
 function liveLedger(sources: SessionFactsSources, session: Session): SessionUsageLedgerProjection {
   return sessionUsageLedgerProjectionDefinition.wire.view(sources.ledger.stateOf(session))
 }
@@ -113,16 +111,27 @@ export async function liveSessionFacts(sources: SessionFactsSources, session: Se
 }
 
 /**
- * The facts of a cold session: its projection-cache checkpoint when the
- * ledger is cached (missing `sessionStats`/`title` rows index as zero stats
- * and no title), else a cold fold of the complete log.
+ * The facts of a cold session: its projection-cache checkpoint only when it
+ * reaches `expectedEventCount` (if known) and carries every required unit
+ * (`sessionUsageLedger`, `sessionStats`, `title`); otherwise a cold fold of
+ * the complete log.
  * @param sources - the query engine and the optional projection cache.
  * @param header - the listed session's header.
+ * @param expectedEventCount - logical event count reported by persistence metadata, when available.
  * @returns the session's cached or folded facts.
  */
-export async function coldSessionFacts(sources: SessionFactsSources, header: SessionHeader): Promise<SessionFacts> {
-  const cached = sources.cache?.cachedSnapshot(header, FACT_KEYS)?.values
-  if (cached?.sessionUsageLedger !== undefined) return factsOf(cached.sessionUsageLedger, cached.sessionStats, cached.title)
+export async function coldSessionFacts(
+  sources: SessionFactsSources,
+  header: SessionHeader,
+  expectedEventCount?: number,
+): Promise<SessionFacts> {
+  const snapshot = sources.cache?.cachedSnapshot(header, FACT_KEYS)
+  if (isSnapshotFresh(snapshot, expectedEventCount)) {
+    const { sessionUsageLedger, sessionStats, title } = snapshot.values
+    if (sessionUsageLedger !== undefined && sessionStats !== undefined && title !== undefined) {
+      return factsOf(sessionUsageLedger, sessionStats, title)
+    }
+  }
   return foldSessionFacts(await sources.query.readSession(header.id))
 }
 
@@ -162,19 +171,27 @@ export async function loadLiveNode(sources: SessionFactsSources, session: Sessio
 }
 
 /**
- * Load a cold fleet node: the projection-cache checkpoint when the ledger is
- * cached (a missing `contextPressure` row leaves every occupancy figure
- * `null`), else the complete log.
+ * Load a cold fleet node: its projection-cache checkpoint only when it
+ * reaches the persisted log head (when `persistence.stat` reports an event
+ * count) and carries every required unit (`sessionUsageLedger`,
+ * `sessionStats`, `title`, `contextPressure`); otherwise a cold fold of the
+ * complete log.
  * @param sources - the query engine and the optional projection cache.
  * @param header - the listed session's header.
  * @returns the node's facts and occupancy.
  */
 export async function loadColdNode(sources: SessionFactsSources, header: SessionHeader): Promise<SessionNodeLoad> {
-  const cached = sources.cache?.cachedSnapshot(header, NODE_KEYS)?.values
-  if (cached?.sessionUsageLedger !== undefined) {
-    return {
-      facts: factsOf(cached.sessionUsageLedger, cached.sessionStats, cached.title),
-      pressure: cached.contextPressure === undefined ? NULL_PRESSURE : toContextPressure(cached.contextPressure),
+  const snapshot = sources.cache?.cachedSnapshot(header, NODE_KEYS)
+  if (snapshot !== undefined) {
+    const { sessionUsageLedger, sessionStats, title, contextPressure } = snapshot.values
+    if (sessionUsageLedger !== undefined && sessionStats !== undefined && title !== undefined && contextPressure !== undefined) {
+      const expectedEventCount = (await sources.persistence?.stat(header.id))?.eventCount
+      if (isSnapshotFresh(snapshot, expectedEventCount)) {
+        return {
+          facts: factsOf(sessionUsageLedger, sessionStats, title),
+          pressure: toContextPressure(contextPressure),
+        }
+      }
     }
   }
   const log = await sources.query.readSession(header.id)

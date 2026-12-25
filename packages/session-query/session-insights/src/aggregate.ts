@@ -9,7 +9,7 @@
  */
 
 import { utcDay } from './ledger-projection.ts'
-import { evaluateBucketCost, resolveModelPricing } from './pricing-engine.ts'
+import { evaluateBucketCost, resolveModelPricing, summarizeCostWith } from './pricing-engine.ts'
 import { InsightsError } from './error.ts'
 import type {
   BucketCostEvaluation,
@@ -21,7 +21,6 @@ import type {
   InsightsSessionSummaryRow,
   InsightsTokenTotals,
   InsightsWorkspaceBreakdown,
-  ModelCostSummary,
   PricingEvaluationOptions,
   SessionCostSummary,
   UsageLedgerBucket,
@@ -225,7 +224,7 @@ function addTokens(sum: TokenSum, tokens: TokenColumns): void {
  * @returns the totals with the token-weighted cache hit rate.
  */
 export function tokenTotalsOf(sum: TokenSum): InsightsTokenTotals {
-  const totalPromptTokens = sum.uncachedInputTokens + sum.cacheReadTokens + sum.cacheWriteTokens
+  const totalPromptTokens = sum.uncachedInputTokens + sum.cacheReadTokens + sum.cacheWriteTokens + sum.cacheWriteLongTokens
   return {
     ...sum,
     totalPromptTokens,
@@ -238,7 +237,7 @@ export function tokenTotalsOf(sum: TokenSum): InsightsTokenTotals {
 export const EMPTY_TOKEN_TOTALS: InsightsTokenTotals = Object.freeze(tokenTotalsOf(emptyTokenSum()))
 
 function totalTokensOf(sum: TokenSum): number {
-  return sum.uncachedInputTokens + sum.cacheReadTokens + sum.cacheWriteTokens + sum.outputTokens
+  return sum.uncachedInputTokens + sum.cacheReadTokens + sum.cacheWriteTokens + sum.cacheWriteLongTokens + sum.outputTokens
 }
 
 /**
@@ -324,36 +323,7 @@ function pricingOptions(pricing: PricingContext, asOfDay: string): PricingEvalua
  * @returns the per-route rows in first-seen order; `totalUsd` is `null` when any request is unpriced.
  */
 export function costSummaryOf(buckets: readonly UsageLedgerBucket[], pricing: PricingContext): SessionCostSummary {
-  const routes = new Map<string, ModelCostSummary>()
-  let total = 0
-  let unpricedRequests = 0
-  for (const bucket of buckets) {
-    const evaluation = priceBucket(bucket, pricing)
-    const key = `${bucket.provider}:${bucket.model}`
-    const route = routes.get(key) ?? {
-      provider: bucket.provider,
-      model: bucket.model,
-      costUsd: 0,
-      requests: 0,
-      sourceKind: evaluation.sourceKind,
-      freshness: evaluation.freshness,
-    }
-    routes.set(key, {
-      ...route,
-      requests: route.requests + bucket.requests,
-      costUsd: route.costUsd === null || evaluation.costUsd === null ? null : route.costUsd + evaluation.costUsd,
-    })
-    if (evaluation.costUsd === null) {
-      unpricedRequests += bucket.requests
-    } else {
-      total += evaluation.costUsd
-    }
-  }
-  return {
-    totalUsd: unpricedRequests === 0 ? total : null,
-    unpricedRequests,
-    byModel: [...routes.values()],
-  }
+  return summarizeCostWith(buckets, bucket => priceBucket(bucket, pricing))
 }
 
 interface SessionAccumulator {

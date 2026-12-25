@@ -236,4 +236,55 @@ describe('ui-insights slice 2B plugin wiring', () => {
 
     await fiber.dispose()
   })
+
+  it('resolves remote.insights lazily and rejects with insights/unavailable when absent at call time', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SlotRegistry).await()
+
+    const sessionBinding = {
+      session: {
+        getSnapshot: () => ({ openState: 'open', loadingOlder: false, historyLoadStatus: 'idle', hasMore: false }),
+        subscribe: () => () => {},
+        loadOlder: vi.fn(async () => {}),
+        consumeOlder: vi.fn(),
+      },
+    }
+
+    ctx.provide('locale', { register: vi.fn(() => () => {}), bind: () => t })
+    ctx.provide('sessions', { binding: (id: SessionId) => (id === SID ? sessionBinding : undefined) })
+    ctx.provide('uiConversation', {
+      events: { register: vi.fn(() => () => {}) },
+      views: { register: vi.fn(() => () => {}) },
+      binding: () => ({ target: () => ({ getSnapshot: () => EMPTY_STATS_SNAPSHOT, subscribe: () => () => {} }) }),
+      imageUrl: vi.fn(async () => null),
+      openView: vi.fn(() => true),
+    })
+    ctx.slots.register({
+      name: 'root',
+      children: {
+        'conversation.view': { kind: 'list', scope: 'session' },
+        'conversation.context.actions': { kind: 'list', scope: 'session' },
+      },
+    } as never, () => null)
+
+    const fiber = ctx.plugin({ apply: clientApply, inject: clientInject })
+    await fiber.await()
+
+    const viewEntry = ctx.slots.entriesOfSlot('conversation.view').find(entry => entry.options.id === 'insights')!
+    const injectView = viewEntry.inject as NonNullable<typeof viewEntry.inject> & ((id: SessionId) => InsightsViewInjected)
+    const injected = injectView(SID)
+    const signal = new AbortController().signal
+
+    await expect(injected.loadContext!(SID, signal)).rejects.toMatchObject({ code: 'insights/unavailable' })
+    await expect(injected.loadFleet!(SID, signal)).rejects.toMatchObject({ code: 'insights/unavailable' })
+
+    const inspectContext = vi.fn(async () => ({ ok: true as const, value: emptyContext() }))
+    const getFleet = vi.fn(async () => ({ ok: true as const, value: emptyFleet() }))
+    ctx.provide('remote.insights', { inspectContext, getFleet })
+
+    await expect(injected.loadContext!(SID, signal)).resolves.toMatchObject({ sessionId: SID })
+    await expect(injected.loadFleet!(SID, signal)).resolves.toMatchObject({ targetSessionId: SID })
+
+    await fiber.dispose()
+  })
 })

@@ -202,9 +202,42 @@ describe('PricingCatalogPanel', () => {
     expect(savePricingOverrides).toHaveBeenLastCalledWith([])
   })
 
-  it('allows saving a new override before the initial catalog load resolves', async () => {
+  it('disables Add override and unpriced quick-add until the catalog finishes loading so existing overrides cannot be wiped', async () => {
     let resolveLoad!: (rows: ModelPricingEntry[]) => void
     const loadPricingCatalog = vi.fn(() => new Promise<ModelPricingEntry[]>((resolve) => { resolveLoad = resolve }))
+    const savePricingOverrides = vi.fn(async () => {})
+    const onPricingChanged = vi.fn()
+
+    render(
+      <PricingCatalogPanel
+        loadPricingCatalog={loadPricingCatalog}
+        savePricingOverrides={savePricingOverrides}
+        canEdit
+        unpricedModels={['acme/unpriced-early']}
+        onPricingChanged={onPricingChanged}
+        t={t}
+      />,
+    )
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '新增覆盖价格' }).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'acme/unpriced-early' }).disabled).toBe(true)
+    expect(savePricingOverrides).not.toHaveBeenCalled()
+
+    await act(async () => { resolveLoad(CATALOG_ROWS.slice(0, 2)) })
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '新增覆盖价格' }).disabled).toBe(false)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'acme/unpriced-early' }).disabled).toBe(false)
+  })
+
+  it('preserves and validates cacheWriteLong and offPeakCacheWriteLong rates when editing an override', async () => {
+    const existing: ModelPricingEntry = {
+      key: 'openai:gpt-6-luna',
+      provider: 'openai',
+      model: 'gpt-6-luna',
+      sourceKind: 'user-override',
+      rates: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWriteLong: 0.25 },
+      offPeakRates: { input: 0.05, output: 0.25, cacheRead: 0.005, cacheWrite: 0.06, cacheWriteLong: 0.12 },
+    }
+    const loadPricingCatalog = vi.fn(async () => [existing])
     const savePricingOverrides = vi.fn(async () => {})
     const onPricingChanged = vi.fn()
 
@@ -219,14 +252,26 @@ describe('PricingCatalogPanel', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '新增覆盖价格' }))
-    fireEvent.change(screen.getByLabelText('路由键（provider/model 或 model）'), { target: { value: 'early/model' } })
+    expect(await screen.findByText('openai:gpt-6-luna')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    expect(screen.getByLabelText<HTMLInputElement>('长缓存写 ($/1M)').value).toBe('0.25')
+    expect(screen.getByLabelText<HTMLInputElement>('错峰长缓存写 ($/1M)').value).toBe('0.12')
+
+    fireEvent.change(screen.getByLabelText('长缓存写 ($/1M)'), { target: { value: 'bad' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(screen.getByText('单价必须为非负数字')).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('长缓存写 ($/1M)'), { target: { value: '0.3' } })
+    fireEvent.change(screen.getByLabelText('错峰长缓存写 ($/1M)'), { target: { value: '0.15' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => { expect(onPricingChanged).toHaveBeenCalledTimes(1) })
     expect(savePricingOverrides).toHaveBeenCalledWith([
-      expect.objectContaining({ key: 'early/model' }),
+      expect.objectContaining({
+        key: 'openai:gpt-6-luna',
+        rates: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWriteLong: 0.3 },
+        offPeakRates: { input: 0.05, output: 0.25, cacheRead: 0.005, cacheWrite: 0.06, cacheWriteLong: 0.15 },
+      }),
     ])
-    await act(async () => { resolveLoad([]) })
   })
 
   it('ignores load settlements after unmount', async () => {

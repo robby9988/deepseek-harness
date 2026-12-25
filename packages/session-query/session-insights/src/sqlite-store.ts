@@ -116,6 +116,7 @@ export class InsightsSqliteStore {
   private readonly _inserts: Record<'persisted' | 'live', Inserts>
   private readonly _deletes: ReturnType<DatabaseSync['prepare']>[]
   private _tail: Promise<void> = Promise.resolve()
+  private _closing: Promise<void> | undefined
 
   constructor(
     private readonly db: DatabaseSync,
@@ -154,6 +155,9 @@ export class InsightsSqliteStore {
    * @returns when the index reflects the current corpus.
    */
   reconcile(): Promise<void> {
+    if (this._closing !== undefined) {
+      return Promise.reject(new InsightsError('session-insights: the derived index is closed', 'INSIGHTS_DATABASE_FAILED'))
+    }
     const run = this._tail.then(() => this._reconcile())
     this._tail = run.then(() => undefined, () => undefined)
     return run
@@ -171,7 +175,10 @@ export class InsightsSqliteStore {
     const indexedRows: IndexedSessionRows[] = []
     for (const [id, snapshot] of kept) {
       if (indexed.get(id) !== snapshot.revision) {
-        indexedRows.push({ snapshot, facts: await coldSessionFacts(this.sources, snapshot.header) })
+        indexedRows.push({
+          snapshot,
+          facts: await coldSessionFacts(this.sources, snapshot.header, snapshot.eventCount),
+        })
       }
     }
     const liveRows: Array<{ session: Session; facts: SessionFacts }> = []
@@ -314,9 +321,16 @@ export class InsightsSqliteStore {
     return { day: request.day, sessions }
   }
 
-  /** Close the database handle; the store is unusable afterwards. */
-  close(): void {
-    this.db.close()
+  /**
+   * Wait for queued reconciliations to finish and close the database handle;
+   * subsequent calls return the same promise and the store is unusable afterwards.
+   * @returns when the database handle is closed.
+   */
+  close(): Promise<void> {
+    this._closing ??= this._tail.then(() => {
+      this.db.close()
+    })
+    return this._closing
   }
 
   private _readSessions(): IndexedSession[] {

@@ -26,11 +26,13 @@ interface EditorDraft {
   readonly output: string
   readonly cacheRead: string
   readonly cacheWrite: string
+  readonly cacheWriteLong: string
   readonly enableOffPeak: boolean
   readonly offPeakInput: string
   readonly offPeakOutput: string
   readonly offPeakCacheRead: string
   readonly offPeakCacheWrite: string
+  readonly offPeakCacheWriteLong: string
   readonly knownFree: boolean
   readonly note: string
 }
@@ -43,11 +45,13 @@ function emptyDraft(key = ''): EditorDraft {
     output: '0',
     cacheRead: '0',
     cacheWrite: '0',
+    cacheWriteLong: '',
     enableOffPeak: false,
     offPeakInput: '0',
     offPeakOutput: '0',
     offPeakCacheRead: '0',
     offPeakCacheWrite: '0',
+    offPeakCacheWriteLong: '',
     knownFree: false,
     note: '',
   }
@@ -62,11 +66,13 @@ function draftFromEntry(entry: ModelPricingEntry): EditorDraft {
     output: String(entry.rates.output),
     cacheRead: String(entry.rates.cacheRead),
     cacheWrite: String(entry.rates.cacheWrite),
+    cacheWriteLong: entry.rates.cacheWriteLong === undefined ? '' : String(entry.rates.cacheWriteLong),
     enableOffPeak: off !== undefined,
     offPeakInput: String(off?.input ?? entry.rates.input),
     offPeakOutput: String(off?.output ?? entry.rates.output),
     offPeakCacheRead: String(off?.cacheRead ?? entry.rates.cacheRead),
     offPeakCacheWrite: String(off?.cacheWrite ?? entry.rates.cacheWrite),
+    offPeakCacheWriteLong: off?.cacheWriteLong === undefined ? '' : String(off.cacheWriteLong),
     knownFree: entry.knownFree === true,
     note: entry.notes ?? '',
   }
@@ -83,13 +89,17 @@ function parseRateGroup(
   outputRaw: string,
   cacheReadRaw: string,
   cacheWriteRaw: string,
+  cacheWriteLongRaw: string,
 ): TokenRates | null {
   const input = parseRateInput(inputRaw)
   const output = parseRateInput(outputRaw)
   const cacheRead = parseRateInput(cacheReadRaw)
   const cacheWrite = parseRateInput(cacheWriteRaw)
   if (input === null || output === null || cacheRead === null || cacheWrite === null) return null
-  return { input, output, cacheRead, cacheWrite }
+  if (cacheWriteLongRaw.trim() === '') return { input, output, cacheRead, cacheWrite }
+  const cacheWriteLong = parseRateInput(cacheWriteLongRaw)
+  if (cacheWriteLong === null) return null
+  return { input, output, cacheRead, cacheWrite, cacheWriteLong }
 }
 
 /**
@@ -112,6 +122,7 @@ export function PricingCatalogPanel({
   const baseId = useId()
 
   const writable = canEdit && savePricingOverrides !== undefined
+  const catalogReady = entries !== null && !loadFailed
 
   useEffect(() => {
     let cancelled = false
@@ -140,9 +151,9 @@ export function PricingCatalogPanel({
     ))
   }, [entries, query])
 
-  const currentOverrides = useCallback((): UserPricingOverride[] => (
-    (entries ?? []).filter(row => row.sourceKind === 'user-override').map(entryToOverride)
-  ), [entries])
+  const currentOverrides = useCallback((loaded: readonly ModelPricingEntry[]): UserPricingOverride[] => (
+    loaded.filter(row => row.sourceKind === 'user-override').map(entryToOverride)
+  ), [])
 
   const commitOverrides = useCallback(async (
     writer: (overrides: readonly UserPricingOverride[]) => Promise<void>,
@@ -166,12 +177,16 @@ export function PricingCatalogPanel({
     activeDraft: EditorDraft,
     writer: (overrides: readonly UserPricingOverride[]) => Promise<void>,
   ) => {
+    /* v8 ignore next -- defense-in-depth; editor Save button is disabled until catalogReady */
+    if (entries === null || loadFailed) return
     const key = activeDraft.key.trim()
     if (key === '') {
       setFormError(t('pricing.invalidKey'))
       return
     }
-    const rates = parseRateGroup(activeDraft.input, activeDraft.output, activeDraft.cacheRead, activeDraft.cacheWrite)
+    const rates = parseRateGroup(
+      activeDraft.input, activeDraft.output, activeDraft.cacheRead, activeDraft.cacheWrite, activeDraft.cacheWriteLong,
+    )
     if (rates === null) {
       setFormError(t('pricing.invalidRates'))
       return
@@ -179,7 +194,11 @@ export function PricingCatalogPanel({
     let offPeakRates: TokenRates | undefined
     if (activeDraft.enableOffPeak) {
       const parsedOff = parseRateGroup(
-        activeDraft.offPeakInput, activeDraft.offPeakOutput, activeDraft.offPeakCacheRead, activeDraft.offPeakCacheWrite,
+        activeDraft.offPeakInput,
+        activeDraft.offPeakOutput,
+        activeDraft.offPeakCacheRead,
+        activeDraft.offPeakCacheWrite,
+        activeDraft.offPeakCacheWriteLong,
       )
       if (parsedOff === null) {
         setFormError(t('pricing.invalidRates'))
@@ -197,17 +216,19 @@ export function PricingCatalogPanel({
       ...(note === '' ? {} : { note }),
       updatedAt: today,
     }
-    const remaining = currentOverrides().filter(item => item.key !== key)
+    const remaining = currentOverrides(entries).filter(item => item.key !== key)
     await commitOverrides(writer, [nextOverride, ...remaining])
-  }, [commitOverrides, currentOverrides, t])
+  }, [commitOverrides, currentOverrides, entries, loadFailed, t])
 
   const handleReset = useCallback(async (
     key: string,
     writer: (overrides: readonly UserPricingOverride[]) => Promise<void>,
   ) => {
-    const remaining = currentOverrides().filter(item => item.key !== key)
+    /* v8 ignore next -- defense-in-depth; Reset button only renders once entries are loaded */
+    if (entries === null || loadFailed) return
+    const remaining = currentOverrides(entries).filter(item => item.key !== key)
     await commitOverrides(writer, remaining)
-  }, [commitOverrides, currentOverrides])
+  }, [commitOverrides, currentOverrides, entries, loadFailed])
 
   return (
     <section className={css.card}>
@@ -220,6 +241,7 @@ export function PricingCatalogPanel({
           <button
             type="button"
             className={css.primaryButton}
+            disabled={!catalogReady || saving}
             onClick={() => {
               setFormError(null)
               setDraft(emptyDraft())
@@ -242,6 +264,7 @@ export function PricingCatalogPanel({
               key={key}
               type="button"
               className={css.secondaryButton}
+              disabled={!catalogReady || saving}
               onClick={() => {
                 setFormError(null)
                 setDraft(emptyDraft(key))
@@ -327,6 +350,18 @@ export function PricingCatalogPanel({
                 onChange={(event) => { setDraft({ ...draft, cacheWrite: event.target.value }) }}
               />
             </div>
+            <div className={css.formField}>
+              <label htmlFor={`${baseId}-cacheWriteLong`}>{t('pricing.field.cacheWriteLong')}</label>
+              <input
+                id={`${baseId}-cacheWriteLong`}
+                className={css.textInput}
+                type="text"
+                inputMode="decimal"
+                value={draft.cacheWriteLong}
+                disabled={saving}
+                onChange={(event) => { setDraft({ ...draft, cacheWriteLong: event.target.value }) }}
+              />
+            </div>
           </div>
 
           <div className={css.editorChecks}>
@@ -396,6 +431,18 @@ export function PricingCatalogPanel({
                   onChange={(event) => { setDraft({ ...draft, offPeakCacheWrite: event.target.value }) }}
                 />
               </div>
+              <div className={css.formField}>
+                <label htmlFor={`${baseId}-offWriteLong`}>{t('pricing.field.offPeakCacheWriteLong')}</label>
+                <input
+                  id={`${baseId}-offWriteLong`}
+                  className={css.textInput}
+                  type="text"
+                  inputMode="decimal"
+                  value={draft.offPeakCacheWriteLong}
+                  disabled={saving}
+                  onChange={(event) => { setDraft({ ...draft, offPeakCacheWriteLong: event.target.value }) }}
+                />
+              </div>
             </div>
           )}
 
@@ -418,7 +465,7 @@ export function PricingCatalogPanel({
             <button
               type="button"
               className={css.primaryButton}
-              disabled={saving}
+              disabled={!catalogReady || saving}
               onClick={() => { void handleSaveDraft(draft, savePricingOverrides) }}
             >
               {saving ? t('pricing.saving') : t('pricing.save')}

@@ -118,10 +118,8 @@ export default class SessionInsightsService extends Service {
     this._own.effect(() => () => {
       const opening = this._opening
       if (opening === undefined) return
-      // A rejected opening holds no handle to close.
-      void opening.then((store) => {
-        store.close()
-      }).catch(() => undefined)
+      // A rejected opening holds no handle to close; wait for queued reads to drain before closing.
+      return opening.then(store => store.close(), () => undefined)
     }, 'sessionInsights.storeClose')
     if (this.config.openAt === 'startup') await this._store()
   }
@@ -157,8 +155,15 @@ export default class SessionInsightsService extends Service {
         'INSIGHTS_SQLITE_DISABLED',
       )
     }
-    this._opening ??= openInsightsDatabase(this.config.path, this.config.journalMode)
-      .then(db => new InsightsSqliteStore(db, this._sources()))
+    if (this._opening === undefined) {
+      const opening = openInsightsDatabase(this.config.path, this.config.journalMode)
+        .then(db => new InsightsSqliteStore(db, this._sources()))
+      this._opening = opening
+      opening.catch(() => {
+        /* v8 ignore next -- guard against concurrent opening replacement */
+        if (this._opening === opening) this._opening = undefined
+      })
+    }
     return this._opening
   }
 
@@ -248,8 +253,15 @@ export default class SessionInsightsService extends Service {
    * @returns the merged rows in precedence order.
    */
   listPricingCatalog(options: PricingCatalogListingOptions = {}): readonly ModelPricingEntry[] {
+    const merged = new Map<string, UserPricingOverride>()
+    for (const override of options.overrides ?? []) {
+      if (!merged.has(override.key)) merged.set(override.key, override)
+    }
+    for (const override of this.config.pricingOverrides.get()) {
+      if (!merged.has(override.key)) merged.set(override.key, override)
+    }
     return listEffectivePricingCatalog({
-      overrides: [...this.config.pricingOverrides.get(), ...(options.overrides ?? [])],
+      overrides: [...merged.values()],
       ...(options.includeCatalogFallback === undefined ? {} : { includeCatalogFallback: options.includeCatalogFallback }),
     })
   }

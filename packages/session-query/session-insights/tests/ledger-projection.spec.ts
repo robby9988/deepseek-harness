@@ -189,9 +189,44 @@ describe('utcDay', () => {
 })
 
 describe('sessionUsageLedger fold', () => {
-  it('starts empty', () => {
-    expect(fresh()).toEqual({ route: null, buckets: [], compactions: [], lastAttempt: null })
+  it('starts empty at stateVersion 2', () => {
+    expect(definition.stateVersion).toBe(2)
+    expect(fresh()).toEqual({ inheritedEventCount: 0, route: null, buckets: [], compactions: [], lastAttempt: null })
     expect(view(fresh())).toEqual({ buckets: [], compactions: [] })
+  })
+
+  it('tracks active route across inherited events while billing only own events at or after inheritedEventCount', () => {
+    nextSeq = 0
+    const events: SessionEvent[] = [
+      headerAt(MONDAY_PEAK, 'deepseek-official', 'deepseek-flash'),
+      messageAt(MONDAY_PEAK, 1, 1, usage(1000, 200)),
+      retryAt(MONDAY_PEAK, 1, 1),
+      attemptAt(MONDAY_PEAK, 1, 2, [usageChunk(MONDAY_PEAK, usage(300, 30))]),
+      summaryAt(MONDAY_PEAK, 'deepseek-official', 'deepseek-flash', 500, usage(200, 20)),
+      pruneAt(MONDAY_PEAK, 100),
+      // Fork cut right here (seq 6 is child's first own event).
+      messageAt(MONDAY_PEAK, 2, 1, usage(50, 5)),
+      pruneAt(MONDAY_PEAK, 25),
+    ]
+    const forkedState = events.reduce(
+      (state, event) => definition.apply(state, event),
+      definition.init({ ...header, isSeeded: true }, SessionLogOffset(6)),
+    )
+    expect(view(forkedState)).toEqual({
+      buckets: [{
+        day: '2026-01-05',
+        provider: 'deepseek-official',
+        model: 'deepseek-flash',
+        timeSlot: 'peak',
+        promptBand: 'le100k',
+        uncachedInputTokens: 50,
+        outputTokens: 5,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        requests: 1,
+      }],
+      compactions: [{ day: '2026-01-05', compactionCount: 0, pruneCount: 1, shadowedTokens: 25 }],
+    })
   })
 
   it('returns the same state reference for unrelated events', () => {

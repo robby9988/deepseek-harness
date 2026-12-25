@@ -8,7 +8,7 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite'
-import { mkdir, open } from 'node:fs/promises'
+import { mkdir, open, unlink } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { InsightsError } from './error.ts'
 import type { InsightsJournalMode } from './types.ts'
@@ -110,55 +110,87 @@ function createUnifiedViews(db: DatabaseSync): void {
   `)
 }
 
+const SQLITE_CORRUPT_CODES = new Set([11, 26])
+const CORRUPTION_MESSAGE = /database disk image is malformed|file is not a database/iu
+
+function isCorruptionError(error: unknown): boolean {
+  /* v8 ignore next -- node:sqlite and fs always reject with Error instances */
+  if (!(error instanceof Error)) return false
+  if ('errcode' in error && typeof error.errcode === 'number' && SQLITE_CORRUPT_CODES.has(error.errcode)) return true
+  return CORRUPTION_MESSAGE.test(error.message)
+}
+
+async function removeCorruptDatabaseFiles(path: string): Promise<void> {
+  for (const file of [path, `${path}-wal`, `${path}-shm`]) {
+    try {
+      await unlink(file)
+    } catch (error) {
+      // v8 ignore next -- missing sidecar files are expected; other errors propagate
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
+}
+
+async function openOnce(actual: string, journalMode: InsightsJournalMode): Promise<DatabaseSync> {
+  if (actual !== ':memory:') {
+    await mkdir(dirname(actual), { recursive: true, mode: 0o700 })
+    await createDatabaseFile(actual)
+  }
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(actual)
+  try {
+    const { application_id: applicationId } = db.prepare('PRAGMA application_id').get() as { application_id: number }
+    const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
+    const userTables = listUserTables(db)
+    if (applicationId !== 0 && applicationId !== SESSION_INSIGHTS_SQLITE_APPLICATION_ID) {
+      throw new Error(`session-insights database at "${actual}" belongs to another application`)
+    }
+    if (applicationId === 0 && userTables.length > 0) {
+      throw new Error(`session-insights database at "${actual}" is not an empty or recognized derived index`)
+    }
+    if (applicationId === SESSION_INSIGHTS_SQLITE_APPLICATION_ID) {
+      const unknownTables = userTables.filter(name => !DERIVED_USER_TABLES.has(name))
+      if (unknownTables.length > 0) {
+        throw new Error(
+          `session-insights database at "${actual}" has unrecognized user tables: ${unknownTables.join(', ')}`,
+        )
+      }
+      if (version !== SESSION_INSIGHTS_SQLITE_SCHEMA_VERSION) resetDerivedSchema(db, userTables)
+    }
+    // Mutating pragmas run only after the ownership checks above; journalMode is a validated closed union.
+    db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}`)
+    // The index is rebuilt from canonical Session data after power loss.
+    if (journalMode === 'wal') db.exec('PRAGMA synchronous = NORMAL')
+    ensurePersistentSchema(db)
+    ensureTemporarySchema(db)
+    createUnifiedViews(db)
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
 /**
  * Open, validate, and initialize the derived index. A file with another
  * application id, an unowned non-empty file, or unrecognized user tables is
  * refused before any mutating pragma runs; an owned file at another schema
- * version has its derived tables dropped and rebuilt.
+ * version has its derived tables dropped and rebuilt; a corrupted file (along
+ * with its `-wal` and `-shm` sidecars) is unlinked and rebuilt once.
  * @param path - dedicated derived-index path or `:memory:`; missing filesystem paths are created owner-only.
  * @param journalMode - validated SQLite journal mode.
  * @returns initialized database handle owned by the caller.
- * @throws {InsightsError} `INSIGHTS_DATABASE_FAILED` when the file is foreign, unowned, or unreadable as SQLite.
+ * @throws {InsightsError} `INSIGHTS_DATABASE_FAILED` when the file is foreign, unowned, or cannot be rebuilt.
  */
 export async function openInsightsDatabase(path: string, journalMode: InsightsJournalMode): Promise<DatabaseSync> {
   const actual = path === ':memory:' ? path : resolve(path)
   try {
-    if (actual !== ':memory:') {
-      await mkdir(dirname(actual), { recursive: true, mode: 0o700 })
-      await createDatabaseFile(actual)
-    }
-    const { DatabaseSync } = await import('node:sqlite')
-    const db = new DatabaseSync(actual)
     try {
-      const { application_id: applicationId } = db.prepare('PRAGMA application_id').get() as { application_id: number }
-      const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number }
-      const userTables = listUserTables(db)
-      if (applicationId !== 0 && applicationId !== SESSION_INSIGHTS_SQLITE_APPLICATION_ID) {
-        throw new Error(`session-insights database at "${actual}" belongs to another application`)
-      }
-      if (applicationId === 0 && userTables.length > 0) {
-        throw new Error(`session-insights database at "${actual}" is not an empty or recognized derived index`)
-      }
-      if (applicationId === SESSION_INSIGHTS_SQLITE_APPLICATION_ID) {
-        const unknownTables = userTables.filter(name => !DERIVED_USER_TABLES.has(name))
-        if (unknownTables.length > 0) {
-          throw new Error(
-            `session-insights database at "${actual}" has unrecognized user tables: ${unknownTables.join(', ')}`,
-          )
-        }
-        if (version !== SESSION_INSIGHTS_SQLITE_SCHEMA_VERSION) resetDerivedSchema(db, userTables)
-      }
-      // Mutating pragmas run only after the ownership checks above; journalMode is a validated closed union.
-      db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}`)
-      // The index is rebuilt from canonical Session data after power loss.
-      if (journalMode === 'wal') db.exec('PRAGMA synchronous = NORMAL')
-      ensurePersistentSchema(db)
-      ensureTemporarySchema(db)
-      createUnifiedViews(db)
-      return db
+      return await openOnce(actual, journalMode)
     } catch (error) {
-      db.close()
-      throw error
+      if (actual === ':memory:' || !isCorruptionError(error)) throw error
+      await removeCorruptDatabaseFiles(actual)
+      return await openOnce(actual, journalMode)
     }
   } catch (error) {
     throw new InsightsError(

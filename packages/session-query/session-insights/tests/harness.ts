@@ -300,17 +300,21 @@ export interface StoredSession {
   header: SessionHeader
   events: SessionEvent[]
   revision: string
+  inheritedEventCount: SessionLogOffset
 }
 
 class MemoryHandle implements SessionHandle {
-  readonly inheritedEventCount = SessionLogOffset(0)
+  readonly inheritedEventCount: SessionLogOffset
 
   constructor(
     readonly id: SessionId,
     readonly header: SessionHeader,
     readonly access: SessionAccess,
     private readonly _owner: MemoryPersistence,
-  ) {}
+    inheritedEventCount: SessionLogOffset,
+  ) {
+    this.inheritedEventCount = inheritedEventCount
+  }
 
   read(offset = 0, length?: number, _options?: SessionHandleReadOptions): Promise<SessionHandleReadResult> {
     const entry = this._owner.entries.get(this.id)
@@ -342,24 +346,33 @@ export interface StoreOptions {
   parentSession?: string
   createdAt?: number
   revision?: string
+  inheritedEventCount?: number
+  reportEventCount?: boolean
 }
 
 /** In-memory persistence: whole logs keyed by id with caller-set revisions. */
 export class MemoryPersistence extends SessionPersistence {
-  readonly entries = new Map<SessionId, StoredSession>()
+  readonly entries = new Map<SessionId, StoredSession & { reportEventCount?: boolean }>()
 
   /** Store or replace one cold session. */
   store(id: string, log: LogBuilder | readonly SessionEvent[], options: StoreOptions = {}): StoredSession {
     const events = log instanceof LogBuilder ? [...log.events] : [...log]
+    const inheritedEventCount = SessionLogOffset(options.inheritedEventCount ?? 0)
     const header: SessionHeader = {
       version: SESSION_FORMAT_VERSION,
       id: SessionId(id),
       createdAt: options.createdAt ?? MONDAY,
-      isSeeded: false,
+      isSeeded: inheritedEventCount > 0,
       ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
       ...(options.parentSession === undefined ? {} : { parentSession: SessionId(options.parentSession) }),
     }
-    const entry = { header, events, revision: options.revision ?? `r${events.length}` }
+    const entry = {
+      header,
+      events,
+      revision: options.revision ?? `r${events.length}`,
+      inheritedEventCount,
+      ...(options.reportEventCount === undefined ? {} : { reportEventCount: options.reportEventCount }),
+    }
     this.entries.set(header.id, entry)
     return entry
   }
@@ -371,7 +384,7 @@ export class MemoryPersistence extends SessionPersistence {
   override async open(id: SessionId, access: SessionAccess, _options?: SessionPersistenceOpenOptions): Promise<SessionHandle> {
     const entry = this.entries.get(id)
     if (entry === undefined) throw new SessionPersistenceNotFoundError(id)
-    return new MemoryHandle(id, entry.header, access, this)
+    return new MemoryHandle(id, entry.header, access, this, entry.inheritedEventCount)
   }
 
   override async flush(): Promise<void> {}
@@ -385,8 +398,12 @@ export class MemoryPersistence extends SessionPersistence {
     return [...this.entries.values()].map(entry => this._snapshot(entry))
   }
 
-  private _snapshot(entry: StoredSession): SessionPersistenceSnapshot {
-    return { header: structuredClone(entry.header), revision: SessionPersistenceRevision(entry.revision) }
+  private _snapshot(entry: StoredSession & { reportEventCount?: boolean }): SessionPersistenceSnapshot {
+    return {
+      header: structuredClone(entry.header),
+      revision: SessionPersistenceRevision(entry.revision),
+      ...(entry.reportEventCount ? { eventCount: entry.events.length } : {}),
+    }
   }
 }
 

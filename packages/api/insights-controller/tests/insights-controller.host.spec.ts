@@ -146,19 +146,35 @@ describe('insights wire validation', () => {
 })
 
 describe('insights failure mapping', () => {
-  const mapped: readonly [InsightsErrorCode, string][] = [
-    ['INSIGHTS_SQLITE_DISABLED', 'insights/sqlite-disabled'],
-    ['INSIGHTS_INVALID_REQUEST', 'insights/invalid-request'],
-    ['INSIGHTS_DATABASE_FAILED', 'insights/database-failed'],
+  const mapped: readonly [InsightsErrorCode, string, string][] = [
+    ['INSIGHTS_SQLITE_DISABLED', 'insights/sqlite-disabled', 'provider refused'],
+    ['INSIGHTS_INVALID_REQUEST', 'insights/invalid-request', 'provider refused'],
+    ['INSIGHTS_DATABASE_FAILED', 'insights/database-failed', 'insights derived index failed'],
   ]
 
-  it.each(mapped)('maps %s to %s with the provider message and cause', async (code, remoteCode) => {
+  it.each(mapped)('maps %s to %s with the wire message and cause', async (code, remoteCode, expectedMessage) => {
     const fake = fakeInsights()
     const cause = new InsightsError('provider refused', code)
     fake.getOverview.mockRejectedValue(cause)
     const { controller } = await boot(fake)
     const failure = await failureOf(() => controller.getOverview())
-    expect(failure).toMatchObject({ code: remoteCode, message: 'provider refused', details: {} })
+    expect(failure).toMatchObject({ code: remoteCode, message: expectedMessage, details: {} })
+    expect(failure.cause).toBe(cause)
+  })
+
+  it('sanitizes host filesystem paths out of insights/database-failed wire errors', async () => {
+    const fake = fakeInsights()
+    const cause = new InsightsError(
+      'session-insights: opening the derived index at "C:\\secret\\user\\insights.sqlite" failed: EACCES',
+      'INSIGHTS_DATABASE_FAILED',
+    )
+    fake.getOverview.mockRejectedValue(cause)
+    const { controller } = await boot(fake)
+    const failure = await failureOf(() => controller.getOverview())
+    expect(failure.code).toBe('insights/database-failed')
+    expect(failure.message).toBe('insights derived index failed')
+    expect(failure.message).not.toContain('secret')
+    expect(failure.message).not.toContain('insights.sqlite')
     expect(failure.cause).toBe(cause)
   })
 

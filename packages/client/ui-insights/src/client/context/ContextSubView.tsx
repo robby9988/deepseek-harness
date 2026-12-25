@@ -87,9 +87,13 @@ export function ContextSubView({ sessionId, loadContext, inspectCall, inspectReq
   const { data, error, loading, refresh } = useInsightsResource(sessionId, loadContext)
   const pressure = data?.pressure
   const occupied = pressure === undefined ? null : pressure.projectedTokens ?? pressure.pressureTokens
-  const occupancy = occupied !== null && pressure !== undefined && pressure.contextWindow !== null && pressure.contextWindow > 0
-    ? Math.round(occupied / pressure.contextWindow * 1000) / 10
-    : 0
+  const occupancy = pressure === undefined
+    ? 0
+    : pressure.occupancyPercent !== null
+      ? Math.round(pressure.occupancyPercent * 10) / 10
+      : occupied !== null && pressure.contextWindow !== null && pressure.contextWindow > 0
+        ? Math.round(occupied / pressure.contextWindow * 1000) / 10
+        : 0
   const breakdown = data?.breakdown
   const composition = breakdown === undefined ? [] : [
     { key: 'system', label: 'context.system', tokens: breakdown.systemTokens, color: css.system },
@@ -191,8 +195,8 @@ export function ContextSubView({ sessionId, loadContext, inspectCall, inspectReq
 
           <details className={css.section}>
             <summary>{t('context.systemSections')}<span className={css.count}>{data.systemSections.length}</span></summary>
-            {data.systemSections.length === 0 ? <p className={css.empty}>{t('context.empty')}</p> : data.systemSections.map(item => (
-              <div key={item.seq} className={css.disclosureRow}>
+            {data.systemSections.length === 0 ? <p className={css.empty}>{t('context.empty')}</p> : data.systemSections.map((item, index) => (
+              <div key={`${item.seq}:${item.source ?? 'unnamed'}:${index}`} className={css.disclosureRow}>
                 <div className={css.itemHeading}>
                   <span>{item.source ?? t('context.unnamed')}</span>
                   <span className={css.metric}>#{item.seq}</span>

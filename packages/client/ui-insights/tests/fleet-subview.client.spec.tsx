@@ -125,6 +125,8 @@ describe('FleetSubView', () => {
     expect(screen.getByText('当前')).toBeTruthy()
     expect(screen.getAllByText('C:/repo/dsh')).toHaveLength(2)
     expect(screen.getByText(CHILD_SID)).toBeTruthy()
+    // occupancyPercent (25%) wins over projectedTokens / contextWindow (50%).
+    expect(screen.getAllByText('上下文 25%').length).toBeGreaterThanOrEqual(1)
 
     const rootButton = screen.getByRole('button', { name: /Root coordinator/ })
     fireEvent.click(rootButton)
@@ -138,6 +140,27 @@ describe('FleetSubView', () => {
   it('renders non-interactive nodes when openSession is absent and hides unpriced hint when zero', async () => {
     const base = fleetFixture()
     const loadFleet = vi.fn(async () => fleetFixture({
+      root: nodeFixture({
+        contextPressure: {
+          pressureTokens: 32_000,
+          projectedTokens: 64_000,
+          contextWindow: 128_000,
+          occupancyPercent: null,
+        },
+        children: [
+          nodeFixture({
+            sessionId: CHILD_SID,
+            parentSessionId: ROOT_SID,
+            isTarget: true,
+            contextPressure: {
+              pressureTokens: 100,
+              projectedTokens: null,
+              contextWindow: null,
+              occupancyPercent: null,
+            },
+          }),
+        ],
+      }),
       rollup: {
         ...base.rollup,
         estimatedCostUsd: null,
@@ -155,6 +178,8 @@ describe('FleetSubView', () => {
     )
 
     expect(await screen.findByText('2 / 3 活跃')).toBeTruthy()
+    expect(screen.getByText('上下文 50%')).toBeTruthy()
+    expect(screen.getByText('上下文 0%')).toBeTruthy()
     expect(screen.queryByText(/次请求未定价/)).toBeNull()
     expect(screen.queryByRole('button', { name: /Root coordinator/ })).toBeNull()
   })

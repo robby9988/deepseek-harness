@@ -20,8 +20,9 @@ import type { ContentBlock, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
-import { estimateMessage } from '@deepseek-ai/dsh-token-meter/estimate'
+import { estimateMessage, estimateToolsTokens } from '@deepseek-ai/dsh-token-meter/estimate'
 import SessionInsightsService from '@deepseek-ai/dsh-session-insights'
+import { getFleet } from '@deepseek-ai/dsh-session-insights/src/fleet.ts'
 import type { InsightsErrorCode, InsightsExtensionSection } from '@deepseek-ai/dsh-session-insights'
 import {
   ALPHA_CWD,
@@ -89,15 +90,17 @@ function inspectableLog(): LogBuilder {
     .prune(MONDAY + 20_000, 300)
 }
 
-/** Sum of an itemized tool schema's heuristic tokens, one schema per request envelope. */
+/** Single tool schema heuristic tokens without duplicating the array overhead. */
 function toolTokens(tool: ToolSchema): number {
-  return Math.ceil(JSON.stringify([tool]).length / 4) + 4
+  return Math.ceil(JSON.stringify(tool).length / 4)
 }
 
 describe('inspectContext', () => {
   it('itemizes the surface, the system sections, the tool schemas, and the compactions of a cold session', async () => {
     const { ctx, persistence } = await mount({ tokenMeter: false })
-    persistence.store('cold', inspectableLog(), { cwd: ALPHA_CWD })
+    const log = inspectableLog()
+    persistence.store('cold', log, { cwd: ALPHA_CWD })
+    const headerEvent = log.events.find(event => event.type === 'request/header')!
     const result = await ctx.sessionInsights.inspectContext(sid('cold'))
     expect(result).toMatchObject({
       sessionId: 'cold',
@@ -106,7 +109,7 @@ describe('inspectContext', () => {
       pressure: {
         pressureTokens: 1700, projectedTokens: null, contextWindow: 128_000, occupancyPercent: (1700 / 128_000) * 100,
       },
-      breakdown: { systemTokens: 11, toolsTokens: TOOLS.reduce((tokens, tool) => tokens + toolTokens(tool), 0), heuristic: true },
+      breakdown: { systemTokens: 11, toolsTokens: estimateToolsTokens(headerEvent.data.header), heuristic: true },
       extensions: [],
     })
     expect(result.systemSections).toEqual([{
@@ -257,7 +260,7 @@ describe('inspectContext', () => {
     await ctx.fiber.dispose()
   })
 
-  it('leaves notice blocks out of the sections and reports a message whose sections are all retired as one unattributed prompt', async () => {
+  it('accounts for notice blocks as unnamed system sections and reports a message whose sections are all retired as one unattributed prompt', async () => {
     const { ctx, persistence } = await mount({ tokenMeter: false })
     const withNotice = createMessage({
       role: 'system',
@@ -266,9 +269,11 @@ describe('inspectContext', () => {
     })
     persistence.store('noticed', new LogBuilder().header(MONDAY).systemMessage(MONDAY + 1, withNotice))
     const result = await ctx.sessionInsights.inspectContext(sid('noticed'))
-    expect(result.systemSections).toEqual([{
-      seq: 1, source: 'core', chars: 18, estimatedTokens: Math.ceil(18 / 4) + 4, preview: 'Core instructions.',
-    }])
+    expect(result.systemSections).toEqual([
+      { seq: 1, source: 'core', chars: 18, estimatedTokens: Math.ceil(18 / 4) + 4, preview: 'Core instructions.' },
+      { seq: 1, source: null, chars: 9, estimatedTokens: Math.ceil(9 / 4) + 4, preview: 'A notice.' },
+    ])
+    expect(result.breakdown.systemTokens).toBe((Math.ceil(18 / 4) + 4) + (Math.ceil(9 / 4) + 4))
     const retired = createMessage({
       role: 'system',
       content: [{ type: 'text', text: 'legacy' }],
@@ -437,7 +442,7 @@ describe('getFleet', () => {
     await ctx.fiber.dispose()
   })
 
-  it('leaves occupancy null for a cached cold node without a cached pressure row and keeps long cache writes', async () => {
+  it('re-folds a cached cold node missing any required unit and preserves long cache writes when complete', async () => {
     const ledger = {
       buckets: [{
         day: '2026-01-05', provider: DEEPSEEK.provider, model: DEEPSEEK.model, timeSlot: 'peak', promptBand: 'le100k',
@@ -445,17 +450,112 @@ describe('getFleet', () => {
       }],
       compactions: [],
     }
+    const stats = { turns: 1, steps: 1, llmMs: 1, toolMs: 0, ttftMs: 0, ttftSteps: 0, decodeMs: 0, decodeTokens: 0 }
     const { ctx, persistence } = await mount({
-      cache: meta => (meta.id === sid('cold') ? { asOfSeq: 1, values: { sessionUsageLedger: ledger } } : undefined),
+      cache: (meta) => {
+        if (meta.id === sid('partial')) return { asOfSeq: 1, values: { sessionUsageLedger: ledger } }
+        if (meta.id === sid('complete')) {
+          return {
+            asOfSeq: 1,
+            values: { sessionUsageLedger: ledger, sessionStats: stats, title: 'Complete', contextPressure: { pressureTokens: 130, contextWindow: 1000 } },
+          }
+        }
+        return undefined
+      },
     })
-    persistence.store('cold', new LogBuilder().turn(MONDAY, 1, usage(999, 9)))
+    persistence.store('partial', new LogBuilder().turn(MONDAY, 1, usage(999, 9)))
+    persistence.store('complete', new LogBuilder().turn(MONDAY, 1, usage(999, 9)))
     const readSession = vi.spyOn(ctx.sessionQuery, 'readSession')
-    const fleet = await ctx.sessionInsights.getFleet(sid('cold'))
+
+    const partialFleet = await ctx.sessionInsights.getFleet(sid('partial'))
+    expect(readSession).toHaveBeenCalledWith(sid('partial'))
+    expect(partialFleet.root.tokenUsage.uncachedInputTokens).toBe(999)
+
+    readSession.mockClear()
+    const completeFleet = await ctx.sessionInsights.getFleet(sid('complete'))
     expect(readSession).not.toHaveBeenCalled()
-    expect(fleet.root.contextPressure).toEqual({
-      pressureTokens: null, projectedTokens: null, contextWindow: null, occupancyPercent: null,
+    expect(completeFleet.rollup.tokens).toMatchObject({
+      cacheWriteTokens: 100, cacheWriteLongTokens: 40, totalPromptTokens: 170, totalTokens: 171,
     })
-    expect(fleet.rollup.tokens).toMatchObject({ cacheWriteTokens: 100, cacheWriteLongTokens: 40 })
+
+    // Also exercise loadColdNode when persistence is absent and when a cached fleet snapshot is stale.
+    const { loadColdNode } = await import('../src/session-facts.ts')
+    const entry = persistence.entries.get(sid('complete'))!
+    const withoutPersistence = await loadColdNode({
+      query: ctx.sessionQuery,
+      projections: ctx.sessionProjections,
+      ledger: { stateOf: () => { throw new Error('unused') }, readerFor: () => () => { throw new Error('unused') }, dispose: () => Promise.resolve() },
+      persistence: undefined,
+      cache: ctx.get('sessionProjectionCache'),
+    }, entry.header)
+    expect(withoutPersistence.pressure.pressureTokens).toBe(130)
+
+    persistence.store('stale-fleet', new LogBuilder().turn(MONDAY, 1, usage(42, 4)), { reportEventCount: true })
+    const staleEntry = persistence.entries.get(sid('stale-fleet'))!
+    const staleLoad = await loadColdNode({
+      query: ctx.sessionQuery,
+      projections: ctx.sessionProjections,
+      ledger: { stateOf: () => { throw new Error('unused') }, readerFor: () => () => { throw new Error('unused') }, dispose: () => Promise.resolve() },
+      persistence,
+      cache: {
+        cachedSnapshot: () => ({
+          asOfSeq: 1,
+          values: { sessionUsageLedger: ledger, sessionStats: stats, title: 'Stale', contextPressure: { pressureTokens: 1, contextWindow: 100 } },
+        }) as never,
+      },
+    }, staleEntry.header)
+    expect(staleLoad.facts.ledger.buckets[0]?.uncachedInputTokens).toBe(42)
+    await ctx.fiber.dispose()
+  })
+
+  it('does not double-count inherited events of forked sessions in fleet rollup', async () => {
+    const { ctx, persistence } = await mount({ tokenMeter: false })
+    const parentLog = new LogBuilder().header(MONDAY).turn(MONDAY, 1, usage(1000, 100))
+    const inheritedCount = parentLog.events.length
+    const childLog = new LogBuilder()
+    for (const ev of parentLog.events) childLog.events.push(ev)
+    childLog.events.push({ seq: inheritedCount, time: MONDAY + 1_000, type: 'session/end-seed', data: { inherited: true } } as never)
+    const childOwn = new LogBuilder().turn(MONDAY + 1_000, 2, usage(300, 30))
+    let seq = inheritedCount + 1
+    for (const ev of childOwn.events) childLog.events.push({ ...ev, seq: seq++ } as never)
+    persistence.store('parent', parentLog, { createdAt: MONDAY })
+    persistence.store('child', childLog, {
+      parentSession: 'parent',
+      createdAt: MONDAY + 1_000,
+      inheritedEventCount: inheritedCount,
+    })
+    const fleet = await ctx.sessionInsights.getFleet(sid('child'))
+    expect(fleet.rollup.tokens.uncachedInputTokens).toBe(1300)
+    expect(fleet.rollup.tokens.outputTokens).toBe(130)
+    expect(fleet.rollup.tokens.totalTokens).toBe(1430)
+    await ctx.fiber.dispose()
+  })
+
+  it('skips unauthorized ancestors and descendants without reading their logs when authorize is provided', async () => {
+    const { ctx, persistence } = await mount({ tokenMeter: false })
+    persistence.store('root', new LogBuilder().title(MONDAY, 'Secret Root').turn(MONDAY, 1, usage(500, 50)), { createdAt: MONDAY })
+    persistence.store('target', new LogBuilder().title(MONDAY, 'Target').turn(MONDAY, 1, usage(100, 10)), { parentSession: 'root', createdAt: MONDAY + 1 })
+    persistence.store('secret-child', new LogBuilder().title(MONDAY, 'Secret Child').turn(MONDAY, 1, usage(400, 40)), { parentSession: 'target', createdAt: MONDAY + 2 })
+    const readSession = vi.spyOn(ctx.sessionQuery, 'readSession')
+    const fleet = await getFleet({
+      query: ctx.sessionQuery,
+      sources: {
+        query: ctx.sessionQuery,
+        projections: ctx.sessionProjections,
+        ledger: { stateOf: () => { throw new Error('unused') }, readerFor: () => () => { throw new Error('unused') }, dispose: () => Promise.resolve() },
+        persistence,
+        cache: undefined,
+        sessions: ctx.sessions,
+      },
+      pricing: { nowMs: NOW, staleAfterDays: 30, overrides: [] },
+      authorize: id => id === sid('target'),
+    }, sid('target'))
+    expect(readSession).toHaveBeenCalledExactlyOnceWith(sid('target'))
+    expect(fleet.root.sessionId).toBe('target')
+    expect(fleet.root.parentSessionId).toBeNull()
+    expect(fleet.root.children).toEqual([])
+    expect(fleet.rollup.agentCount).toBe(1)
+    expect(fleet.rollup.tokens.uncachedInputTokens).toBe(100)
     await ctx.fiber.dispose()
   })
 
@@ -572,19 +672,46 @@ describe('service lifecycle', () => {
     await ctx.fiber.dispose()
   })
 
-  it('fails load at startup when the derived index cannot open, and rejects every query under first-query after such a failure', async () => {
+  it('recovers corrupted files at startup and clears sticky open failure under first-query', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-insights-'))
-    const path = join(dir, 'broken.sqlite')
-    await writeFile(path, 'not a sqlite database')
+    const corrupted = join(dir, 'corrupted.sqlite')
+    await writeFile(corrupted, 'not a sqlite database')
+    const foreign = join(dir, 'foreign.sqlite')
+    const { DatabaseSync } = await import('node:sqlite')
+    const other = new DatabaseSync(foreign)
+    other.exec('PRAGMA application_id = 12345')
+    other.close()
     try {
+      const recovered = await bare()
+      await recovered.plugin(SessionInsightsService, { path: corrupted })
+      expect((await recovered.sessionInsights.getOverview({ nowMs: NOW })).kpis.requestCount).toBe(0)
+      await recovered.fiber.dispose()
+
       const startup = await bare()
-      await expect(startup.plugin(SessionInsightsService, { path })).rejects.toMatchObject(failure('INSIGHTS_DATABASE_FAILED'))
+      await expect(startup.plugin(SessionInsightsService, { path: foreign })).rejects.toMatchObject(failure('INSIGHTS_DATABASE_FAILED'))
       await startup.fiber.dispose()
+
+      // Under first-query, a rejected open clears _opening so removing the blocker lets the next query succeed.
+      const transient = join(dir, 'transient.sqlite')
+      await writeFile(transient, '')
+      const other2 = new DatabaseSync(transient)
+      other2.exec('PRAGMA application_id = 99999')
+      other2.close()
       const lazy = await bare()
-      await lazy.plugin(SessionInsightsService, { path, openAt: 'first-query' })
+      await lazy.plugin(SessionInsightsService, { path: transient, openAt: 'first-query' })
       await expect(lazy.sessionInsights.getOverview({ nowMs: NOW })).rejects.toMatchObject(failure('INSIGHTS_DATABASE_FAILED'))
-      await expect(lazy.sessionInsights.getDaySessions({ day: '2026-01-05', nowMs: NOW })).rejects.toMatchObject(failure('INSIGHTS_DATABASE_FAILED'))
+      await rm(transient)
+      expect((await lazy.sessionInsights.getOverview({ nowMs: NOW })).kpis.requestCount).toBe(0)
       await lazy.fiber.dispose()
+
+      // Disposing while an open is still pending rejection settles cleanly without throwing.
+      const pendingCtx = await bare()
+      const pendingFiber = await pendingCtx.plugin(SessionInsightsService, { path: foreign, openAt: 'first-query' })
+      const failingQuery = pendingCtx.sessionInsights.getOverview({ nowMs: NOW })
+      const disposing = pendingFiber.dispose()
+      await expect(failingQuery).rejects.toMatchObject(failure('INSIGHTS_DATABASE_FAILED'))
+      await disposing
+      await pendingCtx.fiber.dispose()
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

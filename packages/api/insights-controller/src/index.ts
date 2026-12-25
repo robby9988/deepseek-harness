@@ -8,10 +8,13 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-remote-access'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   InsightsError,
   type ContextInspectionResult,
+  type FleetAgentNode,
   type FleetLineageResult,
   type InsightsDaySessionsRequest,
   type InsightsDaySessionsResult,
@@ -22,7 +25,7 @@ import {
   type PricingCatalogListingOptions,
   type SessionInsightsService,
 } from '@deepseek-ai/dsh-session-insights'
-import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import type { InsightsRemoteErrorCode } from './types.ts'
 
@@ -112,12 +115,161 @@ function failure(method: string, error: unknown, sessionId: SessionId | undefine
       case 'INSIGHTS_INVALID_REQUEST':
         return new RemoteError('insights/invalid-request', error.message, {}, { cause: error })
       case 'INSIGHTS_DATABASE_FAILED':
-        return new RemoteError('insights/database-failed', error.message, {}, { cause: error })
+        return new RemoteError('insights/database-failed', 'insights derived index failed', {}, { cause: error })
       case 'INSIGHTS_DUPLICATE_CONTRIBUTOR':
         break
     }
   }
   return new RemoteError('gateway/internal', `insights.${method} failed: ${messageOf(error)}`, {}, { cause: error })
+}
+
+interface ScopedSubtree {
+  readonly node: FleetAgentNode
+  readonly dropped: boolean
+}
+
+interface TargetSearchResult extends ScopedSubtree {
+  readonly parentBroken: boolean
+}
+
+function scopeAllowedNode(
+  node: FleetAgentNode,
+  allows: (sessionId: SessionId) => boolean,
+): ScopedSubtree {
+  let dropped = false
+  const children: FleetAgentNode[] = []
+  for (const child of node.children) {
+    const kept = scopeSubtree(child, allows)
+    if (kept === undefined) {
+      dropped = true
+      continue
+    }
+    if (kept.dropped) dropped = true
+    children.push(kept.node)
+  }
+  return { node: { ...node, children }, dropped }
+}
+
+function scopeSubtree(
+  node: FleetAgentNode,
+  allows: (sessionId: SessionId) => boolean,
+): ScopedSubtree | undefined {
+  if (!allows(brandString<SessionId>(node.sessionId))) return undefined
+  return scopeAllowedNode(node, allows)
+}
+
+function findAuthorizedTargetTree(
+  node: FleetAgentNode,
+  targetId: string,
+  allows: (sessionId: SessionId) => boolean,
+): TargetSearchResult | undefined {
+  const allowed = allows(brandString<SessionId>(node.sessionId))
+  if (node.sessionId === targetId) {
+    if (!allowed) return undefined
+    const scoped = scopeAllowedNode(node, allows)
+    return { ...scoped, parentBroken: false }
+  }
+  for (const child of node.children) {
+    const found = findAuthorizedTargetTree(child, targetId, allows)
+    if (found === undefined) continue
+    if (found.parentBroken) return found
+    if (!allowed) {
+      return {
+        node: { ...found.node, parentSessionId: null },
+        dropped: true,
+        parentBroken: true,
+      }
+    }
+    let dropped = found.dropped
+    const children: FleetAgentNode[] = []
+    for (const branch of node.children) {
+      if (branch === child) {
+        children.push(found.node)
+        continue
+      }
+      const kept = scopeSubtree(branch, allows)
+      if (kept === undefined) {
+        dropped = true
+        continue
+      }
+      if (kept.dropped) dropped = true
+      children.push(kept.node)
+    }
+    return { node: { ...node, children }, dropped, parentBroken: false }
+  }
+  return undefined
+}
+
+function computeFleetRollup(root: FleetAgentNode): FleetLineageResult['rollup'] {
+  let agentCount = 0
+  let liveCount = 0
+  let uncachedInputTokens = 0
+  let outputTokens = 0
+  let cacheReadTokens = 0
+  let cacheWriteTokens = 0
+  let priced = 0
+  let cost = 0
+  let unpricedRequests = 0
+  let turns = 0
+  let steps = 0
+
+  const walk = (node: FleetAgentNode): void => {
+    agentCount += 1
+    if (node.live) liveCount += 1
+    uncachedInputTokens += node.tokenUsage.uncachedInputTokens
+    outputTokens += node.tokenUsage.outputTokens
+    cacheReadTokens += node.tokenUsage.cacheReadTokens
+    cacheWriteTokens += node.tokenUsage.cacheWriteTokens
+    unpricedRequests += node.costSummary.unpricedRequests
+    turns += node.stats.turns
+    steps += node.stats.steps
+    for (const route of node.costSummary.byModel) {
+      if (route.costUsd === null) continue
+      priced += route.requests
+      cost += route.costUsd
+    }
+    for (const child of node.children) walk(child)
+  }
+
+  walk(root)
+  const totalPromptTokens = uncachedInputTokens + cacheReadTokens + cacheWriteTokens
+  return {
+    agentCount,
+    liveCount,
+    tokens: {
+      uncachedInputTokens,
+      outputTokens,
+      cacheReadTokens,
+      cacheWriteTokens,
+      cacheWriteLongTokens: 0,
+      totalPromptTokens,
+      totalTokens: totalPromptTokens + outputTokens,
+      cacheHitRate: totalPromptTokens > 0 ? cacheReadTokens / totalPromptTokens : null,
+    },
+    estimatedCostUsd: priced === 0 ? null : cost,
+    unpricedRequests,
+    turns,
+    steps,
+  }
+}
+
+function scopeFleetByAccess(
+  fleet: FleetLineageResult,
+  allows: (sessionId: SessionId) => boolean,
+): FleetLineageResult {
+  const scoped = findAuthorizedTargetTree(fleet.root, fleet.targetSessionId, allows)
+  if (scoped === undefined) {
+    throw new RemoteError('remote-access/denied', 'remote access: insights/getFleet: access denied (no-allow)', {
+      action: 'insights/getFleet',
+      reason: 'no-allow',
+    })
+  }
+  if (!scoped.dropped) return fleet
+  return {
+    targetSessionId: fleet.targetSessionId,
+    root: scoped.node,
+    rollup: computeFleetRollup(scoped.node),
+  }
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -196,7 +348,14 @@ export class InsightsController extends TypertRemoteService {
   @Remote({ resources: { session: sessionId => sessionId } })
   async getFleet(sessionId: SessionId, signal?: AbortSignal): Promise<FleetLineageResult> {
     validate('getFleet', sessionIdSchema, sessionId)
-    return this.read('getFleet', signal, sessionId, async insights => insights.getFleet(sessionId))
+    const fleet = await this.read('getFleet', signal, sessionId, async insights => insights.getFleet(sessionId))
+    const principal = principalOf(this.ctx.invocation)
+    if (principal === undefined) return fleet
+    const access = this.ctx.get('remoteAccess')
+    if (access === undefined) {
+      return scopeFleetByAccess(fleet, id => id === sessionId)
+    }
+    return scopeFleetByAccess(fleet, id => access.allows({ kind: 'session', id }))
   }
 
   /**

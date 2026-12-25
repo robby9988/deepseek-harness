@@ -33,9 +33,11 @@ function FleetNodeCard({ node, openSession, t }: {
   readonly t: StatsTranslate
 }): ReactElement {
   const occupied = node.contextPressure.projectedTokens ?? node.contextPressure.pressureTokens
-  const occupancy = occupied !== null && node.contextPressure.contextWindow !== null && node.contextPressure.contextWindow > 0
-    ? Math.round(occupied / node.contextPressure.contextWindow * 1000) / 10
-    : 0
+  const occupancy = node.contextPressure.occupancyPercent !== null
+    ? Math.round(node.contextPressure.occupancyPercent * 10) / 10
+    : occupied !== null && node.contextPressure.contextWindow !== null && node.contextPressure.contextWindow > 0
+      ? Math.round(occupied / node.contextPressure.contextWindow * 1000) / 10
+      : 0
   const usage = node.tokenUsage
   const body = (
     <>
