@@ -153,14 +153,16 @@ function writeAt(
       copy[position] = value
       return copy
     }
-    const written = writeAt(copy[position] ?? emptyContainer(next), next, rest.slice(1), value)
+    const existing = copy[position]
+    const written = writeAt(existing === undefined ? emptyContainer(next) : existing, next, rest.slice(1), value)
     if (written === null) return null
     copy[position] = written
     return copy
   }
   if (!isRecord(container)) return null
   if (next === undefined) return { ...container, [segment]: value }
-  const written = writeAt(ownValue(container, segment) ?? emptyContainer(next), next, rest.slice(1), value)
+  const existing = ownValue(container, segment)
+  const written = writeAt(existing === undefined ? emptyContainer(next) : existing, next, rest.slice(1), value)
   return written === null ? null : { ...container, [segment]: written }
 }
 
@@ -181,7 +183,8 @@ function writeIntoRoot(
   if (segment === undefined) return null
   const next = segments[1]
   if (next === undefined) return { ...root, [segment]: value }
-  const written = writeAt(ownValue(root, segment) ?? emptyContainer(next), next, segments.slice(2), value)
+  const existing = ownValue(root, segment)
+  const written = writeAt(existing === undefined ? emptyContainer(next) : existing, next, segments.slice(2), value)
   return written === null ? null : { ...root, [segment]: written }
 }
 

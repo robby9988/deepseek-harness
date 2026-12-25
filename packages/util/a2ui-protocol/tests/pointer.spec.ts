@@ -105,6 +105,9 @@ describe('setJsonPointer', () => {
     expect(() => setJsonPointer({ a: [1] }, '/a/2', 1)).toThrow(TypeError)
     expect(() => setJsonPointer({ a: [1] }, '/a/01', 1)).toThrow(TypeError)
     expect(() => setJsonPointer({ a: 'text' }, '/a/b', 1)).toThrow(TypeError)
+    expect(() => setJsonPointer({ a: null }, '/a/b', 1)).toThrow(TypeError)
+    expect(() => setJsonPointer({ a: [null] }, '/a/0/b', 1)).toThrow(TypeError)
+    expect(() => setJsonPointer({ a: { b: null } }, '/a/b/c', 1)).toThrow(TypeError)
   })
 
   it('writes through nested containers', () => {

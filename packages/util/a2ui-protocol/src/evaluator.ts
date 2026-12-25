@@ -23,6 +23,9 @@ export const BUILTIN_A2UI_FUNCTIONS: ReadonlySet<A2UIFunctionName> = new Set<A2U
 /** Longest regular-expression pattern the `regex` function compiles. */
 const MAX_REGEX_PATTERN_LENGTH = 128
 
+/** Longest input string the `regex` function tests. */
+const MAX_REGEX_INPUT_LENGTH = 1024
+
 /** Fixed formatting locale, so one expression renders the same text everywhere. */
 const FORMAT_LOCALE = 'en-US'
 
@@ -94,13 +97,102 @@ function stringify(value: Evaluated): string {
 }
 
 /**
- * Compile one validation pattern under the guard that keeps `regex` bounded.
+ * Read a `{m}`, `{m,}`, or `{m,n}` quantifier starting at `{`.
+ * @param pattern - full pattern source.
+ * @param start - index of the opening `{`.
+ * @returns the closing index and whether the quantifier can repeat more than once,
+ *   or null when the braces do not form a numeric quantifier.
+ */
+function readBracedQuantifier(pattern: string, start: number): { readonly end: number; readonly repeatable: boolean } | null {
+  const match = /^\{(\d+)(?:,(\d*))?\}/u.exec(pattern.slice(start))
+  if (match === null) return null
+  const min = Number(match[1])
+  const rawMax = match[2]
+  const repeatable = rawMax === undefined ? min > 1 : (rawMax === '' || Number(rawMax) > 1)
+  return { end: start + match[0].length - 1, repeatable }
+}
+
+/**
+ * Check whether a quantifier starts right after an atom or group.
+ * @param pattern - full pattern source.
+ * @param start - index right after the quantified token.
+ * @returns the last index consumed and whether it can repeat more than once,
+ *   or null when no quantifier follows.
+ */
+function readQuantifier(pattern: string, start: number): { readonly end: number; readonly repeatable: boolean } | null {
+  const char = pattern.charAt(start)
+  if (char === '+' || char === '*') return { end: start, repeatable: true }
+  if (char === '{') return readBracedQuantifier(pattern, start)
+  return null
+}
+
+/**
+ * Reject regular-expression constructs that can cause catastrophic backtracking:
+ * backreferences, nested repeatable quantifiers, and repeatable alternations.
  * @param pattern - candidate regular-expression source.
- * @returns the compiled pattern, or null when it exceeds the length guard or
- *   does not compile; a rejected pattern is a failed rule, never a thrown error.
+ * @returns true when the pattern passes the static safety checks.
+ */
+function isSafeRegexPattern(pattern: string): boolean {
+  const stack: { hasQuantifier: boolean; hasAlternation: boolean }[] = []
+  let inCharClass = false
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern.charAt(index)
+    if (char === '\\') {
+      const next = pattern.charAt(index + 1)
+      if (!inCharClass && (/^[1-9]$/u.test(next) || next === 'k')) return false
+      index += 1
+      continue
+    }
+    if (inCharClass) {
+      if (char === ']') inCharClass = false
+      continue
+    }
+    if (char === '[') {
+      inCharClass = true
+      continue
+    }
+    if (char === '(') {
+      stack.push({ hasQuantifier: false, hasAlternation: false })
+      continue
+    }
+    if (char === ')') {
+      const group = stack.pop()
+      if (group === undefined) continue
+      const quantifier = readQuantifier(pattern, index + 1)
+      if (quantifier !== null) {
+        if (quantifier.repeatable && (group.hasQuantifier || group.hasAlternation)) return false
+        index = quantifier.end
+      }
+      const parent = stack[stack.length - 1]
+      if (parent !== undefined && (group.hasQuantifier || quantifier?.repeatable === true)) {
+        parent.hasQuantifier = true
+      }
+      continue
+    }
+    if (char === '|') {
+      const current = stack[stack.length - 1]
+      if (current !== undefined) current.hasAlternation = true
+      continue
+    }
+    const quantifier = readQuantifier(pattern, index)
+    if (quantifier !== null) {
+      const current = stack[stack.length - 1]
+      if (current !== undefined && quantifier.repeatable) current.hasQuantifier = true
+      index = quantifier.end
+    }
+  }
+  return true
+}
+
+/**
+ * Compile one validation pattern under the guards that keep `regex` bounded.
+ * @param pattern - candidate regular-expression source.
+ * @returns the compiled pattern, or null when it exceeds the length guard,
+ *   fails static backtracking checks, or does not compile; a rejected pattern
+ *   is a failed rule, never a thrown error.
  */
 function compilePattern(pattern: string): RegExp | null {
-  if (pattern.length > MAX_REGEX_PATTERN_LENGTH) return null
+  if (pattern.length > MAX_REGEX_PATTERN_LENGTH || !isSafeRegexPattern(pattern)) return null
   try {
     return new RegExp(pattern)
   } catch {
@@ -116,8 +208,7 @@ function fractionDigitsOf(value: Evaluated): number | null {
 
 /** One own member of a record argument; an absent member reads as `null`. */
 function ownEntry(record: Readonly<Record<string, JsonValue>>, key: string): JsonValue | null {
-  const entry = record[key]
-  return entry === undefined ? null : entry
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] as JsonValue : null
 }
 
 /** Numeric entries of one array argument, ignoring entries that are not numbers. */
@@ -321,7 +412,7 @@ function applyFunction(name: A2UIFunctionName, args: readonly Evaluated[]): Json
     case 'regex': {
       const value = stringOf(first)
       const pattern = stringOf(second)
-      if (value === null || pattern === null) return false
+      if (value === null || pattern === null || value.length > MAX_REGEX_INPUT_LENGTH) return false
       const compiled = compilePattern(pattern)
       return compiled === null ? false : compiled.test(value)
     }
@@ -369,7 +460,7 @@ function evaluateAt(
 ): Evaluated {
   if (expression === null || typeof expression !== 'object') return expression
   if ('path' in expression) return getJsonPointer(dataModel, expression.path, scopePrefix)
-  if (depth >= maxDepth) return undefined
+  if (depth > maxDepth) return undefined
   const args = expression.args.map(argument => evaluateAt(argument, dataModel, scopePrefix, maxDepth, depth + 1))
   return applyFunction(expression.call, args)
 }

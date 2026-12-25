@@ -180,9 +180,12 @@ describe('compileA2UISurface', () => {
       .toContain('MAX_DEPTH_EXCEEDED')
   })
 
-  it('bounds the component count and the data-model size', () => {
+  it('bounds the component count, surface bytes, and the data-model size', () => {
     expect(codes(compile(baseInput, { limits: { maxComponents: 1, maxDepth: 16, maxDataBytes: 131_072, maxExpressionDepth: 12 } })))
       .toContain('MAX_COMPONENTS_EXCEEDED')
+    expect(codes(compile(baseInput, {
+      limits: { maxComponents: 200, maxDepth: 16, maxDataBytes: 131_072, maxExpressionDepth: 12, maxSurfaceBytes: 10 },
+    }))).toContain('MAX_SURFACE_BYTES_EXCEEDED')
     expect(codes(compile({ ...baseInput, dataModel: { a: 1 } }, {
       limits: { maxComponents: 200, maxDepth: 16, maxDataBytes: 2, maxExpressionDepth: 12 },
     }))).toContain('MAX_DATA_BYTES_EXCEEDED')
@@ -234,12 +237,30 @@ describe('compileA2UISurface', () => {
           context: { a: { call: 'nope', args: [] } },
           includePaths: ['bad'],
         },
-        props: { deep: { call: 'add', args: [] } },
+        props: { deep: { call: 'add', args: [{ call: 'add', args: [] }] } },
       }],
     })), { limits: { maxComponents: 200, maxDepth: 16, maxDataBytes: 131_072, maxExpressionDepth: 0 } })
     expect(codes(invalid)).toContain('UNKNOWN_FUNCTION')
     expect(codes(invalid)).toContain('INVALID_POINTER')
     expect(codes(invalid)).toContain('MAX_EXPRESSION_DEPTH_EXCEEDED')
+  })
+
+  it('rejects root pointers in setData action patches at compile time', () => {
+    expect(codes(compile({
+      surfaceId: 'panel',
+      title: 'Panel',
+      placement: 'inline',
+      tree: {
+        type: 'Button',
+        action: {
+          kind: 'setData',
+          patches: [
+            { path: '', value: 1 },
+            { path: '/', value: 2 },
+          ],
+        },
+      },
+    }))).toEqual(['INVALID_POINTER', 'INVALID_POINTER'])
   })
 
   it('rejects a dynamic value that is neither a binding nor a call', () => {
@@ -362,8 +383,18 @@ describe('applyA2UISurfaceUpdate', () => {
     expect(codes(result)).toEqual(['INVALID_POINTER'])
   })
 
-  it('rejects a tree beside a component list', () => {
+  it('rejects a tree beside a component list or root', () => {
     expect(codes(update({ tree: { type: 'Text' }, components: [] }))).toEqual(['CONFLICTING_STRUCTURE'])
+    expect(codes(update({ tree: { type: 'Text' }, root: 'n0' }))).toEqual(['CONFLICTING_STRUCTURE'])
+  })
+
+  it('rejects duplicate component ids within the same upsert batch', () => {
+    expect(codes(update({
+      components: [
+        { id: 'dup', type: 'Text' },
+        { id: 'dup', type: 'Markdown' },
+      ],
+    }))).toEqual(['DUPLICATE_COMPONENT_ID'])
   })
 
   it('re-validates the resulting surface', () => {

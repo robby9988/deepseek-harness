@@ -201,7 +201,12 @@ export interface A2UICompileLimits {
   readonly maxDataBytes: number
   /** Maximum nesting depth of one dynamic expression. */
   readonly maxExpressionDepth: number
+  /** Maximum serialized byte size of the compiled component list. */
+  readonly maxSurfaceBytes?: number
 }
+
+/** Default maximum serialized byte size of a compiled component list. */
+export const DEFAULT_MAX_SURFACE_BYTES = 262_144
 
 /** Limits a caller gets when it supplies none. */
 export const DEFAULT_A2UI_LIMITS: A2UICompileLimits = {
@@ -209,6 +214,7 @@ export const DEFAULT_A2UI_LIMITS: A2UICompileLimits = {
   maxDepth: 16,
   maxDataBytes: 131_072,
   maxExpressionDepth: 12,
+  maxSurfaceBytes: DEFAULT_MAX_SURFACE_BYTES,
 }
 
 /** One rejected property of a surface, a patch, or an expression. */

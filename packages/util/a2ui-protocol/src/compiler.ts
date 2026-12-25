@@ -17,6 +17,7 @@ import { applyA2UIDataPatches, parseJsonPointer, resolveScopedPointer } from './
 import {
   DEFAULT_A2UI_CATALOG_ID,
   DEFAULT_A2UI_LIMITS,
+  DEFAULT_MAX_SURFACE_BYTES,
   type A2UICatalogDescriptor,
   type A2UICatalogId,
   type A2UICompileLimits,
@@ -294,7 +295,7 @@ function validatePropsValue(
   const name = value['call']
   const args = value['args']
   if (keys.every(key => key === 'call' || key === 'args') && typeof name === 'string' && Array.isArray(args)) {
-    validateCall(name, args, path, maxDepth, 1, listScoped, issues)
+    validateCall(name, args, path, maxDepth, 0, listScoped, issues)
     return
   }
   for (const [key, entry] of Object.entries(value)) {
@@ -328,7 +329,15 @@ function validateComponentExpressions(
     if (action.kind === 'setData') {
       action.patches.forEach((patch, index) => {
         const patchPath = `${path}.action.patches[${String(index)}]`
-        validatePointer(patch.path, `${patchPath}.path`, listScoped, issues)
+        if (patch.path === '' || patch.path === '/') {
+          issues.push({
+            path: `${patchPath}.path`,
+            code: 'INVALID_POINTER',
+            message: `${JSON.stringify(patch.path)} addresses the whole document and cannot be patched`,
+          })
+        } else {
+          validatePointer(patch.path, `${patchPath}.path`, listScoped, issues)
+        }
         validateExpression(patch.value, `${patchPath}.value`, maxDepth, 0, listScoped, issues)
       })
     } else {
@@ -451,6 +460,15 @@ function validateCandidate(candidate: Candidate, options: A2UICompileOptions): A
       path: 'components',
       code: 'MAX_COMPONENTS_EXCEEDED',
       message: `a surface may hold at most ${String(limits.maxComponents)} components`,
+    })
+  }
+  const maxSurfaceBytes = limits.maxSurfaceBytes ?? DEFAULT_MAX_SURFACE_BYTES
+  const surfaceBytes = new TextEncoder().encode(JSON.stringify(candidate.components)).length
+  if (surfaceBytes > maxSurfaceBytes) {
+    issues.push({
+      path: 'components',
+      code: 'MAX_SURFACE_BYTES_EXCEEDED',
+      message: `the component tree serializes to ${String(surfaceBytes)} bytes, above the ${String(maxSurfaceBytes)} byte limit`,
     })
   }
 
@@ -636,13 +654,13 @@ export function applyA2UISurfaceUpdate(
   const tree = update.tree
   const updateComponents = update.components
   const updateRoot = update.root
-  if (tree !== undefined && updateComponents !== undefined) {
+  if (tree !== undefined && (updateComponents !== undefined || updateRoot !== undefined)) {
     return {
       ok: false,
       issues: [{
         path: 'tree',
         code: 'CONFLICTING_STRUCTURE',
-        message: 'an update declares either a replacement tree or a flat component list, never both',
+        message: 'an update declares either a replacement tree or a flat component list/root, never both',
       }],
     }
   }
@@ -656,8 +674,20 @@ export function applyA2UISurfaceUpdate(
     if (update.replaceComponents === true) {
       components = updateComponents
     } else {
+      const seenBatch = new Set<string>()
       const merged: A2UIFlatComponentInput[] = [...current.components]
-      for (const component of updateComponents) {
+      for (const [batchIndex, component] of updateComponents.entries()) {
+        if (seenBatch.has(component.id)) {
+          return {
+            ok: false,
+            issues: [{
+              path: `components[${String(batchIndex)}].id`,
+              code: 'DUPLICATE_COMPONENT_ID',
+              message: `${JSON.stringify(component.id)} is declared twice`,
+            }],
+          }
+        }
+        seenBatch.add(component.id)
         const index = merged.findIndex(entry => entry.id === component.id)
         if (index === -1) merged.push(component)
         else merged[index] = component
