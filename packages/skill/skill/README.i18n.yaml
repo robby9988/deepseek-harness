@@ -24,11 +24,11 @@
   en: b8f130e081d14307
   zh: d227ad3298b20238
 /deepseek-ai-dsh-skill/use-this-package/what-the-registry-gives-you:
-  en: 0cb7936c76a84e45
-  zh: a1fb8572481af54c
+  en: 4a232062e0347184
+  zh: b2d5e4ea60beb1c8
 /deepseek-ai-dsh-skill/use-this-package/observable-success-and-failures:
-  en: 46f81f14f5ccfcc1
-  zh: a74a1f8511a8de1e
+  en: 240d6e839dd655cf
+  zh: d850430e8353d7ea
 /deepseek-ai-dsh-skill/understand-the-implementation:
   en: 89be1dad151abb04
   zh: 9a1915c4d55bb9d2
@@ -44,9 +44,12 @@
 /deepseek-ai-dsh-skill/understand-the-implementation/loading-and-staleness:
   en: e855d39692737103
   zh: 396aa887a78989ec
+/deepseek-ai-dsh-skill/understand-the-implementation/policy-overrides:
+  en: 412e527caebcfd8a
+  zh: 82bfde3dc3e9d4e1
 /deepseek-ai-dsh-skill/understand-the-implementation/invalidation:
-  en: d73258316127f5b5
-  zh: ddc6690f88922782
+  en: 7a09c351e7204e79
+  zh: e588d3b46497a8fe
 /deepseek-ai-dsh-skill/further-exploration:
   en: 6aeabc2349d39438
   zh: 91855eb502e5f12f

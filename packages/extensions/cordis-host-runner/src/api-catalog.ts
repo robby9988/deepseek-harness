@@ -4343,7 +4343,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'skills',
     summary: 'Layered registry of skill providers, the host+per-scope shape the tools registry established.',
-    description: 'Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context\'s scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset\'s standing composition lands in that preset\'s layer. A read merges the global layer with the viewing scope\'s chain — the nearest layer\'s entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.',
+    description: 'Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context\'s scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset\'s standing composition lands in that preset\'s layer. A read merges the global layer with the viewing scope\'s chain — the nearest layer\'s entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand. Registered policy overrides adjust that outcome on every read: they can hide a winning skill or replace its invocation controls without touching the provider that contributed it.',
     methods: [
       {
         signature: 'registerProvider(create: (control: SkillProviderControl) => SkillProvider): () => void',
@@ -4356,6 +4356,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Register a borrowed readonly runtime skill into the calling context\'s layer. Project entries outrank runtime entries, which outrank user entries, within one layer. Same-name runtime entries in one layer are first-wins; a duplicate logs a warning and receives a no-op disposer so it cannot remove the winner.',
         parameters: [{ name: 'skill', description: 'the skill definition input; omitted invocation and provider fields receive defaults.' }],
         returns: 'the exact Cordis effect disposer, preserving composite teardown order and invalidating caches.',
+      },
+      {
+        signature: 'registerPolicy(policy: SkillPolicyOverride): () => void',
+        description: 'Register a reversible policy override into the calling context\'s layer, synchronously during plugin apply: a scoped context registers for that scope alone, an unscoped context registers globally. Every winning skill of a read that merges this layer is evaluated by the policy in registration order, global layer first and the viewing scope\'s chain last. Registration and fiber disposal invalidate catalog caches and notify consumers, so a policy never has to stay registered to keep its decisions reversible.',
+        parameters: [{ name: 'policy', description: 'policy override; its name must be unique within the calling layer.' }],
+        returns: 'the exact Cordis effect disposer that unregisters this policy.',
+      },
+      {
+        signature: 'invalidatePolicies(): void',
+        description: 'Invalidate completed catalogs and notify consumers after a registered policy changed what it decides, for example when its persisted overrides were rewritten on disk. Policies own no registry state, so this is the one signal a policy owner needs after mutating its own inputs.',
+        parameters: [],
       },
       {
         signature: 'async list(options: SkillViewOptions = {}): Promise<SkillSummary[]>',
@@ -11347,6 +11358,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillLookupOptions',
     declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
+  },
+  {
+    name: 'SkillPolicyDecision',
+    declaration: 'export interface SkillPolicyDecision {\n    readonly enabled?: boolean;\n    readonly modelInvocable?: boolean;\n    readonly userInvocable?: boolean;\n}',
+  },
+  {
+    name: 'SkillPolicyOverride',
+    declaration: 'export interface SkillPolicyOverride {\n    readonly name: string;\n    readonly evaluate: (skill: SkillSummary) => SkillPolicyDecision | undefined;\n}',
   },
   {
     name: 'SkillProvider',

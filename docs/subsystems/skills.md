@@ -61,6 +61,30 @@ interface SkillProviderControl {
 }
 ```
 
+A policy override registered with `registerPolicy()` adjusts every read without touching the provider that contributed the skill: `enabled: false` hides a winning skill from `snapshot()`, `list()`, and `get()` before the provider loads a body, while `modelInvocable` and `userInvocable` replace the invocation controls of the returned summary and loaded definition. Policies file into the layer of their calling context's scope and evaluate in layer order — global first, the viewing scope's chain with the nearest layer last — and in registration order within a layer. Every policy observes the summary as discovered, a later override replaces an earlier one for the same control, and a skill that any policy hides stays hidden. Registration, disposal, and `invalidatePolicies()` clear completed catalogs and emit `skills/change`; a policy whose `evaluate` throws fails the read rather than passing an undecided skill through.
+
+```ts type-equiv
+/** Policy decision returned for a resolved skill name. */
+interface SkillPolicyDecision {
+  /** When `false`, the skill is hidden from `list()`, `snapshot()`, and `get()`. */
+  readonly enabled?: boolean
+  /** Override whether models can see and invoke this skill in `<available_skills>` / `skill` tool. */
+  readonly modelInvocable?: boolean
+  /** Override whether humans can explicitly invoke this skill via `/<name>`. */
+  readonly userInvocable?: boolean
+}
+```
+
+```ts type-equiv
+/** Reversible policy hook registered on `ctx.skills` to adjust skill visibility or invocation controls. */
+interface SkillPolicyOverride {
+  /** Unique policy name for diagnostics. */
+  readonly name: string
+  /** Evaluate policy overrides for one resolved candidate. Return `undefined` to leave untouched. */
+  readonly evaluate: (skill: SkillSummary) => SkillPolicyDecision | undefined
+}
+```
+
 ## Local discovery priority
 
 The shipped local provider scans roots in rank order:
@@ -265,7 +289,7 @@ Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/
 
 ### `ctx.skills` — `SkillRegistry`
 
-Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.
+Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand. Registered policy overrides adjust that outcome on every read: they can hide a winning skill or replace its invocation controls without touching the provider that contributed it.
 
 ```ts cordis-catalog
 /**
@@ -291,6 +315,28 @@ registerProvider(create: (control: SkillProviderControl) => SkillProvider): () =
  * @returns the exact Cordis effect disposer, preserving composite teardown order and invalidating caches.
  */
 register(skill: SkillRegistration): () => void
+
+/**
+ * Register a reversible policy override into the calling context's layer,
+ * synchronously during plugin apply: a scoped context registers for that
+ * scope alone, an unscoped context registers globally. Every winning skill
+ * of a read that merges this layer is evaluated by the policy in
+ * registration order, global layer first and the viewing scope's chain last.
+ * Registration and fiber disposal invalidate catalog caches and notify
+ * consumers, so a policy never has to stay registered to keep its decisions
+ * reversible.
+ * @param policy - policy override; its name must be unique within the calling layer.
+ * @returns the exact Cordis effect disposer that unregisters this policy.
+ */
+registerPolicy(policy: SkillPolicyOverride): () => void
+
+/**
+ * Invalidate completed catalogs and notify consumers after a registered
+ * policy changed what it decides, for example when its persisted overrides
+ * were rewritten on disk. Policies own no registry state, so this is the one
+ * signal a policy owner needs after mutating its own inputs.
+ */
+invalidatePolicies(): void
 
 /**
  * List invocation-neutral skill summaries for a workspace. Consumers apply

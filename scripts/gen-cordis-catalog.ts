@@ -795,6 +795,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   LlmRuntime: 'llm-streaming.md',
   StreamChunk: 'llm-streaming.md',
   SkillProviderControl: 'skills.md',
+  SkillPolicyOverride: 'skills.md',
+  SkillPolicyDecision: 'skills.md',
   CreateSessionOptions: 'persistence.md',
   PrepareSessionOptions: 'persistence.md',
   SessionHeader: 'persistence.md',

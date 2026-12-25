@@ -61,6 +61,30 @@ interface SkillProviderControl {
 }
 ```
 
+用 `registerPolicy()` 注册的策略覆盖会在不改动贡献该 skill 的提供方的前提下调整每次读取：`enabled: false` 会在提供方加载正文之前，把胜出 skill 从 `snapshot()`、`list()` 与 `get()` 中隐藏；`modelInvocable` 与 `userInvocable` 则会替换返回摘要与已加载定义上的调用控制项。策略会落入调用方上下文 scope 对应的层，并按层顺序求值——全局层在前，观察 scope 的链上最近层在后——同一层内按注册顺序。每个策略看到的都是发现时的摘要；同一控制项上后注册的覆盖会替换更早的覆盖，而被任一策略隐藏的 skill 保持隐藏。注册、销毁与 `invalidatePolicies()` 都会清除已完成的目录并发出 `skills/change`；若策略的 `evaluate` 抛出异常，读取会失败，而不会让未决的 skill 被放行。
+
+```ts type-equiv
+/** Policy decision returned for a resolved skill name. */
+interface SkillPolicyDecision {
+  /** When `false`, the skill is hidden from `list()`, `snapshot()`, and `get()`. */
+  readonly enabled?: boolean
+  /** Override whether models can see and invoke this skill in `<available_skills>` / `skill` tool. */
+  readonly modelInvocable?: boolean
+  /** Override whether humans can explicitly invoke this skill via `/<name>`. */
+  readonly userInvocable?: boolean
+}
+```
+
+```ts type-equiv
+/** Reversible policy hook registered on `ctx.skills` to adjust skill visibility or invocation controls. */
+interface SkillPolicyOverride {
+  /** Unique policy name for diagnostics. */
+  readonly name: string
+  /** Evaluate policy overrides for one resolved candidate. Return `undefined` to leave untouched. */
+  readonly evaluate: (skill: SkillSummary) => SkillPolicyDecision | undefined
+}
+```
+
 ## 本地发现优先级
 
 随附的本地提供方按 rank 顺序扫描各根目录：
@@ -265,7 +289,7 @@ Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/
 
 ### `ctx.skills` — `SkillRegistry`
 
-Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.
+Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand. Registered policy overrides adjust that outcome on every read: they can hide a winning skill or replace its invocation controls without touching the provider that contributed it.
 
 ```ts cordis-catalog
 /**
@@ -291,6 +315,28 @@ registerProvider(create: (control: SkillProviderControl) => SkillProvider): () =
  * @returns the exact Cordis effect disposer, preserving composite teardown order and invalidating caches.
  */
 register(skill: SkillRegistration): () => void
+
+/**
+ * Register a reversible policy override into the calling context's layer,
+ * synchronously during plugin apply: a scoped context registers for that
+ * scope alone, an unscoped context registers globally. Every winning skill
+ * of a read that merges this layer is evaluated by the policy in
+ * registration order, global layer first and the viewing scope's chain last.
+ * Registration and fiber disposal invalidate catalog caches and notify
+ * consumers, so a policy never has to stay registered to keep its decisions
+ * reversible.
+ * @param policy - policy override; its name must be unique within the calling layer.
+ * @returns the exact Cordis effect disposer that unregisters this policy.
+ */
+registerPolicy(policy: SkillPolicyOverride): () => void
+
+/**
+ * Invalidate completed catalogs and notify consumers after a registered
+ * policy changed what it decides, for example when its persisted overrides
+ * were rewritten on disk. Policies own no registry state, so this is the one
+ * signal a policy owner needs after mutating its own inputs.
+ */
+invalidatePolicies(): void
 
 /**
  * List invocation-neutral skill summaries for a workspace. Consumers apply
