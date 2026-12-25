@@ -38,8 +38,9 @@ function toolResultEvent(
       message: {
         role: 'tool',
         id: `tr-${seq}` as MessageId,
+        toolCallId: callId as CallId,
         content: [{ type: 'text', text: isError ? 'failed' : 'ok' }],
-        source: { kind: 'tool', callId: callId as CallId, name: 'skill' },
+        source: { kind: 'tool', callId: callId as CallId },
         ...isError ? { isError: true } : {},
       },
     },
@@ -197,8 +198,9 @@ describe('skillUsageProjectionDefinition', () => {
       message: {
         role: 'tool',
         id: 'tr1' as MessageId,
+        toolCallId: 'c1' as CallId,
         content: [{ type: 'text', text: 'ok' }],
-        source: { kind: 'tool', callId: 'c1' as CallId, name: 'skill' },
+        source: { kind: 'tool', callId: 'c1' as CallId },
       },
     }, { surfaceOp: 'append' })
 
@@ -217,8 +219,9 @@ describe('skillUsageProjectionDefinition', () => {
       message: {
         role: 'tool',
         id: 'tr2' as MessageId,
+        toolCallId: 'c2' as CallId,
         content: [{ type: 'text', text: 'ok' }],
-        source: { kind: 'tool', callId: 'c2' as CallId, name: 'skill' },
+        source: { kind: 'tool', callId: 'c2' as CallId },
       },
     }, { surfaceOp: 'append' })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })

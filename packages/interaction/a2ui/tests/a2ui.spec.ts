@@ -14,7 +14,7 @@ const tree = {
     { type: 'Button', action: { kind: 'event', name: 'submit' } },
     { type: 'Button', action: { kind: 'event', name: 'go' } },
   ],
-}
+} as const
 
 /** One stub agent and the spy that records what it steered. */
 interface StubAgent {

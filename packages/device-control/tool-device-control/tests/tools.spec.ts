@@ -330,7 +330,7 @@ describe('tool-device-control', () => {
     const resText = await textOnlyAct.getTool('device_act').execute({
       deviceId: DEVICE, targetId: TARGET_ID, snapshotId: insText.snapshotId,
       action: { type: 'pointer_click', point: [10, 20], button: 'left' },
-    }, execCtx('device_act', agent)) as { tier: string; attachments: unknown[] }
+    }, execCtx('device_act', agent)) as { tier: string; attachments: string[] }
     expect(resText.tier).toBe('L1')
     expect(resText.attachments).toEqual([])
     expect(textOnlyAct.getTool('device_act').output?.render?.({}, resText)).toHaveLength(1)

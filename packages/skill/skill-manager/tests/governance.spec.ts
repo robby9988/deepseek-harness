@@ -278,8 +278,9 @@ describe('SkillManager.getGovernance integration', () => {
       message: {
         role: 'tool',
         id: 'tr1' as MessageId,
+        toolCallId: 'c1' as CallId,
         content: [{ type: 'text', text: 'ok' }],
-        source: { kind: 'tool', callId: 'c1' as CallId, name: 'skill' },
+        source: { kind: 'tool', callId: 'c1' as CallId },
       },
     }, { surfaceOp: 'append' })
     session.append('user/message', {
@@ -388,8 +389,9 @@ describe('SkillManager.getGovernance integration', () => {
       message: {
         role: 'tool',
         id: 'tr1' as MessageId,
+        toolCallId: 'c1' as CallId,
         content: [{ type: 'text', text: 'ok' }],
-        source: { kind: 'tool', callId: 'c1' as CallId, name: 'skill' },
+        source: { kind: 'tool', callId: 'c1' as CallId },
       },
     }, { surfaceOp: 'append' })
     s.append('turn/end', { turn: 1, reason: { kind: 'completed' } })

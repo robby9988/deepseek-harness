@@ -208,10 +208,8 @@ describe('sessionUsageLedger fold', () => {
       messageAt(MONDAY_PEAK, 2, 1, usage(50, 5)),
       pruneAt(MONDAY_PEAK, 25),
     ]
-    const forkedState = events.reduce(
-      (state, event) => definition.apply(state, event),
-      definition.init({ ...header, isSeeded: true }, SessionLogOffset(6)),
-    )
+    let forkedState: Parameters<typeof definition.apply>[0] = definition.init({ ...header, isSeeded: true }, SessionLogOffset(6))
+    for (const event of events) forkedState = definition.apply(forkedState, event)
     expect(view(forkedState)).toEqual({
       buckets: [{
         day: '2026-01-05',

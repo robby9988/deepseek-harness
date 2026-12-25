@@ -10,6 +10,7 @@ import TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
 import RemoteAccessService, { type RemoteAccessBinding, type RemoteAccessRole } from '@deepseek-ai/dsh-api-remote-access'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { FleetLineageResult } from '@deepseek-ai/dsh-session-insights'
 import type { PeerId, PeerScope, Principal, RemoteAccessResource } from '@deepseek-ai/dsh-typert-protocol'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -249,7 +250,7 @@ describe('insights Gateway access', () => {
       { role: READER, resource: { kind: 'session', id: ALLOWED_CHILD } },
       { role: READER, resource: { kind: 'session', id: GRANDPARENT } },
     )
-    const guestResult = await call(ctx, GUEST, 'getFleet', { sessionId: SESSION }) as typeof tree
+    const guestResult = await call(ctx, GUEST, 'getFleet', { sessionId: SESSION }) as FleetLineageResult
     expect(guestResult.targetSessionId).toBe(SESSION)
     expect(guestResult.root.sessionId).toBe(SESSION)
     expect(guestResult.root.parentSessionId).toBeNull()

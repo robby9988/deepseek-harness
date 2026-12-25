@@ -208,7 +208,7 @@ it('keeps the file header when an edit resets the first override to the inherite
 it('creates a missing home directory before locking the shared home patch', async () => {
   const { ctx, profile, row, starts } = await editorProfile({ bundle: [{ id: 'base', name: PROBE, config: {} }] })
   const missingHome = join(profile.home, 'nested-home')
-  profile.home = missingHome
+  ;(profile as { home: string }).home = missingHome
   await ctx.configEditor.edit(row('base'), () => ({ label: 'updated' }))
   expect(starts.at(-1)).toEqual({ label: 'updated' })
 })

@@ -581,14 +581,14 @@ describe('ui-insights slice 3 plugin wiring', () => {
     await fiber.await()
 
     const mainEntry = ctx.slots.entriesOfSlot('main').find(entry => entry.options.key === PANEL_ID)!
-    const injected = mainEntry.inject!() as UsageDashboardInjected
+    const injected = mainEntry.inject!() as Partial<UsageDashboardInjected>
 
     // Simulate optional services unloading after injection.
     vi.spyOn(ctx, 'get').mockImplementation(() => undefined)
     const signal = new AbortController().signal
-    await expect(injected.loadOverview({}, signal)).rejects.toMatchObject({ code: 'insights/unavailable' })
-    await expect(injected.loadDaySessions({ day: '2026-12-24' }, signal)).rejects.toMatchObject({ code: 'insights/unavailable' })
-    await expect(injected.loadPricingCatalog()).rejects.toMatchObject({ code: 'insights/unavailable' })
+    await expect(injected.loadOverview!({}, signal)).rejects.toMatchObject({ code: 'insights/unavailable' })
+    await expect(injected.loadDaySessions!({ day: '2026-12-24' }, signal)).rejects.toMatchObject({ code: 'insights/unavailable' })
+    await expect(injected.loadPricingCatalog!()).rejects.toMatchObject({ code: 'insights/unavailable' })
     await expect(injected.savePricingOverrides!([])).rejects.toMatchObject({ code: 'insights/unavailable' })
     injected.openSession!(SID)
     expect(selectPanel).not.toHaveBeenCalled()

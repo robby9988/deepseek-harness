@@ -99,7 +99,7 @@ export interface Config {
   /** Maximum number of per-session usage rollups persisted in `state.json`. */
   readonly maxTrackedSessions: number
   /** Optional allowlist of absolute workspace roots accepted by `workspace` scope operations. */
-  readonly allowedWorkspaceRoots?: readonly string[]
+  readonly allowedWorkspaceRoots?: string[] | undefined
 }
 
 /** In-memory policy override for one session-scoped skill. */

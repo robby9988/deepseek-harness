@@ -999,7 +999,7 @@ describe('local recovery and nested simple summary', () => {
       ],
     }))
     render(<A2UISurfaceView {...hiddenView} />)
-    expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(false)
+    expect(screen.getByRole('button', { name: 'Submit' }).hasAttribute('disabled')).toBe(false)
     cleanup()
 
     // Passing List relative check must not block Submit.
@@ -1015,7 +1015,7 @@ describe('local recovery and nested simple summary', () => {
       ],
     }, { items: [{ name: 'a', ok: true }] }))
     render(<A2UISurfaceView {...listOk} />)
-    expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(false)
+    expect(screen.getByRole('button', { name: 'Submit' }).hasAttribute('disabled')).toBe(false)
     cleanup()
 
     // Failing List relative check must block Submit.
@@ -1031,7 +1031,7 @@ describe('local recovery and nested simple summary', () => {
       ],
     }, { items: [{ name: 'a', ok: false }] }))
     render(<A2UISurfaceView {...listFail} />)
-    expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Submit' }).hasAttribute('disabled')).toBe(true)
     cleanup()
 
     // Guard against cyclic raw component graphs and invalid itemsPath in List.
@@ -1084,11 +1084,11 @@ describe('local recovery and nested simple summary', () => {
     }, { v: 1, c: false, w: false, p: 'a', d: '' })
     const view = props({ ...base, status: 'awaiting_action' }, { presentationMode: 'simple' })
     render(<A2UISurfaceView {...view} local={{ ...view.local, dispatching: true }} />)
-    expect(screen.getByRole('button', { name: 'Send' }).disabled).toBe(true)
-    expect(screen.getByRole('slider').disabled).toBe(true)
-    expect(screen.getByRole('checkbox').disabled).toBe(true)
-    expect(screen.getByRole('switch').disabled).toBe(true)
-    expect(screen.getByRole('tab', { name: 'A' }).disabled).toBe(true)
-    expect(screen.getByLabelText('D').disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('slider').hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('checkbox').hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('switch').hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('tab', { name: 'A' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByLabelText('D').hasAttribute('disabled')).toBe(true)
   })
 })
