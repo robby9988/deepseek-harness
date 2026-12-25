@@ -1,5 +1,7 @@
 /** Row insertion, removal, and config replacement through a real profile, root Include, and Loader. */
 import { rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { PROFILE_PATCH_FILENAME } from '@deepseek-ai/dsh-app-boot'
 import { expect, it } from 'vitest'
 import { FiberState } from '@deepseek-ai/cordis'
 import { editorProfile, HEADER, PROBE, TEMPLATE, WAITING } from './profile-fixture.ts'
@@ -201,4 +203,24 @@ it('keeps the file header when an edit resets the first override to the inherite
   })
   await ctx.configEditor.edit(row('base'), (_current, inherited) => inherited)
   expect(read()).toBe(TEMPLATE)
+})
+
+it('creates a missing home directory before locking the shared home patch', async () => {
+  const { ctx, profile, row, starts } = await editorProfile({ bundle: [{ id: 'base', name: PROBE, config: {} }] })
+  const missingHome = join(profile.home, 'nested-home')
+  profile.home = missingHome
+  await ctx.configEditor.edit(row('base'), () => ({ label: 'updated' }))
+  expect(starts.at(-1)).toEqual({ label: 'updated' })
+})
+
+it('reports concurrent home patch deletion instead of failing with ENOENT', async () => {
+  const { ctx, profile, row } = await editorProfile({
+    bundle: [{ id: 'base', name: PROBE, config: {} }],
+    home: '- id: base\n  config:\n    label: home\n',
+  })
+  const homePatch = join(profile.home, PROFILE_PATCH_FILENAME)
+  await expect(ctx.configEditor.edit(row('base'), () => {
+    rmSync(homePatch)
+    return { label: 'next' }
+  })).rejects.toThrow('Configuration changed during the edit; reload and try again')
 })

@@ -264,10 +264,18 @@ describe('ripgrep-backed workspace discovery', () => {
         return { stdout, stdin: undefined, stderr: undefined, control: undefined,
           collected: {}, done, terminate, waitForExit: exited } satisfies SubprocessHandle
       })
-      const pending = failureOf(search('a', { search: { timeoutMs: 1, maxEntries: 2 } }))
+      const pending = search('a', { search: { timeoutMs: 1, maxEntries: 2 } })
       await hung.promise
       vi.advanceTimersByTime(1)
-      expect((await pending).code).toBe('workspace-file/search-failed')
+      if (sorted) {
+        expect(await pending).toEqual({
+          matches: [{ path: 'a0', type: 'file' }, { path: 'a1', type: 'file' }],
+          truncated: false,
+          incomplete: true,
+        })
+      } else {
+        expect((await failureOf(pending)).code).toBe('workspace-file/search-failed')
+      }
       expect(spawn).toHaveBeenCalledTimes(sorted ? 2 : 1)
       expect(exited).toHaveBeenCalledTimes(sorted ? 2 : 1)
     } finally {

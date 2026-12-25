@@ -1,7 +1,7 @@
 /** Profile and home patch configuration edits, serialized with Loader hot reload. */
 import { readFileSync, realpathSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
@@ -257,6 +257,7 @@ export class ConfigEditor extends Service {
    * with respect to hot reloads. */
   private async exclusive(run: () => Promise<void>): Promise<void> {
     const locked = async (): Promise<void> => {
+      await mkdir(dirname(this.homePatchPath), { recursive: true })
       await withFileLock(join(this.ownerContext.profileContext.dir, 'package.json'), () => withFileLock(this.homePatchPath, run))
     }
     const hmr = this.ownerContext.get('hmr')
@@ -300,7 +301,13 @@ export class ConfigEditor extends Service {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
     // Preserve a home patch symlink managed outside DSH.
-    const path = home === undefined ? target : realpathSync(target)
+    let path = target
+    if (home !== undefined) {
+      try { path = realpathSync(target) }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+    }
     const before = existing ?? '[]\n'
     const document = parseDocument(before, {
       customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }],
@@ -329,7 +336,12 @@ export class ConfigEditor extends Service {
     } else {
       // Home config edits leave insert nodes intact. Reuse their anchored names from the Loader's parsed layer.
       const prefix = [...home.prefix, ...home.patches]
-      const current = [readProfilePatches('dsh', profile), readFileSync(target, 'utf8'), beforePatches.slice(0, prefix.length)]
+      let latestText: string | undefined
+      try { latestText = readFileSync(target, 'utf8') }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      const current = [readProfilePatches('dsh', profile), latestText ?? '[]\n', beforePatches.slice(0, prefix.length)]
       if (!isDeepStrictEqual(current, [beforePatches, before, prefix])) {
         throw new Error('Configuration changed during the edit; reload and try again')
       }

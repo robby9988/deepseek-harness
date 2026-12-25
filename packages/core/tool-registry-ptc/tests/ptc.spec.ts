@@ -3531,6 +3531,28 @@ it.each([
   }
 })
 
+it('aborts the run immediately when a PTC binding receives an already-aborted signal without dispatching', async () => {
+  const { ctx, runtime } = await setup({ mode: 'ptc' })
+  try {
+    const calls = registerEcho(ctx)
+    const reason = new Error('already aborted binding')
+    runtime.behavior = async (request) => {
+      const controller = new AbortController()
+      controller.abort(reason)
+      await expect(request.bindings[0]!.functions.echo!({ value: 'never' }, controller.signal))
+        .rejects.toThrow('already aborted binding')
+      expect(request.signal?.aborted).toBe(true)
+      expect(request.signal?.reason).toBe(reason)
+      return { output: [] }
+    }
+    const result = await runCode(ctx, 'await tools.echo({ value: "never" })')
+    expect(result.isError).toBe(false)
+    expect(calls).toEqual([])
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
 function admittedMessages(assembly: import('@deepseek-ai/dsh-system-prompt').PromptAssembly) {
   return assembly.systemUpdates(false).map(update => update.message)
 }

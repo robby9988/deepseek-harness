@@ -15,7 +15,7 @@ export interface SearchLimits {
   readonly maxEntries: number
   /** Search process termination grace in milliseconds. */
   readonly graceMs: number
-  /** Search deadline in milliseconds; expiry rejects rather than returning partial results. */
+  /** Search deadline in milliseconds; expiry rejects the unsorted listing and returns partial results for the sorted relisting. */
   readonly timeoutMs: number
   /** Byte cap on retained search-process stderr diagnostics. */
   readonly stderrMaxBytes: number
@@ -121,7 +121,13 @@ export async function searchWorkspace(
     combined.throwIfAborted()
     // `--sort=path` forces single-threaded traversal; only a listing cut at the cap needs its deterministic prefix.
     let listing = await scan(false)
-    if (listing.stopped) listing = await scan(true)
+    if (listing.stopped && !timeout.signal.aborted) {
+      try {
+        listing = await scan(true)
+      } catch (error: unknown) {
+        if (!timeout.signal.aborted || signal.aborted) throw error
+      }
+    }
     const matches = [...listing.entries.values()].sort((a, b) => {
       const depth = a.path.split('/').length - b.path.split('/').length
       return depth || (a.path < b.path ? -1 : 1)
