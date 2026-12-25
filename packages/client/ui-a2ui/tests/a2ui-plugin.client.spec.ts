@@ -74,8 +74,14 @@ async function mount() {
     subscribe: vi.fn(() => unsubscribe),
     set: vi.fn(() => Promise.resolve()),
   }
+  const listListeners = new Set<() => void>()
+  const retainCounts = new Map<SessionId, number>([[SESSION, 1], [OTHER_SESSION, 1]])
   await ctx.plugin(slotsPlugin(entries)).await()
-  ctx.provide('sessions', { scopeOf: () => undefined } as never)
+  ctx.provide('sessions', {
+    scopeOf: () => undefined,
+    list: { subscribe: (listener: () => void) => { listListeners.add(listener); return () => { listListeners.delete(listener) } } },
+    retainInfo: (id: SessionId) => ({ getSnapshot: () => ({ referenceCount: retainCounts.get(id) ?? 0 }) }),
+  } as never)
   ctx.provide('remote', { a2ui: { dispatchAction } } as never)
   ctx.provide('remote.a2ui', { dispatchAction } as never)
   ctx.provide('locale', {
@@ -129,6 +135,8 @@ async function mount() {
     dispatchAction,
     form,
     unsubscribe,
+    listListeners,
+    retainCounts,
     setParams: (value: unknown): void => { params = value },
     fiber,
   }
@@ -173,6 +181,28 @@ describe('browser plugin', () => {
       surfaceId: 'surface-1', actionName: 'go', sourceComponentId: 'root', dataPatches: [{ path: '/a', value: 2 }],
     })
     expect(store.getSnapshot().byKey[key]?.localPatches).toEqual([])
+  })
+
+  it('keeps inline docking when openContent throws and prunes disposed session stores', async () => {
+    const bench = await mount()
+    const entry = bench.entries.find(one => one.name === 'conversation.chat.node')
+    const store = entry?.store?.create()
+    if (store === undefined || entry?.inject === undefined) throw new Error('the Chat node registration is missing')
+    const key = a2uiSurfaceKey(SESSION, String(SURFACE))
+    const face = entry.inject(SESSION, store.actions) as A2UIChatNodeInjected
+    bench.openContent.mockImplementationOnce(() => { throw new Error('dock failed') })
+    expect(() => { face.dock(SURFACE, 'sidebar', 'Surface') }).toThrow('dock failed')
+    expect(store.getSnapshot().byKey[key]?.dockedLocation ?? 'inline').toBe('inline')
+
+    // Prune closed session store references without touching live ones.
+    const otherStore = entry?.store?.create()
+    if (otherStore !== undefined) entry.inject(OTHER_SESSION, otherStore.actions)
+    bench.retainCounts.set(SESSION, 0)
+    bench.listListeners.forEach((listener) => { listener() })
+    bench.setParams({ surfaceId: SURFACE })
+    store.actions.setDockedLocation(key, 'sidebar')
+    bench.closeHandlers[0]?.(SESSION, { id: 'tab-1' })
+    expect(store.getSnapshot().byKey[key]?.dockedLocation).toBe('sidebar')
   })
 
   it('returns a surface to the chat through the Workbench face and the tab close handler', async () => {

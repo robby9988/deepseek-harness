@@ -93,7 +93,7 @@ export function A2UITable({ component, ctx }: {
       return sortDir === 'desc' ? -order : order
     })
 
-  if (sorted.length === 0) return <p className={css.empty}>{ctx.t('table.empty')}</p>
+  if (sorted.length === 0 && !searchable) return <p className={css.empty}>{ctx.t('table.empty')}</p>
 
   return (
     <div className={css.root}>
@@ -110,55 +110,59 @@ export function A2UITable({ component, ctx }: {
           />
         </div>
       )}
-      <div className={css.scroller}>
-        <table className={css.table}>
-          <thead>
-            <tr>
-              {columns.map((column) => {
-                const active = sortBy === column.key
-                return (
-                  <th
-                    key={column.key}
-                    scope="col"
-                    data-align={column.align}
-                    aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                  >
-                    {column.sortable
-                      ? (
-                        <button
-                          type="button"
-                          className={css.sortButton}
-                          data-sort={active ? sortDir : 'none'}
-                          disabled={ctx.disabled}
-                          aria-label={ctx.t(active && sortDir === 'asc' ? 'table.sortDescending' : 'table.sortAscending')}
-                          onClick={() => {
-                            ctx.onTableView(component.id, {
-                              ...view,
-                              sortBy: column.key,
-                              sortDir: active && sortDir === 'asc' ? 'desc' : 'asc',
-                            })
-                          }}
-                        >
-                          {column.label}
-                        </button>
-                      )
-                      : column.label}
-                  </th>
-                )
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.map(row => (
-              <tr key={JSON.stringify(row)}>
-                {columns.map(column => (
-                  <td key={column.key} data-align={column.align}>{textOf(row[column.key])}</td>
+      {sorted.length === 0
+        ? <p className={css.empty}>{ctx.t('table.empty')}</p>
+        : (
+          <div className={css.scroller}>
+            <table className={css.table}>
+              <thead>
+                <tr>
+                  {columns.map((column) => {
+                    const active = sortBy === column.key
+                    return (
+                      <th
+                        key={column.key}
+                        scope="col"
+                        data-align={column.align}
+                        aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                      >
+                        {column.sortable
+                          ? (
+                            <button
+                              type="button"
+                              className={css.sortButton}
+                              data-sort={active ? sortDir : 'none'}
+                              disabled={ctx.disabled}
+                              aria-label={ctx.t(active && sortDir === 'asc' ? 'table.sortDescending' : 'table.sortAscending')}
+                              onClick={() => {
+                                ctx.onTableView(component.id, {
+                                  ...view,
+                                  sortBy: column.key,
+                                  sortDir: active && sortDir === 'asc' ? 'desc' : 'asc',
+                                })
+                              }}
+                            >
+                              {column.label}
+                            </button>
+                          )
+                          : column.label}
+                      </th>
+                    )
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.map(row => (
+                  <tr key={JSON.stringify(row)}>
+                    {columns.map(column => (
+                      <td key={column.key} data-align={column.align}>{textOf(row[column.key])}</td>
+                    ))}
+                  </tr>
                 ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+              </tbody>
+            </table>
+          </div>
+        )}
     </div>
   )
 }

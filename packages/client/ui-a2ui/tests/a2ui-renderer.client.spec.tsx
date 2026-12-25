@@ -941,15 +941,20 @@ describe('chart edge cases', () => {
     expect(screen.getByText('No data')).toBeTruthy()
   })
 
-  it('keys an unlabelled point by its position and keeps a flat donut drawable', () => {
+  it('keys an unlabelled point by its position and skips zero or negative donut arcs', () => {
     render(<A2UISurfaceView {...props(surface({ type: 'Chart', props: { data: [{ value: 1 }] } }))} />)
     expect(screen.getByRole('img', { name: 'Legend' })).toBeTruthy()
     cleanup()
     const donut = render(<A2UISurfaceView {...props(surface({
-      type: 'Chart', props: { chartType: 'donut', data: [{ value: 0 }] },
+      type: 'Chart', props: { chartType: 'donut', data: [{ label: 'zero', value: 0 }, { label: 'neg', value: -5 }, { label: 'pos', value: 10 }] },
     }))} />)
     expect(donut.container.querySelectorAll('path')).toHaveLength(1)
     expect(screen.getByText('0')).toBeTruthy()
+    cleanup()
+    const allZero = render(<A2UISurfaceView {...props(surface({
+      type: 'Chart', props: { chartType: 'donut', data: [{ label: 'zero', value: 0 }] },
+    }))} />)
+    expect(allZero.container.querySelectorAll('path')).toHaveLength(0)
   })
 })
 
@@ -982,5 +987,108 @@ describe('local recovery and nested simple summary', () => {
     expect(screen.getByText('fp8')).toBeTruthy()
     expect(screen.getByText('config.deep.a')).toBeTruthy()
     expect(screen.queryByText('config.deep.ignored.hidden')).toBeNull()
+  })
+
+  it('computes surfaceBlocked only from visible components including List item scopes', () => {
+    // Hidden failing component must not block Submit.
+    const hiddenView = props(surface({
+      type: 'Column',
+      children: [
+        { type: 'Text', visible: false, checks: [{ condition: false, message: 'hidden err' }] },
+        { type: 'Button', props: { label: 'Submit' }, action: { kind: 'event', name: 'submit' } },
+      ],
+    }))
+    render(<A2UISurfaceView {...hiddenView} />)
+    expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(false)
+    cleanup()
+
+    // Passing List relative check must not block Submit.
+    const listOk = props(surface({
+      type: 'Column',
+      children: [
+        {
+          type: 'List',
+          props: { itemsPath: '/items' },
+          children: [{ type: 'Text', props: { text: { path: './name' } }, checks: [{ condition: { path: './ok' }, message: 'item err' }] }],
+        },
+        { type: 'Button', props: { label: 'Submit' }, action: { kind: 'event', name: 'submit' } },
+      ],
+    }, { items: [{ name: 'a', ok: true }] }))
+    render(<A2UISurfaceView {...listOk} />)
+    expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(false)
+    cleanup()
+
+    // Failing List relative check must block Submit.
+    const listFail = props(surface({
+      type: 'Column',
+      children: [
+        {
+          type: 'List',
+          props: { itemsPath: '/items' },
+          children: [{ type: 'Text', props: { text: { path: './name' } }, checks: [{ condition: { path: './ok' }, message: 'item err' }] }],
+        },
+        { type: 'Button', props: { label: 'Submit' }, action: { kind: 'event', name: 'submit' } },
+      ],
+    }, { items: [{ name: 'a', ok: false }] }))
+    render(<A2UISurfaceView {...listFail} />)
+    expect(screen.getByRole('button', { name: 'Submit' }).disabled).toBe(true)
+    cleanup()
+
+    // Guard against cyclic raw component graphs and invalid itemsPath in List.
+    const cyclic = raw([
+      { id: 'root', type: 'Column', children: ['root'] },
+      { id: 'list', type: 'List', children: ['item'] },
+    ])
+    render(<A2UISurfaceView {...props(cyclic)} />)
+    cleanup()
+    const missingList = raw([
+      { id: 'root', type: 'List', children: ['ghost'] },
+    ])
+    render(<A2UISurfaceView {...props(missingList)} />)
+    cleanup()
+    const badChildList = raw([
+      { id: 'root', type: 'List', props: { itemsPath: '/items' }, children: ['ghost'] },
+    ], 'root', { items: [{ a: 1 }] })
+    render(<A2UISurfaceView {...props(badChildList)} />)
+  })
+
+  it('keeps the search input mounted when a searchable table matches zero rows', () => {
+    const view = props(surface({
+      type: 'Table',
+      props: {
+        searchable: true,
+        columns: [{ key: 'name', label: 'Name' }],
+        rows: [{ name: 'alpha' }],
+      },
+    }), {})
+    const rendered = render(<A2UISurfaceView {...view} local={{ ...view.local, tableState: { n0: { query: 'zzz' } } }} />)
+    expect(screen.getByText('No rows')).toBeTruthy()
+    const input = screen.getByRole('textbox', { name: 'Search rows' }) as HTMLInputElement
+    expect(input.value).toBe('zzz')
+    fireEvent.change(input, { target: { value: '' } })
+    expect(view.onTableView).toHaveBeenCalledWith('n0', { query: '' })
+    rendered.unmount()
+  })
+
+  it('disables event buttons while dispatching and keeps awaiting_action interactive in Simple mode', () => {
+    const base = surface({
+      type: 'Column',
+      children: [
+        { type: 'Button', props: { label: 'Send' }, action: { kind: 'event', name: 'send' } },
+        { type: 'Slider', props: { bind: '/v', label: 'S', disabled: true } },
+        { type: 'CheckBox', props: { bind: '/c', label: 'C', disabled: true } },
+        { type: 'Switch', props: { bind: '/w', label: 'W', disabled: true } },
+        { type: 'ChoicePicker', props: { bind: '/p', label: 'P', options: [{ value: 'a', label: 'A' }], disabled: true } },
+        { type: 'DateTimeInput', props: { bind: '/d', label: 'D', disabled: true } },
+      ],
+    }, { v: 1, c: false, w: false, p: 'a', d: '' })
+    const view = props({ ...base, status: 'awaiting_action' }, { presentationMode: 'simple' })
+    render(<A2UISurfaceView {...view} local={{ ...view.local, dispatching: true }} />)
+    expect(screen.getByRole('button', { name: 'Send' }).disabled).toBe(true)
+    expect(screen.getByRole('slider').disabled).toBe(true)
+    expect(screen.getByRole('checkbox').disabled).toBe(true)
+    expect(screen.getByRole('switch').disabled).toBe(true)
+    expect(screen.getByRole('tab', { name: 'A' }).disabled).toBe(true)
+    expect(screen.getByLabelText('D').disabled).toBe(true)
   })
 })

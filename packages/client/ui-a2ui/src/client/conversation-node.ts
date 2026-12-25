@@ -101,6 +101,7 @@ function actionContextOf(content: unknown): Record<string, JsonValue> | null {
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
   if (Reflect.get(parsed, 'kind') !== 'a2ui_user_action') return null
   const context: unknown = Reflect.get(parsed, 'context')
+  if (context === undefined) return {}
   return isJsonRecord(context) ? context : null
 }
 
@@ -191,7 +192,7 @@ export const a2uiSurfaceDefinition: ConversationNodeDefinition<A2UIChatNodeData>
       return { id: String(event.data.surfaceId), role: 'update' }
     }
     const source = actionSourceOf(event)
-    return source === null ? null : { id: source.surfaceId, role: 'update' }
+    return source === null ? null : { id: source.surfaceId, role: 'update', exclusive: true }
   },
   start: (_context, match) => createdSurface(match),
   update: (context, match) => {

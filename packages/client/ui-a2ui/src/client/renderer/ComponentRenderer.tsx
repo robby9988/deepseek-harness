@@ -143,8 +143,8 @@ function CheckMessages({ failures }: { readonly failures: readonly A2UICheckFail
   if (failures.length === 0) return null
   return (
     <ul className={css.checks}>
-      {failures.map(failure => (
-        <li key={failure.message} data-severity={failure.severity}>{failure.message}</li>
+      {failures.map((failure, index) => (
+        <li key={`${String(index)}:${failure.severity}:${failure.message}`} data-severity={failure.severity}>{failure.message}</li>
       ))}
     </ul>
   )
@@ -160,6 +160,7 @@ export function A2UIComponentNode({ id, ctx }: {
   readonly id: A2UIComponentId
   readonly ctx: A2UIRenderContext
 }) {
+  if (ctx.ancestors?.has(id) === true) return null
   const component = ctx.byId.get(id)
   if (component === undefined) return null
   if (component.visible !== undefined
@@ -167,9 +168,13 @@ export function A2UIComponentNode({ id, ctx }: {
     return null
   }
   const failures = evaluateChecks(component.checks, ctx.dataModel, scopeOptions(ctx))
-  const nodeCtx: A2UIRenderContext = failures.some(failure => failure.severity === 'error')
-    ? { ...ctx, blocked: true }
-    : ctx
+  const nextAncestors = new Set(ctx.ancestors)
+  nextAncestors.add(id)
+  const nodeCtx: A2UIRenderContext = {
+    ...ctx,
+    ancestors: nextAncestors,
+    ...(failures.some(failure => failure.severity === 'error') ? { blocked: true } : {}),
+  }
   return (
     <>
       <A2UIComponent component={component} ctx={nodeCtx} />
@@ -533,11 +538,12 @@ function ActionButton({ component, ctx }: NodeProps) {
   const declaredVariant = propText(component, 'variant', ctx)
   const variant: ButtonVariant = declaredVariant === 'primary' || declaredVariant === 'outline' ? declaredVariant : 'ghost'
   const blocksAction = action?.kind !== 'setData' && (ctx.blocked || ctx.surfaceBlocked)
-  const disabled = ctx.disabled || blocksAction
+  const inFlight = action?.kind === 'event' && ctx.dispatching === true
+  const disabled = ctx.disabled || blocksAction || inFlight
     || propBoolean(component, 'disabled', ctx) === true
   const label = propText(component, 'label', ctx) ?? ''
   const commit = (): void => {
-    if (action === undefined) return
+    if (action === undefined || (action.kind === 'event' && ctx.dispatching === true)) return
     if (action.kind === 'setData') {
       const patches: A2UIDataPatch[] = []
       for (const patch of action.patches) {
@@ -673,6 +679,7 @@ function Slider({ component, ctx }: NodeProps) {
   const step = propNumber(component, 'step', ctx) ?? 1
   const unit = propText(component, 'unit', ctx) ?? ''
   const numeric = typeof value === 'number' && Number.isFinite(value) ? value : min
+  const disabled = ctx.disabled || propBoolean(component, 'disabled', ctx) === true
   return (
     <label className={css.field}>
       <span className={css.fieldLabel}>{label}</span>
@@ -684,7 +691,7 @@ function Slider({ component, ctx }: NodeProps) {
           max={max}
           step={step}
           value={numeric}
-          disabled={ctx.disabled}
+          disabled={disabled}
           onChange={(event) => {
             if (pointer !== null) writeBound(ctx, pointer, Number(event.currentTarget.value))
           }}
@@ -699,11 +706,12 @@ function Slider({ component, ctx }: NodeProps) {
 function CheckBox({ component, ctx }: NodeProps) {
   const pointer = bindPointer(propText(component, 'bind', ctx), ctx)
   const value = pointer === null ? undefined : readBound(ctx, pointer)
+  const disabled = ctx.disabled || propBoolean(component, 'disabled', ctx) === true
   return (
     <Checkbox
       checked={value === true}
       label={propText(component, 'label', ctx) ?? ctx.t('input.unnamed')}
-      disabled={ctx.disabled}
+      disabled={disabled}
       onChange={(next) => { if (pointer !== null) writeBound(ctx, pointer, next) }}
     />
   )
@@ -714,12 +722,13 @@ function ToggleSwitch({ component, ctx }: NodeProps) {
   const pointer = bindPointer(propText(component, 'bind', ctx), ctx)
   const value = pointer === null ? undefined : readBound(ctx, pointer)
   const label = propText(component, 'label', ctx) ?? ctx.t('input.unnamed')
+  const disabled = ctx.disabled || propBoolean(component, 'disabled', ctx) === true
   return (
     <div className={css.switchField}>
       <Switch
         checked={value === true}
         label={label}
-        disabled={ctx.disabled}
+        disabled={disabled}
         onChange={(next) => { if (pointer !== null) writeBound(ctx, pointer, next) }}
       />
       <span className={css.switchLabel}>{label}</span>
@@ -734,7 +743,7 @@ function ChoicePicker({ component, ctx }: NodeProps) {
   const options = optionsOf(component, 'options', ctx)
   const label = propText(component, 'label', ctx) ?? ctx.t('input.select')
   const multiple = propBoolean(component, 'multiple', ctx) === true
-  const disabled = ctx.disabled
+  const disabled = ctx.disabled || propBoolean(component, 'disabled', ctx) === true
   if (options.length === 0) return <p className={css.empty}>{ctx.t('input.noOptions')}</p>
 
   if (multiple) {
@@ -807,6 +816,7 @@ function DateTimeInput({ component, ctx }: NodeProps) {
   const value = pointer === null ? undefined : readBound(ctx, pointer)
   const mode = propText(component, 'mode', ctx)
   const type = mode === 'time' || mode === 'datetime-local' ? mode : 'date'
+  const disabled = ctx.disabled || propBoolean(component, 'disabled', ctx) === true
   return (
     <label className={css.field}>
       <span className={css.fieldLabel}>{propText(component, 'label', ctx) ?? ctx.t('input.unnamed')}</span>
@@ -814,7 +824,7 @@ function DateTimeInput({ component, ctx }: NodeProps) {
         className={css.dateTime}
         type={type}
         value={textOf(value)}
-        disabled={ctx.disabled}
+        disabled={disabled}
         onChange={(event) => {
           if (pointer !== null) writeBound(ctx, pointer, event.currentTarget.value)
         }}

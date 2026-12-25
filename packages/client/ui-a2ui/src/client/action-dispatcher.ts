@@ -37,6 +37,29 @@ export interface A2UIDispatchMessages {
   readonly closed: string
   /** The action could not be delivered. */
   readonly failed: string
+  /** The submitted patches could not be accepted. */
+  readonly invalidPatches?: string
+  /** The caller is not authorized to dispatch the action. */
+  readonly unauthorized?: string
+}
+
+/** Substrings in a failed Remote call identifying an authorization denial. */
+const UNAUTHORIZED_MARKERS = ['caller_not_live', 'delegated_caller', 'owner-only', 'unauthorized', 'forbidden'] as const
+
+/** Pick the localized notice matching a failed Remote result. */
+function errorNoticeOf(
+  error: { readonly code: string; readonly message: string },
+  messages: A2UIDispatchMessages,
+): string {
+  const detail = `${error.code} ${error.message}`.toLowerCase()
+  if (messages.invalidPatches !== undefined
+    && (detail.includes('invalid_patches') || error.code === 'gateway/bad-request')) {
+    return messages.invalidPatches
+  }
+  if (messages.unauthorized !== undefined && UNAUTHORIZED_MARKERS.some(marker => detail.includes(marker))) {
+    return messages.unauthorized
+  }
+  return messages.failed
 }
 
 /** What the dispatcher needs from the plugin body. */
@@ -73,7 +96,7 @@ export function createA2UIActionDispatcher(deps: A2UIDispatcherDeps): (
     }
     const settle = (outcome: A2UIDispatchOutcome, message: string | null): A2UIDispatchOutcome => {
       deps.actions.setDispatching(key, false)
-      if (outcome === 'accepted') deps.actions.clearPatches(key)
+      if (outcome === 'accepted') deps.actions.clearDispatchedPatches(key)
       deps.actions.setErrorMessage(key, message)
       return outcome
     }
@@ -85,7 +108,7 @@ export function createA2UIActionDispatcher(deps: A2UIDispatcherDeps): (
       void error
       return settle('failed', deps.messages.failed)
     }
-    if (!result.ok) return settle('failed', deps.messages.failed)
+    if (!result.ok) return settle('failed', errorNoticeOf(result.error, deps.messages))
     if (result.value.accepted) return settle('accepted', null)
     return result.value.reason === 'not_found'
       ? settle('not_found', deps.messages.notFound)

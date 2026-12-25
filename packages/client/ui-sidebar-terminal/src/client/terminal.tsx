@@ -146,12 +146,15 @@ function TerminalScreen({ state, model, visible, label, theme }: {
       colors.current!.update(style.backgroundColor, style.color, theme.active.colorScheme)
     }
     apply()
-    // A cross-fade theme switch writes the palette inside a View Transition, which
-    // lands after this effect; the outgoing palette is what a first read sees, so
-    // re-read on the frame after the swap.
-    let inner = 0
-    const outer = requestAnimationFrame(() => { inner = requestAnimationFrame(apply) })
-    return () => { cancelAnimationFrame(outer); cancelAnimationFrame(inner) }
+    // A cross-fade theme switch applies data-theme / data-color-scheme inside a
+    // View Transition that can settle past two animation frames; re-read once
+    // the root element's theme attributes update.
+    const observer = new MutationObserver(apply)
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-color-scheme'],
+    })
+    return () => { observer.disconnect() }
   }, [theme, model])
 
   useLayoutEffect(() => {

@@ -72,6 +72,15 @@ describe('surface store', () => {
     store.actions.setErrorMessage(key, null)
     expect(store.getSnapshot().byKey[key]?.localPatches).toEqual([])
     expect(store.getSnapshot().byKey[key]?.errorMessage).toBeNull()
+
+    store.actions.setPatches(key, 4, [{ path: '/a', value: 1 }])
+    store.actions.setDispatching(key, true)
+    store.actions.setPatches(key, 4, [{ path: '/a', value: 2 }])
+    store.actions.clearDispatchedPatches(key)
+    expect(store.getSnapshot().byKey[key]?.localPatches).toEqual([{ path: '/a', value: 2 }])
+    store.actions.setDispatching(key, true)
+    store.actions.clearDispatchedPatches(key)
+    expect(store.getSnapshot().byKey[key]?.localPatches).toEqual([])
   })
 
   it('supersedes uncommitted edits once a newer server revision lands', () => {
@@ -113,6 +122,28 @@ describe('action dispatcher', () => {
     const thrown = dispatcher(vi.fn<Send>().mockRejectedValue(new Error('assembly fault')))
     await expect(thrown.dispatch(SESSION as never, request, [])).resolves.toBe('failed')
     expect(key).toBe('session-1:one')
+  })
+
+  it('surfaces specific invalidPatches and unauthorized notices when provided', async () => {
+    const key = a2uiSurfaceKey(SESSION, 'one')
+    const richMessages = { ...messages, invalidPatches: 'bad edits', unauthorized: 'no permission' }
+    const badPatchStore = createA2UISurfaceStore().create()
+    const badPatch = createA2UIActionDispatcher({
+      send: vi.fn<Send>().mockResolvedValue({ ok: false, error: new RemoteError('gateway/bad-request', 'INVALID_PATCHES', {}) }),
+      actions: badPatchStore.actions,
+      messages: richMessages,
+    })
+    await expect(badPatch(SESSION as never, request, [])).resolves.toBe('failed')
+    expect(badPatchStore.getSnapshot().byKey[key]?.errorMessage).toBe('bad edits')
+
+    const authStore = createA2UISurfaceStore().create()
+    const unauth = createA2UIActionDispatcher({
+      send: vi.fn<Send>().mockResolvedValue({ ok: false, error: new RemoteError('gateway/internal', 'DELEGATED_CALLER', {}) }),
+      actions: authStore.actions,
+      messages: richMessages,
+    })
+    await expect(unauth(SESSION as never, request, [])).resolves.toBe('failed')
+    expect(authStore.getSnapshot().byKey[key]?.errorMessage).toBe('no permission')
   })
 
   it('sends no context and no patches when the surface declares neither', async () => {
@@ -174,7 +205,7 @@ describe('conversation node definition', () => {
     expect(a2uiSurfaceDefinition.match(event(4, 'user/message', {
       source: { kind: 'a2ui-action', surfaceId: 'one', actionName: 'go', sourceComponentId: 'root' },
       content: [],
-    }))).toEqual({ id: 'one', role: 'update' })
+    }))).toEqual({ id: 'one', role: 'update', exclusive: true })
     expect(a2uiSurfaceDefinition.match(event(5, 'turn/start', { turn: 1 }))).toBeNull()
     expect(a2uiSurfaceDefinition.match(event(6, 'user/message', { source: { kind: 'user' }, content: [] }))).toBeNull()
     expect(a2uiSurfaceDefinition.match(event(7, 'user/message', { source: 'nope', content: [] }))).toBeNull()
@@ -283,6 +314,12 @@ describe('conversation node definition', () => {
       content: [{ type: 'text', text: JSON.stringify({ kind: 'a2ui_user_action', context: { ok: true } }) }],
     }))
     expect(acted.status).toBe('active')
+
+    const missingCtx = a2uiSurfaceDefinition.update(context, match(5, 'user/message', {
+      source: { kind: 'a2ui-action', surfaceId: 'one', actionName: 'go', sourceComponentId: 'root' },
+      content: [{ type: 'text', text: JSON.stringify({ kind: 'a2ui_user_action' }) }],
+    }))
+    expect(missingCtx.lastAction?.context).toEqual({})
   })
 
   it('materializes a visible turn-level Chat node and nothing without state', () => {
@@ -325,6 +362,54 @@ describe('fence surface compiler', () => {
       },
     }), t)
     expect(surface).toMatchObject({ surfaceId: 'fence-1', title: 'Named', placement: 'float', dataModel: { a: 1 } })
+  })
+
+  it('compiles a flat adjacency list and rejects conflicting, invalid, or overly deep fences', () => {
+    const flat = compileFenceSurface(JSON.stringify({
+      root: 'r',
+      components: [
+        {
+          id: 'r',
+          type: 'Column',
+          props: { gap: 4 },
+          visible: true,
+          checks: [{ condition: true, message: 'ok' }],
+          action: { kind: 'event', name: 'go' },
+          children: ['t'],
+        },
+        { id: 't', type: 'Text', props: { text: 'flat' } },
+        { id: 'bare', type: 'Text' },
+      ],
+    }), t, 'custom-fence-id')
+    expect(flat).toMatchObject({ surfaceId: 'custom-fence-id', root: 'r' })
+    expect(flat?.components).toHaveLength(3)
+
+    expect(compileFenceSurface(JSON.stringify({ tree, root: 'r', components: [] }), t)).toBeNull()
+    expect(compileFenceSurface(JSON.stringify({ root: 'r', components: 'nope' }), t)).toBeNull()
+    expect(compileFenceSurface(JSON.stringify({ root: 'r', components: [1] }), t)).toBeNull()
+    expect(compileFenceSurface(JSON.stringify({ root: 'r', components: [{ id: 'r', type: '' }] }), t)).toBeNull()
+    expect(compileFenceSurface(JSON.stringify({ root: 'r', components: [{ id: 'r', type: 'Text', props: 1 }] }), t)).toBeNull()
+    expect(compileFenceSurface(JSON.stringify({ root: 'r', components: [{ id: 'r', type: 'Text', visible: {} }] }), t)).toBeNull()
+    expect(compileFenceSurface(JSON.stringify({ root: 'r', components: [{ id: 'r', type: 'Text', checks: 1 }] }), t)).toBeNull()
+    expect(compileFenceSurface(JSON.stringify({ root: 'r', components: [{ id: 'r', type: 'Text', action: 1 }] }), t)).toBeNull()
+    expect(compileFenceSurface(JSON.stringify({ root: 'r', components: [{ id: 'r', type: 'Column', children: [1] }] }), t)).toBeNull()
+
+    // Deeply nested trees stay plain code blocks without throwing.
+    let deep: Record<string, unknown> = { type: 'Text' }
+    for (let i = 0; i < 70; i += 1) deep = { type: 'Column', children: [deep] }
+    expect(compileFenceSurface(JSON.stringify({ tree: deep }), t)).toBeNull()
+
+    let deepExpr: unknown = 1
+    for (let i = 0; i < 70; i += 1) deepExpr = { call: 'add', args: [deepExpr] }
+    expect(compileFenceSurface(JSON.stringify({ tree: { type: 'Text', visible: deepExpr } }), t)).toBeNull()
+
+    // Circular/throwing getter inside readTreeNode is caught safely.
+    const cyclic = { tree: { type: 'Column', children: [] } }
+    Object.defineProperty(cyclic.tree, 'children', { get() { throw new Error('boom') } })
+    const origParse = JSON.parse
+    vi.spyOn(JSON, 'parse').mockReturnValueOnce(cyclic)
+    expect(compileFenceSurface('{}', t)).toBeNull()
+    JSON.parse = origParse
   })
 
   it('compiles a local setData action', () => {

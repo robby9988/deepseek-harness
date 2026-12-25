@@ -6,8 +6,8 @@
  */
 import {
   compileA2UISurface,
-  type A2UIAction, type A2UICheckRule, type A2UIDynamicValue, type A2UILocalPatch,
-  type A2UIPlacement, type A2UISurfaceCompileInput, type A2UITreeComponentInput,
+  type A2UIAction, type A2UICheckRule, type A2UIDynamicValue, type A2UIFlatComponentInput,
+  type A2UILocalPatch, type A2UIPlacement, type A2UISurfaceCompileInput, type A2UITreeComponentInput,
 } from '@deepseek-ai/dsh-util-a2ui-protocol'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { A2UIChatNodeData } from './conversation-node.ts'
@@ -16,6 +16,9 @@ import type { A2UITranslate } from './renderer/labels.ts'
 
 /** Surface identity a fence gets when its payload names none. */
 export const FENCE_SURFACE_ID = 'fence-preview'
+
+/** Deepest tree nesting the fence reader walks before rejecting the block. */
+const MAX_READ_DEPTH = 64
 
 /** Whether one unknown value is a record of unknown members. */
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -109,9 +112,11 @@ function readAction(value: unknown): A2UIAction | undefined {
 /**
  * Read one node of the nested authoring tree.
  * @param value - raw tree node.
- * @returns the node, or undefined when it is not a usable component node.
+ * @param depth - nesting depth reached so far.
+ * @returns the node, or undefined when it is not a usable component node or exceeds the depth limit.
  */
-function readTreeNode(value: unknown): A2UITreeComponentInput | undefined {
+function readTreeNode(value: unknown, depth: number): A2UITreeComponentInput | undefined {
+  if (depth > MAX_READ_DEPTH) return undefined
   if (!isRecord(value)) return undefined
   const type = value['type']
   if (typeof type !== 'string' || type === '') return undefined
@@ -131,7 +136,7 @@ function readTreeNode(value: unknown): A2UITreeComponentInput | undefined {
   if (declaredChildren !== undefined) {
     if (!Array.isArray(declaredChildren)) return undefined
     for (const entry of declaredChildren) {
-      const child = readTreeNode(entry)
+      const child = readTreeNode(entry, depth + 1)
       if (child === undefined) return undefined
       children.push(child)
     }
@@ -148,12 +153,58 @@ function readTreeNode(value: unknown): A2UITreeComponentInput | undefined {
 }
 
 /**
+ * Read one flat adjacency component list.
+ * @param value - raw `components` member.
+ * @returns the component inputs, or undefined when any entry is invalid.
+ */
+function readFlatComponents(value: unknown): readonly A2UIFlatComponentInput[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const components: A2UIFlatComponentInput[] = []
+  for (const entry of value) {
+    if (!isRecord(entry)) return undefined
+    const id = entry['id']
+    const type = entry['type']
+    if (typeof id !== 'string' || typeof type !== 'string' || type === '') return undefined
+    const props = entry['props']
+    if (props !== undefined && !isJsonRecord(props)) return undefined
+    const declaredVisible = entry['visible']
+    const visible = declaredVisible === undefined ? undefined : readDynamicValue(declaredVisible)
+    if (declaredVisible !== undefined && visible === undefined) return undefined
+    const checks = readChecks(entry['checks'])
+    if (checks === undefined) return undefined
+    const declaredAction = entry['action']
+    const action = declaredAction === undefined ? undefined : readAction(declaredAction)
+    if (declaredAction !== undefined && action === undefined) return undefined
+    const declaredChildren = entry['children']
+    if (declaredChildren !== undefined
+      && (!Array.isArray(declaredChildren) || !declaredChildren.every((item): item is string => typeof item === 'string'))) {
+      return undefined
+    }
+    components.push({
+      id,
+      type,
+      ...props === undefined ? {} : { props },
+      ...visible === undefined ? {} : { visible },
+      ...checks.length === 0 ? {} : { checks },
+      ...action === undefined ? {} : { action },
+      ...declaredChildren === undefined ? {} : { children: declaredChildren },
+    })
+  }
+  return components
+}
+
+/**
  * Compile one fence body into a renderable surface.
  * @param code - fence body as the model wrote it.
  * @param t - dictionary seat, supplying the default preview title.
+ * @param fallbackSurfaceId - unique surface id used when the fence body names none.
  * @returns the surface, or null when the body is not a valid surface.
  */
-export function compileFenceSurface(code: string, t: A2UITranslate): A2UIChatNodeData | null {
+export function compileFenceSurface(
+  code: string,
+  t: A2UITranslate,
+  fallbackSurfaceId: string = FENCE_SURFACE_ID,
+): A2UIChatNodeData | null {
   let parsed: unknown
   try {
     parsed = JSON.parse(code)
@@ -163,8 +214,28 @@ export function compileFenceSurface(code: string, t: A2UITranslate): A2UIChatNod
     return null
   }
   if (!isRecord(parsed)) return null
-  const tree = readTreeNode(parsed['tree'])
-  if (tree === undefined) return null
+  const hasTree = parsed['tree'] !== undefined
+  const hasFlat = parsed['root'] !== undefined || parsed['components'] !== undefined
+  if (hasTree && hasFlat) return null
+  let tree: A2UITreeComponentInput | undefined
+  let root: string | undefined
+  let components: readonly A2UIFlatComponentInput[] | undefined
+  try {
+    if (hasTree) {
+      tree = readTreeNode(parsed['tree'], 0)
+      if (tree === undefined) return null
+    } else if (typeof parsed['root'] === 'string' && parsed['components'] !== undefined) {
+      root = parsed['root']
+      components = readFlatComponents(parsed['components'])
+      if (components === undefined) return null
+    } else {
+      return null
+    }
+  } catch (error) {
+    // Deeply nested untrusted payloads stay plain code blocks instead of crashing the transcript.
+    void error
+    return null
+  }
   const declaredId = parsed['surfaceId']
   const declaredTitle = parsed['title']
   const declaredPlacement = parsed['placement']
@@ -175,10 +246,12 @@ export function compileFenceSurface(code: string, t: A2UITranslate): A2UIChatNod
     ? declaredPlacement
     : 'inline'
   const input: A2UISurfaceCompileInput = {
-    surfaceId: typeof declaredId === 'string' && declaredId !== '' ? declaredId : FENCE_SURFACE_ID,
+    surfaceId: typeof declaredId === 'string' && declaredId !== '' ? declaredId : fallbackSurfaceId,
     title: typeof declaredTitle === 'string' && declaredTitle !== '' ? declaredTitle : t('fence.title'),
     placement,
-    tree,
+    ...tree === undefined ? {} : { tree },
+    ...root === undefined ? {} : { root },
+    ...components === undefined ? {} : { components },
     ...typeof declaredCatalog === 'string' ? { catalogId: declaredCatalog } : {},
     ...declaredModel === undefined ? {} : { dataModel: declaredModel },
   }

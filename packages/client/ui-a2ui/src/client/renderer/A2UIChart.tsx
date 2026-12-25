@@ -190,7 +190,7 @@ export function A2UIChart({ component, ctx }: {
                 ))
                 : points.map((point, pointIndex) => (
                   <Bars
-                    key={point.label === '' ? String(pointIndex) : point.label}
+                    key={`${String(pointIndex)}:${point.label}`}
                     point={point}
                     index={pointIndex}
                     count={points.length}
@@ -205,8 +205,8 @@ export function A2UIChart({ component, ctx }: {
           )}
       </svg>
       <ul className={css.legend}>
-        {legendRows.map(row => (
-          <LegendRow key={row.label} color={row.color} label={row.label} value={row.value} />
+        {legendRows.map((row, index) => (
+          <LegendRow key={`${String(index)}:${row.label}`} color={row.color} label={row.label} value={row.value} />
         ))}
       </ul>
       {limit !== undefined && kind !== 'donut' && (
@@ -276,14 +276,17 @@ function Bars({ point, index, count, scale, stacked }: {
 
 /** One ring segment per point, sized by its total. */
 function DonutRings({ points }: { readonly points: readonly ChartPoint[] }) {
-  const total = points.reduce((sum, point) => sum + totalOf(point), 0) || 1
+  const positive = points.map((point, index) => ({ point, index, value: Math.max(0, totalOf(point)) }))
+  const total = positive.reduce((sum, entry) => sum + entry.value, 0)
+  if (total === 0) return null
   const radius = 44
   const center = 60
   let angle = -Math.PI / 2
   return (
     <g>
-      {points.map((point, index) => {
-        const sweep = Math.min((totalOf(point) / total) * Math.PI * 2, Math.PI * 2 - 0.0001)
+      {positive.map(({ point, index, value }) => {
+        if (value === 0) return null
+        const sweep = Math.min((value / total) * Math.PI * 2, Math.PI * 2 - 0.0001)
         const start = angle
         const end = angle + sweep
         angle = end
@@ -294,7 +297,7 @@ function DonutRings({ points }: { readonly points: readonly ChartPoint[] }) {
         ].join(' ')
         return (
           <path
-            key={point.label === '' ? String(index) : point.label}
+            key={`${String(index)}:${point.label}`}
             className={css.arc}
             d={path}
             style={{ stroke: `var(${tokenAt(index)})` }}

@@ -25,6 +25,10 @@ export interface A2UITableView {
 export interface A2UISurfaceLocal {
   /** Server revision the uncommitted edits were made against. */
   baseRevision: number
+  /** Monotonic version incremented on every local edit write. */
+  patchVersion: number
+  /** Edit version captured when the current in-flight dispatch started. */
+  dispatchedPatchVersion: number
   /** Edits the user made and the Host has not committed yet. */
   localPatches: A2UIDataPatch[]
   /** Where the surface currently draws. */
@@ -52,6 +56,8 @@ type A2UISurfaceActions = {
   setPatches: (state: A2UISurfaceState, key: string, revision: number, patches: readonly A2UIDataPatch[]) => void
   /** Drop the surface's uncommitted edits. */
   clearPatches: (state: A2UISurfaceState, key: string) => void
+  /** Drop the surface's uncommitted edits only if none changed since the current dispatch started. */
+  clearDispatchedPatches: (state: A2UISurfaceState, key: string) => void
   /** Move the surface between the Chat card, the Workbench, and a floating panel. */
   setDockedLocation: (state: A2UISurfaceState, key: string, location: A2UIDockedLocation) => void
   /** Expand or collapse the Simple presentation for one surface. */
@@ -70,6 +76,8 @@ type A2UISurfaceActions = {
 function initialLocal(): A2UISurfaceLocal {
   return {
     baseRevision: 0,
+    patchVersion: 0,
+    dispatchedPatchVersion: 0,
     localPatches: [],
     dockedLocation: 'inline',
     simpleExpanded: false,
@@ -132,10 +140,15 @@ export function createA2UISurfaceStore(): EngineStoreHandle<A2UISurfaceState, A2
       setPatches: (state, key, revision, patches) => {
         const entry = entryOf(state, key)
         entry.baseRevision = revision
+        entry.patchVersion += 1
         entry.localPatches = [...patches]
       },
       clearPatches: (state, key) => {
         entryOf(state, key).localPatches = []
+      },
+      clearDispatchedPatches: (state, key) => {
+        const entry = entryOf(state, key)
+        if (entry.patchVersion === entry.dispatchedPatchVersion) entry.localPatches = []
       },
       setDockedLocation: (state, key, location) => {
         entryOf(state, key).dockedLocation = location
@@ -144,7 +157,9 @@ export function createA2UISurfaceStore(): EngineStoreHandle<A2UISurfaceState, A2
         entryOf(state, key).simpleExpanded = expanded
       },
       setDispatching: (state, key, dispatching) => {
-        entryOf(state, key).dispatching = dispatching
+        const entry = entryOf(state, key)
+        if (dispatching) entry.dispatchedPatchVersion = entry.patchVersion
+        entry.dispatching = dispatching
       },
       setErrorMessage: (state, key, message) => {
         entryOf(state, key).errorMessage = message

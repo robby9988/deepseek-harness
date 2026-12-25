@@ -394,6 +394,50 @@ describe('fence layer', () => {
     view.rerender(<A2UIFenceLayer {...props} />)
     expect(screen.queryByRole('status')).toBeNull()
   })
+
+  it('gives each fence its own unique surface id and catches render faults in ErrorBoundary', () => {
+    const store = createA2UISurfaceStore().create()
+    const tabFence = JSON.stringify({
+      tree: {
+        type: 'Tabs',
+        props: { tabs: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }] },
+        children: [{ type: 'Text', props: { text: 'pa' } }, { type: 'Text', props: { text: 'pb' } }],
+      },
+    })
+    const two = render(
+      <>
+        <A2UIFenceLayer {...fenceProps(store, { code: tabFence })} />
+        <A2UIFenceLayer {...fenceProps(store, { code: tabFence })} />
+      </>,
+    )
+    const panels = two.container.querySelectorAll('[aria-labelledby]')
+    expect(panels).toHaveLength(2)
+    expect(panels[0]?.id).not.toBe(panels[1]?.id)
+    cleanup()
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const tableFence = JSON.stringify({
+      tree: { type: 'Table', props: { columns: [{ key: 'a', label: 'A' }], rows: [{ a: 1 }] } },
+    })
+    const throwingTableState = new Proxy({}, { get() { throw new Error('render fault') } })
+    const view = render(<A2UIFenceLayer {...fenceProps(store, {
+      code: tableFence,
+      useStore: () => ({
+        baseRevision: 1,
+        patchVersion: 0,
+        dispatchedPatchVersion: 0,
+        localPatches: [],
+        dockedLocation: 'inline',
+        simpleExpanded: false,
+        dispatching: false,
+        errorMessage: null,
+        activeTabs: {},
+        tableState: throwingTableState,
+      }) as never,
+    })} />)
+    expect(view.getByText('source')).toBeTruthy()
+    consoleError.mockRestore()
+  })
 })
 
 describe('presentation mode row', () => {

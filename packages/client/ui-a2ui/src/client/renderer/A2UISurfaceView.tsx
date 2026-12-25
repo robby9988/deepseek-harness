@@ -6,7 +6,8 @@
 import { useMemo, useRef } from 'react'
 import { Button, StateDot, Tag, useFocusFlowBorder, type StateDotState, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
-  applyA2UIDataPatches, evaluateChecks, type A2UIDataPatch, type A2UIFlatComponent,
+  applyA2UIDataPatches, evaluateChecks, evaluateDynamicValue, resolveScopedPointer,
+  type A2UIDataPatch, type A2UIFlatComponent,
 } from '@deepseek-ai/dsh-util-a2ui-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -15,7 +16,7 @@ import type { A2UIDispatchRequest } from '../action-dispatcher.ts'
 import type { A2UIChatNodeData } from '../conversation-node.ts'
 import type { A2UISurfaceLocal, A2UITableView } from '../surface-store.ts'
 import { A2UIComponentNode } from './ComponentRenderer.tsx'
-import type { A2UIComponentIndex, A2UIRenderContext } from './context.ts'
+import { isTruthy, propNumber, propText, type A2UIComponentIndex, type A2UIRenderContext } from './context.ts'
 import css from './A2UISurfaceView.module.css'
 
 /** Which presentation of the surface this shell is drawing. */
@@ -100,6 +101,63 @@ function summaryPairs(dataModel: Readonly<Record<string, JsonValue>>): readonly 
 }
 
 /**
+ * Check whether any component in the visible rendered tree fails an error-severity
+ * check, evaluating `List` descendants against each visible item's scope prefix.
+ * @param rootId - surface root component id.
+ * @param byId - component lookup table.
+ * @param dataModel - effective data model.
+ * @returns true when at least one visible component has a failing error check.
+ */
+function hasVisibleError(
+  rootId: string,
+  byId: A2UIComponentIndex,
+  dataModel: Readonly<Record<string, JsonValue>>,
+  ctxTemplate: Pick<A2UIRenderContext, 'surfaceId' | 'disabled' | 'surfaceBlocked' | 'blocked' | 'patches' | 'activeTabs' | 'tableViews' | 't' | 'onPatches' | 'onDispatch' | 'onActiveTab' | 'onTableView'>,
+): boolean {
+  const active = new Set<string>()
+  const visit = (id: string, scopePrefix: string | undefined): boolean => {
+    const visitKey = `${scopePrefix ?? ''}:${id}`
+    if (active.has(visitKey)) return false
+    const component = byId.get(id)
+    if (component === undefined) return false
+    const options = scopePrefix === undefined ? {} : { scopePrefix }
+    if (component.visible !== undefined
+      && !isTruthy(evaluateDynamicValue(component.visible, dataModel, options))) {
+      return false
+    }
+    if (evaluateChecks(component.checks, dataModel, options).some(failure => failure.severity === 'error')) {
+      return true
+    }
+    active.add(visitKey)
+    try {
+      if (component.type === 'List') {
+        const scopedCtx: A2UIRenderContext = { ...ctxTemplate, byId, dataModel, scopePrefix }
+        const itemsPath = propText(component, 'itemsPath', scopedCtx)
+        const pointer = itemsPath === undefined ? null : resolveScopedPointer(itemsPath, scopePrefix)
+        const items = pointer === null ? undefined : evaluateDynamicValue({ path: pointer }, dataModel)
+        const declared = propNumber(component, 'maxItems', scopedCtx) ?? 200
+        const maxItems = Math.min(200, Math.max(1, Math.trunc(declared)))
+        const list = Array.isArray(items) ? items.slice(0, maxItems) : []
+        for (let index = 0; index < list.length; index += 1) {
+          const itemScope = `${String(pointer)}/${String(index)}`
+          for (const childId of component.children ?? []) {
+            if (visit(childId, itemScope)) return true
+          }
+        }
+        return false
+      }
+      for (const childId of component.children ?? []) {
+        if (visit(childId, scopePrefix)) return true
+      }
+      return false
+    } finally {
+      active.delete(visitKey)
+    }
+  }
+  return visit(rootId, undefined)
+}
+
+/**
  * Render one A2UI surface.
  * @param props - folded surface, shared local state, host chrome, and callbacks.
  * @returns the surface shell.
@@ -118,17 +176,33 @@ export function A2UISurfaceView(props: A2UISurfaceViewProps) {
     const patched = applyA2UIDataPatches(data.dataModel, local.localPatches)
     return patched.ok ? patched.dataModel : data.dataModel
   }, [data.dataModel, local.localPatches])
-  const surfaceBlocked = useMemo(() => data.components.some(component =>
-    evaluateChecks(component.checks, dataModel).some(failure => failure.severity === 'error')), [data.components, dataModel])
-
   const closed = data.status === 'closed'
-  const simple = presentationMode === 'simple' && !local.simpleExpanded
+  const surfaceBlocked = useMemo(() => hasVisibleError(data.root, byId, dataModel, {
+    surfaceId: data.surfaceId,
+    disabled: closed,
+    surfaceBlocked: false,
+    blocked: false,
+    patches: local.localPatches,
+    activeTabs: local.activeTabs,
+    tableViews: local.tableState,
+    t,
+    onPatches: props.onPatches,
+    onDispatch: props.onDispatch,
+    onActiveTab: props.onActiveTab,
+    onTableView: props.onTableView,
+  }), [
+    data.root, byId, dataModel, data.surfaceId, closed, local.localPatches, local.activeTabs,
+    local.tableState, t, props.onPatches, props.onDispatch, props.onActiveTab, props.onTableView,
+  ])
+
+  const simple = presentationMode === 'simple' && !local.simpleExpanded && data.status !== 'awaiting_action'
   const ctx: A2UIRenderContext = {
     byId,
     surfaceId: data.surfaceId,
     dataModel,
     scopePrefix: undefined,
     disabled: closed,
+    dispatching: local.dispatching,
     surfaceBlocked,
     blocked: false,
     patches: local.localPatches,
@@ -178,7 +252,7 @@ export function A2UISurfaceView(props: A2UISurfaceViewProps) {
               {t('action.expand')}
             </Button>
           )}
-          {presentationMode === 'simple' && local.simpleExpanded && (
+          {presentationMode === 'simple' && local.simpleExpanded && data.status !== 'awaiting_action' && (
             <Button size="sm" variant="ghost" onClick={() => { props.onSimpleExpanded(false) }}>
               {t('action.collapse')}
             </Button>

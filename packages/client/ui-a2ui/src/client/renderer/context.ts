@@ -27,8 +27,12 @@ export interface A2UIRenderContext {
   readonly dataModel: Readonly<Record<string, JsonValue>>
   /** Absolute pointer relative `./field` expressions resolve against; absent at the surface root. */
   readonly scopePrefix: string | undefined
+  /** Component ids currently being rendered on this branch, preventing cycles in raw graphs. */
+  readonly ancestors?: ReadonlySet<string>
   /** Whether the surface refuses interaction (closed, or a fence preview without a Host surface). */
   readonly disabled: boolean
+  /** Whether an event action dispatch is currently in flight. */
+  readonly dispatching?: boolean
   /** Whether some component of the whole surface fails an error-severity check. */
   readonly surfaceBlocked: boolean
   /** Whether this component itself fails an error-severity check. */
@@ -113,12 +117,17 @@ export function propArray(component: A2UIFlatComponent, key: string, ctx: A2UIRe
   return Array.isArray(value) ? value : undefined
 }
 
+/** Maximum expression nesting the browser reader walks before refusing untrusted input. */
+const MAX_DYNAMIC_READ_DEPTH = 64
+
 /**
  * Convert one raw value into the expression the evaluator accepts.
  * @param value - raw value, possibly untrusted.
- * @returns the expression, or undefined when the value is not one.
+ * @param depth - nesting depth reached so far.
+ * @returns the expression, or undefined when the value is not one or exceeds the depth limit.
  */
-export function readDynamicValue(value: unknown): A2UIDynamicValue | undefined {
+export function readDynamicValue(value: unknown, depth = 0): A2UIDynamicValue | undefined {
+  if (depth > MAX_DYNAMIC_READ_DEPTH) return undefined
   if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value
   if (typeof value !== 'object' || Array.isArray(value)) return undefined
   const keys = Object.keys(value)
@@ -132,7 +141,7 @@ export function readDynamicValue(value: unknown): A2UIDynamicValue | undefined {
     if (known === undefined) return undefined
     const converted: A2UIDynamicValue[] = []
     for (const argument of args) {
-      const expression = readDynamicValue(argument)
+      const expression = readDynamicValue(argument, depth + 1)
       if (expression === undefined) return undefined
       converted.push(expression)
     }

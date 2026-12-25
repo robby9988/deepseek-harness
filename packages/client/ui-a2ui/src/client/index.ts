@@ -94,12 +94,25 @@ export function apply(ctx: ClientContext): void {
   /** Baked actions of each Session's store instance, so the tab close handler can return a surface inline. */
   const sessionStores = new Map<SessionId, BoundActions<A2UISurfaceStore>>()
   ctx.effect(() => () => { sessionStores.clear() }, 'ui-a2ui: session store actions')
+  ctx.effect(() => ctx.sessions.list.subscribe(() => {
+    for (const id of [...sessionStores.keys()]) {
+      if (ctx.sessions.retainInfo(id).getSnapshot().referenceCount === 0) {
+        sessionStores.delete(id)
+      }
+    }
+  }), 'ui-a2ui: prune session stores')
 
   const dispatchFor = (sessionId: SessionId, actions: BoundActions<A2UISurfaceStore>) => {
     const dispatch = createA2UIActionDispatcher({
       send: (target, input) => ctx.remote.a2ui.dispatchAction(target, input),
       actions,
-      messages: { notFound: t('error.notFound'), closed: t('error.closed'), failed: t('error.failed') },
+      messages: {
+        notFound: t('error.notFound'),
+        closed: t('error.closed'),
+        failed: t('error.failed'),
+        invalidPatches: t('error.invalidPatches'),
+        unauthorized: t('error.unauthorized'),
+      },
     })
     return (
       request: A2UIDispatchRequest,
@@ -117,8 +130,8 @@ export function apply(ctx: ClientContext): void {
       return {
         hooks: { presentationMode: policy.mode },
         dock: (surfaceId, destination, title) => {
-          actions.setDockedLocation(a2uiSurfaceKey(String(sessionId), String(surfaceId)), destination)
           ctx.sidebarRight.openContent('a2ui', { surfaceId, title }, { key: String(surfaceId), destination })
+          actions.setDockedLocation(a2uiSurfaceKey(String(sessionId), String(surfaceId)), destination)
         },
         returnToChat: (surfaceId) => {
           actions.setDockedLocation(a2uiSurfaceKey(String(sessionId), String(surfaceId)), 'inline')

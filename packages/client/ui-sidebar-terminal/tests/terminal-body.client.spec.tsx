@@ -251,21 +251,23 @@ it('updates screen, cursor and selection colors without replacing the terminal o
   expect(h.detach).not.toHaveBeenCalled()
 })
 
-it('re-reads the palette on the frame after a cross-fade theme switch', async () => {
+it('re-reads the palette when root theme attributes update after a delayed View Transition', async () => {
   let background = 'rgb(255, 255, 255)'
   vi.spyOn(window, 'getComputedStyle').mockImplementation(() => ({ backgroundColor: background, color: 'rgb(23, 25, 29)' }) as CSSStyleDeclaration)
   const h = mount({ ...idle, info, phase: 'connected', writable: true })
   const terminal = fake.terminals[0]!
   expect(terminal.options.theme?.background).toBe('rgb(255, 255, 255)')
   h.changeTheme({ active: { id: 'dark', colorScheme: 'dark', tokens: {} } })
-  // A View Transition writes the palette after this effect, so the first read keeps the outgoing surface.
-  background = 'rgb(23, 25, 29)'
+  // Simulate a View Transition whose root attributes update long after two animation frames.
   expect(terminal.options.theme?.background).toBe('rgb(255, 255, 255)')
-  await new Promise<void>((resolve) => {
-    requestAnimationFrame(() => { requestAnimationFrame(() => { resolve() }) })
-  })
+  await new Promise<void>((resolve) => { setTimeout(resolve, 40) })
+  expect(terminal.options.theme?.background).toBe('rgb(255, 255, 255)')
+  background = 'rgb(23, 25, 29)'
+  document.documentElement.setAttribute('data-color-scheme', 'dark')
+  await new Promise<void>((resolve) => { queueMicrotask(resolve) })
   expect(terminal.options.theme?.background).toBe('rgb(23, 25, 29)')
   expect(terminal.options.theme?.red).toBe('#f05252')
+  document.documentElement.removeAttribute('data-color-scheme')
   h.view.unmount()
 })
 
