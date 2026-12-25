@@ -615,6 +615,7 @@
       "@deepseek-ai/dsh-shared-texture": ["./packages/shared-texture/shared-texture/src"],
       "@deepseek-ai/dsh-shell": ["./packages/shell/shell/src"],
       "@deepseek-ai/dsh-skill": ["./packages/skill/skill/src"],
+      "@deepseek-ai/dsh-skill-audit": ["./packages/skill/skill-audit/src"],
       "@deepseek-ai/dsh-skill-filesystem": ["./packages/skill/skill-filesystem/src"],
       "@deepseek-ai/dsh-skill-office": ["./packages/skill/skill-office/src"],
       "@deepseek-ai/dsh-spill": ["./packages/spill/spill/src"],

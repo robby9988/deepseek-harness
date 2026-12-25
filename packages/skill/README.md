@@ -25,6 +25,7 @@ The skill family lets agents and users discover and load reusable task instructi
 | Package | Role | ctx key |
 |---|---|---|
 | [`skill/`](skill/README.md) | Registry that merges skill catalogs from any provider and resolves the winning skill for a name | `ctx.skills` |
+| [`skill-audit/`](skill-audit/README.md) | Hashes skill trees, reads and writes `skills-lock.json` version 2, and audits a skill before install | library, no `ctx` |
 | [`skill-filesystem/`](skill-filesystem/README.md) | Discovers skills from project, custom, and user directories and watches them for changes | registers on `ctx.skills` |
 | [`skill-office/`](skill-office/README.md) | Bundles Word, PowerPoint, and Excel workflows with structural file checks | registers on `ctx.skills` |
 | [`tool-skill/`](tool-skill/README.md) | Publishes the session skill catalog and the model-facing `skill` loader tool | registers on `ctx.tools` |

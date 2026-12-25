@@ -515,6 +515,7 @@
     { "path": "./packages/core/tool-registry-ptc" },
     { "path": "./packages/core/agent-tool-presentation" },
     { "path": "./packages/skill/skill" },
+    { "path": "./packages/skill/skill-audit" },
     { "path": "./packages/skill/skill-filesystem" },
     { "path": "./packages/skill/tool-skill" },
     { "path": "./packages/interaction/tool-ask-user" },

@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/skill/skill-audit/README.md
+/:
+  en: 5c8dead0c8914b26
+  zh: 673d50c04643fc9c
+/dsh-skill-audit:
+  en: 4b3a9a4d85d67aee
+  zh: 8f32c13fc88970b7
+/dsh-skill-audit/summary:
+  en: a407045279219e0e
+  zh: b52188335f39cc8e
+/dsh-skill-audit/table-of-contents:
+  en: cd2a60a905c978d6
+  zh: cc71d387d0cbd442
+/dsh-skill-audit/use-this-package:
+  en: 99a303dea0faeaec
+  zh: 3d4109c1fb524e38
+/dsh-skill-audit/api:
+  en: fab967bba185ab91
+  zh: 25002ddc079ab9d1
+/dsh-skill-audit/model-experience:
+  en: 928d4a50671e9cea
+  zh: 1c7b55e2d7ad60eb
+/dsh-skill-audit/model-experience/kv-cache-effect:
+  en: 815e93723a98919c
+  zh: 44880f79afe95ed5
+/dsh-skill-audit/known-limitations-and-deferred-work:
+  en: 45e3d9ec4a7232d7
+  zh: 11af9d1a873f7151
+/dsh-skill-audit/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98
