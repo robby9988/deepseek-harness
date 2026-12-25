@@ -1,12 +1,14 @@
 /**
  * Pure types of the session-insights domain: the `sessionUsageLedger`
- * projection-key declaration, the usage ledger value types, and the pricing
- * provenance vocabulary shared by the catalog, the engine, and Settings UI.
- * Free of value imports so `./client` re-exports it to client aggregates.
+ * projection-key declaration, the usage ledger value types, the pricing
+ * provenance vocabulary shared by the catalog, the engine, and Settings UI,
+ * and the client-safe DTOs of the `ctx.sessionInsights` service. Free of
+ * value imports so `./client` re-exports it to client aggregates.
  *
  * @module @deepseek-ai/dsh-session-insights/types
  */
 
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionSummaryExcluded } from '@deepseek-ai/dsh-session-projection/types'
 
 /**
@@ -255,4 +257,394 @@ export interface SessionCostSummary {
   /** Requests on unpriced routes. */
   unpricedRequests: number
   byModel: readonly ModelCostSummary[]
+}
+
+/** A value produced synchronously or asynchronously. */
+export type InsightsMaybePromise<T> = T | Promise<T>
+
+/** When the derived SQLite index opens: at service start, at the first aggregate query, or never. */
+export type InsightsOpenAt = 'first-query' | 'startup' | 'never'
+
+/** SQLite journal mode of the derived index. */
+export type InsightsJournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
+
+/**
+ * A reporting window: a trailing preset counted back from today's UTC day
+ * inclusive, `'all'` for the whole ledger, or an explicit inclusive
+ * `YYYY-MM-DD` day range.
+ */
+export type InsightsDateRange = '7d' | '30d' | '90d' | '365d' | 'all' | {
+  readonly fromDay: string
+  readonly toDay: string
+}
+
+/** Request of {@link InsightsOverviewResult}. */
+export interface InsightsOverviewRequest {
+  /** Reporting window; defaults to `'30d'`. */
+  range?: InsightsDateRange
+  /** Exact working directory to report; `null` selects sessions created without one, omission reports every session. */
+  cwd?: string | null
+  /** Restricts usage to this provider route. */
+  provider?: string
+  /** Restricts usage to this model id. */
+  model?: string
+  /** Clock the window, streaks, and price staleness are measured against; defaults to the current time. */
+  nowMs?: number
+}
+
+/**
+ * Token totals over a set of settled requests. `cacheWriteLongTokens` is the
+ * part of `cacheWriteTokens` billed at a long-retention rate, not an addition.
+ */
+export interface InsightsTokenTotals {
+  uncachedInputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  cacheWriteLongTokens: number
+  /** Uncached input plus cache reads plus cache writes. */
+  totalPromptTokens: number
+  /** `totalPromptTokens` plus output tokens. */
+  totalTokens: number
+  /** `cacheReadTokens / totalPromptTokens`, or `null` without prompt tokens; never an unweighted request average. */
+  cacheHitRate: number | null
+}
+
+/**
+ * Headline figures of one reporting window. Cost fields sum priced requests
+ * only: `estimatedCostUsd` is `null` when no request in the window is priced,
+ * and `unpricedRequests` says how much is missing from the estimate.
+ */
+export interface InsightsOverviewKpis extends InsightsTokenTotals {
+  estimatedCostUsd: number | null
+  pricedRequests: number
+  unpricedRequests: number
+  /** `${provider}:${model}` keys of the routes with unpriced requests, sorted. */
+  unpricedModels: readonly string[]
+  /** UTC days in the window with at least one settled request. */
+  activeDays: number
+  /**
+   * Consecutive UTC days with at least one settled request ending at today's
+   * UTC day; when today has no request yet, the run ends at yesterday instead,
+   * and it is 0 when neither day has a request.
+   */
+  currentStreak: number
+  /** Longest run of consecutive request-bearing UTC days in the window. */
+  longestStreak: number
+  /** Sessions with at least one request or compaction in the window. */
+  sessionCount: number
+  /** Settled requests in the window. */
+  requestCount: number
+  /** Closed turns over the reporting sessions, whole-log. */
+  turns: number
+  /** Closed steps over the reporting sessions, whole-log. */
+  steps: number
+  /** Mean first-token latency over steps that recorded one, or `null`. */
+  avgTtftMs: number | null
+  /** Mean decode speed in output tokens per second over decode-timed steps, or `null`. */
+  avgTps: number | null
+  compactionCount: number
+  pruneCount: number
+  shadowedTokens: number
+}
+
+/** One UTC day of the 52-week heatmap; inactive days carry zero figures and a `null` cost. */
+export interface InsightsHeatmapPoint {
+  day: string
+  totalTokens: number
+  costUsd: number | null
+  /** Sessions with at least one request on this day. */
+  sessionCount: number
+  requestCount: number
+}
+
+/** One UTC day of the daily series; inactive days carry zero figures and a `null` cost. */
+export interface InsightsDailyPoint extends InsightsTokenTotals {
+  day: string
+  costUsd: number | null
+  requests: number
+  compactionCount: number
+  shadowedTokens: number
+}
+
+/** Usage and cost of one provider route in the window, priced with the overrides in effect at read time. */
+export interface InsightsModelBreakdown extends InsightsTokenTotals {
+  provider: string
+  model: string
+  requests: number
+  costUsd: number | null
+  sourceKind: PricingSourceKind
+  freshness: PricingFreshness
+  sourceUrl?: string
+  verifiedAt?: string
+  upcomingChange?: ScheduledPriceChange
+}
+
+/** Usage and cost of the sessions created in one working directory. */
+export interface InsightsWorkspaceBreakdown extends InsightsTokenTotals {
+  /** Creation working directory; `null` groups sessions created without one. */
+  cwd: string | null
+  sessionCount: number
+  requests: number
+  costUsd: number | null
+}
+
+/** One session's usage and cost within a reporting window. */
+export interface InsightsSessionSummaryRow extends InsightsTokenTotals {
+  sessionId: string
+  /** Latest logged title, or `null`. */
+  title: string | null
+  cwd: string | null
+  /** Creation time in Unix epoch milliseconds. */
+  createdAt: number
+  /** Whether the session is currently in `ctx.sessions`. */
+  live: boolean
+  requests: number
+  /** Closed turns in the whole session. */
+  turns: number
+  /** Closed steps in the whole session. */
+  steps: number
+  costUsd: number | null
+}
+
+/** One extension metric; `tone` defaults to `'neutral'`. */
+export interface InsightsExtensionMetric {
+  key: string
+  label: string
+  value: string
+  detail?: string
+  tone?: 'neutral' | 'positive' | 'warning'
+}
+
+/** One titled group of extension metrics contributed by a plugin. */
+export interface InsightsExtensionSection {
+  /** Contributor-scoped section id, unique within one result. */
+  id: string
+  title: string
+  metrics: readonly InsightsExtensionMetric[]
+}
+
+/** The complete overview of one reporting window. */
+export interface InsightsOverviewResult {
+  /** First filtered UTC day, or `null` for an unbounded start. */
+  fromDay: string | null
+  /** Last filtered UTC day, or `null` for an unbounded end. */
+  toDay: string | null
+  kpis: InsightsOverviewKpis
+  /**
+   * One point per UTC day of the heatmap window: the trailing 364 days ending
+   * at today for presets and `'all'`, or the requested custom range.
+   */
+  heatmap: readonly InsightsHeatmapPoint[]
+  /**
+   * One point per UTC day of the series window: the requested preset, the
+   * heatmap window for `'all'`, or the requested custom range.
+   */
+  dailySeries: readonly InsightsDailyPoint[]
+  /** Routes in descending total tokens; ties keep the index order. */
+  byModel: readonly InsightsModelBreakdown[]
+  /** Working directories in descending total tokens; ties keep the index order. */
+  byWorkspace: readonly InsightsWorkspaceBreakdown[]
+  /** The ten sessions with the most total tokens in the window, in descending order. */
+  topSessions: readonly InsightsSessionSummaryRow[]
+  /** Contributor sections in registration order. */
+  extensions: readonly InsightsExtensionSection[]
+}
+
+/** Request of {@link InsightsDaySessionsResult}. */
+export interface InsightsDaySessionsRequest {
+  /** The `YYYY-MM-DD` UTC day to report. */
+  day: string
+  /** Exact working directory; `null` selects sessions created without one, omission reports every session. */
+  cwd?: string | null
+  /** Restricts usage to this provider route. */
+  provider?: string
+  /** Restricts usage to this model id. */
+  model?: string
+  /** Clock the price staleness is measured against; defaults to the current time. */
+  nowMs?: number
+}
+
+/** The sessions active on one UTC day. */
+export interface InsightsDaySessionsResult {
+  day: string
+  /** Sessions with at least one request on the day, in descending total tokens, then ascending session id. */
+  sessions: readonly InsightsSessionSummaryRow[]
+}
+
+/** Options of a context inspection. */
+export interface InspectContextOptions {
+  /** Most items `largestItems` returns; defaults to 10. */
+  topItemsLimit?: number
+}
+
+/** One system-prompt section on the current surface. */
+export interface ContextSystemSectionItem {
+  /** Seq of the `system/message` event carrying the section. */
+  seq: number
+  /** Registration name of the source that admitted the section, or `null` for an unattributed prompt. */
+  source: string | null
+  chars: number
+  estimatedTokens: number
+  preview: string
+}
+
+/** The estimated size of one declared tool schema. */
+export interface ContextToolSchemaItem {
+  name: string
+  estimatedTokens: number
+}
+
+/** One current surface item sized under the heuristic estimator. */
+export interface ContextSurfaceItem {
+  /** Seq of the surface event. */
+  seq: number
+  /** Turn the event was admitted in, or `null`. */
+  turn: number | null
+  /** Step the event was admitted in, or `null`. */
+  step: number | null
+  /** Tool call id of a tool result, or `null`. */
+  callId: string | null
+  kind: 'system' | 'user' | 'assistant' | 'tool-result' | 'other'
+  role: string
+  /** Tool name of a tool result, or `null`. */
+  label: string | null
+  chars: number
+  estimatedTokens: number
+  preview: string
+}
+
+/** One compaction event shadowing surface history. */
+export interface ContextCompactionItem {
+  /** Seq of the compaction event. */
+  seq: number
+  /** Event time in Unix epoch milliseconds. */
+  time: number
+  kind: 'summary' | 'prune'
+  shadowedTokens: number
+  /** Length of the summary text, or `null` for a prune. */
+  summaryChars: number | null
+  /** Provider route that wrote a summary, or `null` for a prune. */
+  provider: string | null
+  /** Model that wrote a summary, or `null` for a prune. */
+  model: string | null
+}
+
+/** Occupancy figures of one session's latest request. */
+export interface ContextPressure {
+  /** Provider-reported prompt tokens of the latest settled request, or `null` before any usage. */
+  pressureTokens: number | null
+  /** Projected prompt tokens of the next request, or `null` without a live token meter. */
+  projectedTokens: number | null
+  /** Advertised context capacity of the latest route, or `null`. */
+  contextWindow: number | null
+  /** `pressureTokens / contextWindow` as a percentage, or `null` when either figure is missing. */
+  occupancyPercent: number | null
+}
+
+/** The complete context inspection of one session. */
+export interface ContextInspectionResult {
+  sessionId: string
+  /** Provider route of the latest request header, or `null` before any request. */
+  provider: string | null
+  /** Model of the latest request header, or `null` before any request. */
+  model: string | null
+  pressure: ContextPressure
+  /** Heuristic composition of the current surface; `heuristic` is always `true`. */
+  breakdown: {
+    systemTokens: number
+    toolsTokens: number
+    messageTokens: number
+    heuristic: true
+  }
+  systemSections: readonly ContextSystemSectionItem[]
+  tools: readonly ContextToolSchemaItem[]
+  largestItems: readonly ContextSurfaceItem[]
+  compactions: readonly ContextCompactionItem[]
+  /** Contributor sections in registration order. */
+  extensions: readonly InsightsExtensionSection[]
+}
+
+/** One session of a fleet lineage tree. */
+export interface FleetAgentNode {
+  sessionId: string
+  /** Session that created this one, or `null` at the top of the visible lineage. */
+  parentSessionId: string | null
+  title: string | null
+  /** Creation time in Unix epoch milliseconds. */
+  createdAt: number
+  cwd: string | null
+  /** Whether the session is currently in `ctx.sessions`. */
+  live: boolean
+  /** Whether this node is the session the fleet was requested for. */
+  isTarget: boolean
+  tokenUsage: {
+    uncachedInputTokens: number
+    outputTokens: number
+    cacheReadTokens: number
+    cacheWriteTokens: number
+  }
+  /** `cacheReadTokens / (uncachedInputTokens + cacheReadTokens + cacheWriteTokens)`, or `null` without prompt tokens. */
+  cacheHitRate: number | null
+  contextPressure: ContextPressure
+  stats: {
+    turns: number
+    steps: number
+    llmMs: number
+    toolMs: number
+  }
+  /** Whole-ledger cost under the overrides in effect at read time. */
+  costSummary: SessionCostSummary
+  children: readonly FleetAgentNode[]
+}
+
+/** The complete lineage tree of one session and its totals. */
+export interface FleetLineageResult {
+  targetSessionId: string
+  /** The outermost known ancestor; its children chain down to the target and the target's descendants. */
+  root: FleetAgentNode
+  rollup: {
+    agentCount: number
+    liveCount: number
+    tokens: InsightsTokenTotals
+    /** Sum of every node's priced routes, or `null` when no node has a priced request. */
+    estimatedCostUsd: number | null
+    /** Requests on unpriced routes over every node. */
+    unpricedRequests: number
+    turns: number
+    steps: number
+  }
+}
+
+/** What an overview contributor sees: the request as given and the core KPIs it extends. */
+export interface InsightsOverviewContribution {
+  readonly request: InsightsOverviewRequest
+  readonly kpis: InsightsOverviewKpis
+}
+
+/** What a context contributor sees: the inspected session and its heuristic surface composition. */
+export interface InsightsContextContribution {
+  readonly sessionId: SessionId
+  readonly breakdown: ContextInspectionResult['breakdown']
+}
+
+/**
+ * A plugin extending insights results with its own sections. At least one
+ * hook is set; each hook's sections are appended in registration order.
+ */
+export interface InsightsContributor {
+  /** Stable unique id; a duplicate id is rejected. */
+  readonly id: string
+  /**
+   * Contributes sections to an overview.
+   * @param input - the overview request and its core KPIs.
+   * @returns the sections to append to `extensions`.
+   */
+  overview?(input: InsightsOverviewContribution): InsightsMaybePromise<readonly InsightsExtensionSection[]>
+  /**
+   * Contributes sections to a context inspection.
+   * @param input - the inspected session and its heuristic breakdown.
+   * @returns the sections to append to `extensions`.
+   */
+  context?(input: InsightsContextContribution): InsightsMaybePromise<readonly InsightsExtensionSection[]>
 }

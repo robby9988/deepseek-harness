@@ -1,16 +1,16 @@
 /**
  * The `sessionUsageLedger` projection unit: route tracking, settlement
  * replacement, retry slots, compaction metering, checkpoint replay, and the
- * plugin's registration lifecycle through a real projection registry.
+ * service's registration lifecycle through a real projection registry.
  */
 
 import { describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, type AssistantStreamRecord, type TokenUsage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { CompactionId } from '@deepseek-ai/dsh-compaction'
 import { RetryId } from '@deepseek-ai/dsh-llm-retry'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
   SessionId,
   SessionLogOffset,
@@ -18,14 +18,14 @@ import SessionStore, {
   canonicalHeader,
 } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
-import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import * as InsightsPlugin from '@deepseek-ai/dsh-session-insights'
+import SessionInsightsService from '@deepseek-ai/dsh-session-insights'
 import {
   classifyUtcPeakSlot,
   promptBand,
   sessionUsageLedgerProjectionDefinition,
   utcDay,
 } from '@deepseek-ai/dsh-session-insights/src/ledger-projection.ts'
+import { mount } from './harness.ts'
 
 const definition = sessionUsageLedgerProjectionDefinition
 
@@ -392,19 +392,16 @@ describe('sessionUsageLedger fold', () => {
   })
 })
 
-async function harness(withPlugin: boolean): Promise<{ ctx: Context; session: Session }> {
-  const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
-  if (withPlugin) await ctx.plugin(InsightsPlugin)
-  return { ctx, session: ctx.sessions.create(brandString<SessionId>('ledgered')) }
+async function harness(withService: boolean): Promise<{ ctx: Context; session: Session }> {
+  const { ctx } = await mount({ service: withService })
+  return { ctx, session: ctx.sessions.create(SessionId('ledgered')) }
 }
 
-describe('session-insights plugin', () => {
-  it('has no sessionUsageLedger key without the plugin, serves it once mounted, and leaves Session summaries', async () => {
+describe('session-insights service registration', () => {
+  it('has no sessionUsageLedger key without the service, serves it once mounted, and leaves Session summaries', async () => {
     const { ctx, session } = await harness(false)
     expect('sessionUsageLedger' in ctx.sessionProjections.snapshot(session).values).toBe(false)
-    await ctx.plugin(InsightsPlugin)
+    await ctx.plugin(SessionInsightsService, { path: ':memory:' })
     session.append('turn/start', { turn: 1 })
     session.append('request/context', { provider: 'mock', model: 'mock-model' })
     session.append('assistant/message', {
@@ -423,13 +420,15 @@ describe('session-insights plugin', () => {
     expect('sessionUsageLedger' in summary.values).toBe(false)
     const only = ctx.sessionProjections.snapshot(session, new Set(['sessionUsageLedger']))
     expect(only.values.sessionUsageLedger).toEqual(values.sessionUsageLedger)
+    await ctx.fiber.dispose()
   })
 
-  it('drops the key when the plugin unloads (HMR safety)', async () => {
+  it('drops the key when the service unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
-    const fiber = await ctx.plugin(InsightsPlugin)
+    const fiber = await ctx.plugin(SessionInsightsService, { path: ':memory:' })
     expect('sessionUsageLedger' in ctx.sessionProjections.snapshot(session).values).toBe(true)
     await fiber.dispose()
     expect('sessionUsageLedger' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    await ctx.fiber.dispose()
   })
 })
