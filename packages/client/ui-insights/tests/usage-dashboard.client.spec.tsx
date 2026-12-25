@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { resolveSlotLabel, type GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   InsightsOverviewRequest,
   InsightsOverviewResult,
@@ -28,13 +28,16 @@ const SID = brandString<SessionId>('usage-sess-1')
 
 function sampleOverview(overrides: Partial<InsightsOverviewResult> = {}): InsightsOverviewResult {
   return {
-    range: { fromDay: '2026-12-01', toDay: '2026-12-25' },
+    fromDay: '2026-12-01',
+    toDay: '2026-12-25',
     kpis: {
       totalTokens: 120_000,
       uncachedInputTokens: 30_000,
       outputTokens: 20_000,
       cacheReadTokens: 60_000,
       cacheWriteTokens: 10_000,
+      cacheWriteLongTokens: 0,
+      totalPromptTokens: 100_000,
       cacheHitRate: 0.6,
       estimatedCostUsd: 1.25,
       pricedRequests: 8,
@@ -53,17 +56,21 @@ function sampleOverview(overrides: Partial<InsightsOverviewResult> = {}): Insigh
       pruneCount: 2,
       shadowedTokens: 15_000,
     },
-    heatmap: [{ day: '2026-12-24', totalTokens: 60_000, costUsd: 0.75, sessionCount: 2 }],
+    heatmap: [{ day: '2026-12-24', totalTokens: 60_000, costUsd: 0.75, sessionCount: 2, requestCount: 5 }],
     dailySeries: [{
       day: '2026-12-24',
       uncachedInputTokens: 30_000,
       outputTokens: 20_000,
       cacheReadTokens: 60_000,
       cacheWriteTokens: 10_000,
+      cacheWriteLongTokens: 0,
+      totalPromptTokens: 100_000,
       totalTokens: 120_000,
       cacheHitRate: 0.6,
       costUsd: 1.25,
-      requestCount: 10,
+      requests: 10,
+      compactionCount: 1,
+      shadowedTokens: 15_000,
     }],
     byModel: [
       {
@@ -74,9 +81,11 @@ function sampleOverview(overrides: Partial<InsightsOverviewResult> = {}): Insigh
         outputTokens: 10_000,
         cacheReadTokens: 50_000,
         cacheWriteTokens: 0,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 70_000,
         cacheHitRate: 0.71,
         costUsd: 0.9,
-        requestCount: 8,
+        requests: 8,
         sourceKind: 'official-verified',
         freshness: 'stale',
         verifiedAt: '2026-10-01',
@@ -91,11 +100,13 @@ function sampleOverview(overrides: Partial<InsightsOverviewResult> = {}): Insigh
         outputTokens: 5_000,
         cacheReadTokens: 10_000,
         cacheWriteTokens: 0,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 15_000,
         cacheHitRate: 0.66,
         costUsd: 0.35,
-        requestCount: 1,
+        requests: 1,
         sourceKind: 'user-override',
-        freshness: 'override',
+        freshness: 'user-override',
       },
       {
         provider: 'acme',
@@ -105,9 +116,11 @@ function sampleOverview(overrides: Partial<InsightsOverviewResult> = {}): Insigh
         outputTokens: 5_000,
         cacheReadTokens: 0,
         cacheWriteTokens: 5_000,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 10_000,
         cacheHitRate: 0,
         costUsd: null,
-        requestCount: 1,
+        requests: 1,
         sourceKind: 'unpriced',
         freshness: 'unpriced',
       },
@@ -119,23 +132,58 @@ function sampleOverview(overrides: Partial<InsightsOverviewResult> = {}): Insigh
         outputTokens: 3_000,
         cacheReadTokens: 0,
         cacheWriteTokens: 0,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 2_000,
         cacheHitRate: 0,
         costUsd: 0.05,
-        requestCount: 1,
+        requests: 1,
         sourceKind: 'pi-ai-catalog',
-        freshness: 'fallback',
+        freshness: 'catalog-fallback',
       },
     ],
     byWorkspace: [
-      { cwd: 'C:/repo/alpha', sessionCount: 1, totalTokens: 100_000, costUsd: 1.0 },
-      { cwd: null, sessionCount: 1, totalTokens: 20_000, costUsd: 0.25 },
+      {
+        cwd: 'C:/repo/alpha',
+        sessionCount: 1,
+        requests: 8,
+        uncachedInputTokens: 25_000,
+        outputTokens: 15_000,
+        cacheReadTokens: 50_000,
+        cacheWriteTokens: 10_000,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 85_000,
+        totalTokens: 100_000,
+        cacheHitRate: 0.58,
+        costUsd: 1.0,
+      },
+      {
+        cwd: null,
+        sessionCount: 1,
+        requests: 2,
+        uncachedInputTokens: 5_000,
+        outputTokens: 5_000,
+        cacheReadTokens: 10_000,
+        cacheWriteTokens: 0,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 15_000,
+        totalTokens: 20_000,
+        cacheHitRate: 0.66,
+        costUsd: 0.25,
+      },
     ],
     topSessions: [
       {
         sessionId: 'sess-top-1',
         title: 'Primary task',
         cwd: 'C:/repo/alpha',
+        createdAt: 1_766_000_000_000,
         live: true,
+        uncachedInputTokens: 25_000,
+        outputTokens: 15_000,
+        cacheReadTokens: 50_000,
+        cacheWriteTokens: 10_000,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 85_000,
         totalTokens: 100_000,
         cacheHitRate: 0.7,
         costUsd: 1.0,
@@ -147,7 +195,14 @@ function sampleOverview(overrides: Partial<InsightsOverviewResult> = {}): Insigh
         sessionId: 'sess-top-2',
         title: null,
         cwd: null,
+        createdAt: 1_766_000_100_000,
         live: false,
+        uncachedInputTokens: 5_000,
+        outputTokens: 5_000,
+        cacheReadTokens: 10_000,
+        cacheWriteTokens: 0,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 15_000,
         totalTokens: 20_000,
         cacheHitRate: null,
         costUsd: null,
@@ -175,8 +230,9 @@ function sampleOverview(overrides: Partial<InsightsOverviewResult> = {}): Insigh
 const CATALOG: ModelPricingEntry[] = [
   {
     key: 'deepseek/deepseek-v4',
+    provider: 'deepseek',
+    model: 'deepseek-v4',
     sourceKind: 'official-verified',
-    freshness: 'fresh',
     rates: { input: 2, output: 8, cacheRead: 0.2, cacheWrite: 0 },
   },
 ]
@@ -192,6 +248,7 @@ describe('UsageDashboardPage', () => {
 
     const { rerender } = render(
       <UsageDashboardPage
+        {...({} as GlobalStandardProps)}
         loadOverview={loadOverview}
         loadDaySessions={vi.fn(async () => ({ day: '2026-12-24', sessions: [] }))}
         loadPricingCatalog={vi.fn(async () => CATALOG)}
@@ -256,6 +313,7 @@ describe('UsageDashboardPage', () => {
     }))
     rerender(
       <UsageDashboardPage
+        {...({} as GlobalStandardProps)}
         loadOverview={loadOverview}
         loadDaySessions={vi.fn(async () => ({ day: '2026-12-24', sessions: [] }))}
         loadPricingCatalog={vi.fn(async () => CATALOG)}
@@ -287,6 +345,7 @@ describe('UsageDashboardPage', () => {
 
     render(
       <UsageDashboardPage
+        {...({} as GlobalStandardProps)}
         loadOverview={loadOverview}
         loadDaySessions={vi.fn()}
         loadPricingCatalog={vi.fn(async () => CATALOG)}
@@ -321,6 +380,7 @@ describe('UsageDashboardPage', () => {
 
     const { unmount } = render(
       <UsageDashboardPage
+        {...({} as GlobalStandardProps)}
         loadOverview={loadOverview}
         loadDaySessions={vi.fn()}
         loadPricingCatalog={vi.fn(async () => [])}
@@ -393,13 +453,19 @@ describe('ui-insights slice 3 plugin wiring', () => {
     expect(resolveSlotLabel(panelEntry.options.label)).toBe('用量洞察')
 
     const mainEntry = ctx.slots.entriesOfSlot('main').find(entry => entry.options.key === PANEL_ID)!
-    const injected = (mainEntry.inject as () => UsageDashboardInjected)()
+    const injected = mainEntry.inject!()
     const signal = new AbortController().signal
 
-    await expect(injected.loadOverview({ range: '30d' }, signal)).resolves.toMatchObject({ kpis: { totalTokens: 120_000 } })
-    await expect(injected.loadDaySessions({ day: '2026-12-24' }, signal)).resolves.toEqual({ day: '2026-12-24', sessions: [] })
-    await expect(injected.loadPricingCatalog({ includeCatalogFallback: true })).resolves.toEqual(CATALOG)
-    await injected.savePricingOverrides!([{
+    const loadOverview = injected.loadOverview as UsageDashboardInjected['loadOverview']
+    const loadDaySessions = injected.loadDaySessions as UsageDashboardInjected['loadDaySessions']
+    const loadPricingCatalog = injected.loadPricingCatalog as UsageDashboardInjected['loadPricingCatalog']
+    const savePricingOverrides = injected.savePricingOverrides as UsageDashboardInjected['savePricingOverrides']
+    const injectedOpenSession = injected.openSession as UsageDashboardInjected['openSession']
+
+    await expect(loadOverview({ range: '30d' }, signal)).resolves.toMatchObject({ kpis: { totalTokens: 120_000 } })
+    await expect(loadDaySessions({ day: '2026-12-24' }, signal)).resolves.toEqual({ day: '2026-12-24', sessions: [] })
+    await expect(loadPricingCatalog({ includeCatalogFallback: true })).resolves.toEqual(CATALOG)
+    await savePricingOverrides!([{
       key: 'acme/x',
       rates: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.2 },
     }])
@@ -409,7 +475,7 @@ describe('ui-insights slice 3 plugin wiring', () => {
       undefined,
     )
 
-    injected.openSession!(SID)
+    injectedOpenSession!(SID)
     expect(selectPanel).toHaveBeenCalledWith(null)
     expect(openSession).toHaveBeenCalledWith(SID)
     expect(openView).toHaveBeenCalledWith(SID, 'insights', { kind: 'insights-tab', tab: 'context' })
@@ -460,7 +526,8 @@ describe('ui-insights slice 3 plugin wiring', () => {
     await fiber.await()
 
     const mainEntry = ctx.slots.entriesOfSlot('main').find(entry => entry.options.key === PANEL_ID)!
-    const injected = (mainEntry.inject as () => UsageDashboardInjected)()
+    const injectMain = mainEntry.inject as NonNullable<typeof mainEntry.inject> & (() => UsageDashboardInjected)
+    const injected = injectMain()
     expect(injected.openSession).toBeUndefined()
 
     await fiber.dispose()

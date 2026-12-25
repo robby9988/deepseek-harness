@@ -17,9 +17,10 @@ const t = makeTranslate(zh)
 const CATALOG_ROWS: ModelPricingEntry[] = [
   {
     key: 'deepseek/deepseek-v4',
+    provider: 'deepseek',
+    model: 'deepseek-v4',
     displayName: 'DeepSeek V4',
     sourceKind: 'official-verified',
-    freshness: 'fresh',
     rates: { input: 2, output: 8, cacheRead: 0.2, cacheWrite: 0 },
     offPeakRates: { input: 1, output: 4, cacheRead: 0.1, cacheWrite: 0 },
     verifiedAt: '2026-12-01',
@@ -29,8 +30,9 @@ const CATALOG_ROWS: ModelPricingEntry[] = [
   },
   {
     key: 'custom/local-model',
+    provider: 'custom',
+    model: 'local-model',
     sourceKind: 'user-override',
-    freshness: 'override',
     rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     knownFree: true,
     updatedAt: '2026-12-10',
@@ -38,8 +40,9 @@ const CATALOG_ROWS: ModelPricingEntry[] = [
   },
   {
     key: 'vendor/fallback-model',
+    provider: 'vendor',
+    model: 'fallback-model',
     sourceKind: 'pi-ai-catalog',
-    freshness: 'fallback',
     rates: { input: 3, output: 9, cacheRead: 0.3, cacheWrite: 0.3 },
   },
 ]
@@ -165,7 +168,7 @@ describe('PricingCatalogPanel', () => {
 
     // 2. Unpriced quick-add banner pre-fills key, then cancel closes editor.
     fireEvent.click(screen.getByRole('button', { name: 'acme/unpriced-1' }))
-    expect(screen.getByLabelText('路由键（provider/model 或 model）').value).toBe('acme/unpriced-1')
+    expect(screen.getByLabelText<HTMLInputElement>('路由键（provider/model 或 model）').value).toBe('acme/unpriced-1')
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('button', { name: '取消' })).toBeNull()
 

@@ -88,7 +88,7 @@ kind: "package-reference"
 <a id="model-experience"></a>
 ## 模型体验
 
-无直接影响。所有视图与 `/context` 仅在浏览器中读取会话事件或宿主派生 projection，不注册工具、提示词段落或模型请求。
+无直接影响，因为所有视图与 `/context` 仅在浏览器中读取会话事件或宿主派生 projection，且不注册工具、提示词段落或模型请求。
 
 #### KV Cache 影响
 

@@ -43,15 +43,15 @@ describe('heatmapLevel and buildHeatmapWeeks', () => {
     expect(buildHeatmapWeeks([])).toEqual([])
     const pts: InsightsHeatmapPoint[] = [
       // 2026-01-31 is Saturday (weekday 6)
-      { day: '2026-01-31', totalTokens: 10, costUsd: 0.01, sessionCount: 1 },
+      { day: '2026-01-31', totalTokens: 10, costUsd: 0.01, sessionCount: 1, requestCount: 1 },
       // 2026-02-01 is Sunday (weekday 0) -> starts new week & new month
-      { day: '2026-02-01', totalTokens: 20, costUsd: 0.02, sessionCount: 2 },
+      { day: '2026-02-01', totalTokens: 20, costUsd: 0.02, sessionCount: 2, requestCount: 2 },
       // 2026-02-02 is Monday (weekday 1) -> same week & same month
-      { day: '2026-02-02', totalTokens: 30, costUsd: 0.03, sessionCount: 1 },
+      { day: '2026-02-02', totalTokens: 30, costUsd: 0.03, sessionCount: 1, requestCount: 1 },
       // 2026-03-01 is Sunday -> new week & new month
-      { day: '2026-03-01', totalTokens: 40, costUsd: 0.04, sessionCount: 1 },
+      { day: '2026-03-01', totalTokens: 40, costUsd: 0.04, sessionCount: 1, requestCount: 1 },
       // 2026-03-02 is Monday
-      { day: '2026-03-02', totalTokens: 50, costUsd: 0.05, sessionCount: 1 },
+      { day: '2026-03-02', totalTokens: 50, costUsd: 0.05, sessionCount: 1, requestCount: 1 },
     ]
     const weeks = buildHeatmapWeeks(pts)
     expect(weeks).toHaveLength(3)
@@ -66,9 +66,9 @@ describe('heatmapLevel and buildHeatmapWeeks', () => {
   it('keeps the first new month label when a month boundary falls mid-week', () => {
     // 2026-02-28 (Sat) is in week starting 2026-02-27 (Fri)
     const pts: InsightsHeatmapPoint[] = [
-      { day: '2026-02-27', totalTokens: 1, costUsd: null, sessionCount: 1 },
-      { day: '2026-02-28', totalTokens: 2, costUsd: null, sessionCount: 1 },
-      { day: '2026-03-02', totalTokens: 3, costUsd: null, sessionCount: 1 },
+      { day: '2026-02-27', totalTokens: 1, costUsd: null, sessionCount: 1, requestCount: 1 },
+      { day: '2026-02-28', totalTokens: 2, costUsd: null, sessionCount: 1, requestCount: 1 },
+      { day: '2026-03-02', totalTokens: 3, costUsd: null, sessionCount: 1, requestCount: 1 },
     ]
     const weeks = buildHeatmapWeeks(pts)
     expect(weeks).toHaveLength(1)
@@ -121,8 +121,9 @@ describe('parseRateInput, entryToOverride, and serializeOverrides', () => {
   it('converts and serializes both minimal and full pricing entries without undefined fields', () => {
     const minimalEntry: ModelPricingEntry = {
       key: 'acme/mini',
+      provider: 'acme',
+      model: 'mini',
       sourceKind: 'user-override',
-      freshness: 'override',
       rates: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.2 },
     }
     const minimalOverride = entryToOverride(minimalEntry)
@@ -136,8 +137,9 @@ describe('parseRateInput, entryToOverride, and serializeOverrides', () => {
 
     const fullEntry: ModelPricingEntry = {
       key: 'deepseek/v4',
+      provider: 'deepseek',
+      model: 'v4',
       sourceKind: 'user-override',
-      freshness: 'override',
       rates: { input: 2, output: 4, cacheRead: 0.2, cacheWrite: 0.4, cacheWriteLong: 0.8 },
       offPeakRates: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.2 },
       knownFree: true,

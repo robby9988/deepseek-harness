@@ -12,7 +12,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { resolveSlotLabel, type GlobalStandardProps, type SessionStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ContextInspectionResult, FleetLineageResult } from '@deepseek-ai/dsh-session-insights/client'
 import { ContextAction, type ContextActionInjected } from '../src/client/ContextAction.tsx'
@@ -92,6 +92,8 @@ describe('InsightsView and ContextAction', () => {
     const loadFleet = vi.fn(async () => emptyFleet())
 
     const baseProps = {
+      ...({} as SessionStandardProps),
+      ...({} as GlobalStandardProps),
       sessionId: SID,
       useProjection: () => undefined,
       useStats: bindSnapshotSelector(snapshotStore),
@@ -100,14 +102,15 @@ describe('InsightsView and ContextAction', () => {
       cancel: vi.fn(),
       loadOlder: vi.fn(async () => 'exhausted' as const),
       consumeOlder: vi.fn(),
-      loadImage: vi.fn(async () => null),
+      loadImage: vi.fn(async () => ''),
       loadContext,
       loadFleet,
       openSession: vi.fn(),
       inspectCall: vi.fn(),
       inspectRequest: vi.fn(),
+      openView: vi.fn(() => true),
       completeViewRequest,
-      viewRequest: undefined as { view: string; focus: { kind: 'insights-tab'; tab: 'context' | 'performance' | 'fleet' } | { kind: 'request'; turn: number; step: number } } | undefined,
+      viewRequest: null as { view: string; focus: { kind: 'insights-tab'; tab: 'context' | 'performance' | 'fleet' } | { kind: 'request'; turn: number; step: number } } | null,
       t,
     }
 
@@ -131,7 +134,7 @@ describe('InsightsView and ContextAction', () => {
   it('dismisses the context popover and opens Context Insights when ContextAction is clicked', () => {
     const onDismiss = vi.fn()
     const open = vi.fn()
-    render(<ContextAction onDismiss={onDismiss} open={open} t={t} />)
+    render(<ContextAction {...({} as SessionStandardProps)} {...({} as GlobalStandardProps)} onDismiss={onDismiss} open={open} t={t} />)
     fireEvent.click(screen.getByRole('button', { name: '深度透视上下文' }))
     expect(onDismiss).toHaveBeenCalledTimes(1)
     expect(open).toHaveBeenCalledTimes(1)
@@ -204,7 +207,8 @@ describe('ui-insights slice 2B plugin wiring', () => {
 
     // 1. conversation.view inject delegates to Remote insights and uiWorkspace.
     const viewEntry = ctx.slots.entriesOfSlot('conversation.view').find(entry => entry.options.id === 'insights')!
-    const injected = (viewEntry.inject as (id: SessionId) => InsightsViewInjected)(SID)
+    const injectView = viewEntry.inject as NonNullable<typeof viewEntry.inject> & ((id: SessionId) => InsightsViewInjected)
+    const injected = injectView(SID)
     const controller = new AbortController()
     await expect(injected.loadContext!(SID, controller.signal)).resolves.toMatchObject({ sessionId: SID })
     await expect(injected.loadFleet!(SID, controller.signal)).resolves.toMatchObject({ targetSessionId: SID })
@@ -215,7 +219,8 @@ describe('ui-insights slice 2B plugin wiring', () => {
 
     // 2. conversation.context.actions opens Insights -> Context.
     const actionEntry = ctx.slots.entriesOfSlot('conversation.context.actions').find(entry => entry.options.id === 'open-context-insights')!
-    const actionInjected = (actionEntry.inject as (id: SessionId) => ContextActionInjected)(SID)
+    const injectAction = actionEntry.inject as NonNullable<typeof actionEntry.inject> & ((id: SessionId) => ContextActionInjected)
+    const actionInjected = injectAction(SID)
     actionInjected.open()
     expect(openView).toHaveBeenCalledWith(SID, 'insights', { kind: 'insights-tab', tab: 'context' })
 

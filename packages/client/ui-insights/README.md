@@ -88,7 +88,7 @@ In the `Performance` sub-view, footer switches control the totals row, non-step 
 <a id="model-experience"></a>
 ## Model Experience
 
-None. Every view and `/context` reads Session events or host-derived projections in the browser; the package registers no tool, prompt section, or model request.
+None, as every view and `/context` reads Session events or host-derived projections in the browser and registers no tool, prompt section, or model request.
 
 #### KV Cache effect
 

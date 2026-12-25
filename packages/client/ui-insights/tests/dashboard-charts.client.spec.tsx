@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   InsightsDailyPoint,
   InsightsDaySessionsRequest,
@@ -28,7 +29,7 @@ afterEach(() => {
 
 describe('InsightsPanelIcon', () => {
   it('renders the sidebar icon SVG at the requested edge length', () => {
-    const { container } = render(<InsightsPanelIcon size={18} active={false} t={t} />)
+    const { container } = render(<InsightsPanelIcon {...({} as GlobalStandardProps)} size={18} active={false} />)
     const svg = container.querySelector('svg')
     expect(svg).not.toBeNull()
     expect(svg?.getAttribute('width')).toBe('18')
@@ -38,10 +39,10 @@ describe('InsightsPanelIcon', () => {
 
 describe('ActivityHeatmap', () => {
   const samplePoints: InsightsHeatmapPoint[] = [
-    { day: '2026-12-19', totalTokens: 0, costUsd: 0, sessionCount: 0 },
-    { day: '2026-12-20', totalTokens: 1_000, costUsd: 0.01, sessionCount: 1 },
-    { day: '2026-12-21', totalTokens: 3_000, costUsd: 0.03, sessionCount: 2 },
-    { day: '2026-12-22', totalTokens: 4_000, costUsd: 0.04, sessionCount: 1 },
+    { day: '2026-12-19', totalTokens: 0, costUsd: 0, sessionCount: 0, requestCount: 0 },
+    { day: '2026-12-20', totalTokens: 1_000, costUsd: 0.01, sessionCount: 1, requestCount: 1 },
+    { day: '2026-12-21', totalTokens: 3_000, costUsd: 0.03, sessionCount: 2, requestCount: 2 },
+    { day: '2026-12-22', totalTokens: 4_000, costUsd: 0.04, sessionCount: 1, requestCount: 1 },
   ]
 
   it('renders an empty notice when no heatmap points exist', () => {
@@ -68,7 +69,14 @@ describe('ActivityHeatmap', () => {
           sessionId: 'sess-a',
           title: 'Alpha session',
           cwd: '/repo',
+          createdAt: 1_766_000_000_000,
           live: true,
+          uncachedInputTokens: 200,
+          outputTokens: 300,
+          cacheReadTokens: 500,
+          cacheWriteTokens: 0,
+          cacheWriteLongTokens: 0,
+          totalPromptTokens: 700,
           totalTokens: 1_000,
           cacheHitRate: 0.5,
           costUsd: 0.01,
@@ -80,7 +88,14 @@ describe('ActivityHeatmap', () => {
           sessionId: 'sess-b',
           title: null,
           cwd: null,
+          createdAt: 1_766_000_100_000,
           live: false,
+          uncachedInputTokens: 300,
+          outputTokens: 200,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+          cacheWriteLongTokens: 0,
+          totalPromptTokens: 300,
           totalTokens: 500,
           cacheHitRate: null,
           costUsd: null,
@@ -222,10 +237,14 @@ describe('DailyTrendChart', () => {
           outputTokens: 0,
           cacheReadTokens: 0,
           cacheWriteTokens: 0,
+          cacheWriteLongTokens: 0,
+          totalPromptTokens: 0,
           totalTokens: 0,
           cacheHitRate: null,
           costUsd: 0,
-          requestCount: 0,
+          requests: 0,
+          compactionCount: 0,
+          shadowedTokens: 0,
         }]}
         t={t}
       />,
@@ -241,10 +260,14 @@ describe('DailyTrendChart', () => {
         outputTokens: 100,
         cacheReadTokens: 700,
         cacheWriteTokens: 0,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 900,
         totalTokens: 1_000,
         cacheHitRate: 0.7,
         costUsd: 0.02,
-        requestCount: 2,
+        requests: 2,
+        compactionCount: 0,
+        shadowedTokens: 0,
       },
       {
         day: '2026-12-21',
@@ -252,10 +275,14 @@ describe('DailyTrendChart', () => {
         outputTokens: 0,
         cacheReadTokens: 0,
         cacheWriteTokens: 200,
+        cacheWriteLongTokens: 0,
+        totalPromptTokens: 500,
         totalTokens: 500,
         cacheHitRate: null,
         costUsd: null,
-        requestCount: 1,
+        requests: 1,
+        compactionCount: 0,
+        shadowedTokens: 0,
       },
     ]
 
@@ -287,10 +314,14 @@ describe('DailyTrendChart', () => {
       outputTokens: 50,
       cacheReadTokens: 0,
       cacheWriteTokens: 0,
+      cacheWriteLongTokens: 0,
+      totalPromptTokens: 100,
       totalTokens: 150,
       cacheHitRate: null,
       costUsd: null,
-      requestCount: 1,
+      requests: 1,
+      compactionCount: 0,
+      shadowedTokens: 0,
     }))
     const { container } = render(<DailyTrendChart series={eightDays} t={t} />)
     expect(container.querySelector('path')).toBeNull()

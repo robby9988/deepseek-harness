@@ -130,7 +130,7 @@ describe('unwrapRemoteResult', () => {
 
     const failed: RemoteResult<number> = {
       ok: false,
-      error: { code: 'insights/unavailable', message: 'missing provider', details: {} },
+      error: { isDSHRemoteError: true, name: 'RemoteError', code: 'insights/unavailable', message: 'missing provider', details: {} },
     }
     await expect(unwrapRemoteResult(Promise.resolve(failed))).rejects.toMatchObject({
       message: 'missing provider',
