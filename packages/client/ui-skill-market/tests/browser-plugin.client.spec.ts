@@ -22,6 +22,25 @@ it('contributes Skills to the Plugins page, follows Host invalidations, and with
   const skillManager = {
     list: vi.fn(() => Promise.resolve({ ok: true as const, value: [] })),
     listInventory: vi.fn(() => Promise.resolve({ ok: true as const, value: { managed: [], external: [] } })),
+    getGovernance: vi.fn(() => Promise.resolve({
+      ok: true as const,
+      value: {
+        generatedAt: 1,
+        staleAfterDays: 30,
+        budget: {
+          activeModelSkillCount: 0,
+          totalInstalledCount: 0,
+          totalCatalogChars: 0,
+          estimatedTokens: 0,
+          budgetTokens: 2000,
+          ratio: 0,
+          status: 'healthy' as const,
+        },
+        usage: {},
+        overlaps: [],
+        recommendations: [],
+      },
+    })),
     installSkill: vi.fn(),
     previewDiff: vi.fn(),
     previewFile: vi.fn(),

@@ -9,8 +9,8 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  InstalledSkillEntry, SkillFileDiff, SkillFilePreview, SkillMarketInspection, SkillMarketSourceKind,
-  SkillMarketSourceSummary, SkillScope,
+  InstalledSkillEntry, SkillCatalogBudget, SkillFileDiff, SkillFilePreview, SkillGovernanceRecommendation,
+  SkillMarketInspection, SkillMarketSourceKind, SkillMarketSourceSummary, SkillScope, SkillUsageStats,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import {
   skillKey, type InstalledDetailState, type SkillDetailTab, type SkillInspectionState, type SkillListingState,
@@ -88,6 +88,116 @@ function sourceDisplayTitle(source: SkillMarketSourceSummary): string {
   return source.title ?? source.id
 }
 
+function budgetStatusMeta(status: SkillCatalogBudget['status']): {
+  readonly tone: TagTone
+  readonly labelKey: 'budgetHealthy' | 'budgetElevated' | 'budgetOverBudget'
+  readonly fillClass: string
+} {
+  switch (status) {
+    case 'healthy': return { tone: 'success', labelKey: 'budgetHealthy', fillClass: css.meterFillHealthy as string }
+    case 'elevated': return { tone: 'warning', labelKey: 'budgetElevated', fillClass: css.meterFillElevated as string }
+    case 'over-budget': return { tone: 'danger', labelKey: 'budgetOverBudget', fillClass: css.meterFillOverBudget as string }
+  }
+}
+
+function usageMetaText(usage: Readonly<Record<string, SkillUsageStats>>, name: string, t: Translate): string {
+  const stats = usage[name]
+  return stats !== undefined && stats.totalCount > 0
+    ? t('usageHitCount', { count: String(stats.totalCount) })
+    : t('usageNeverTriggered')
+}
+
+function CatalogBudgetBar({ budget, t }: {
+  readonly budget: SkillCatalogBudget
+  readonly t: Translate
+}): ReactNode {
+  const meta = budgetStatusMeta(budget.status)
+  const percent = Math.min(100, Math.round(budget.ratio * 100))
+  return (
+    <section className={css.budgetBar} data-skill-budget-bar={budget.status}>
+      <div className={css.budgetHead}>
+        <div className={css.titleRow}>
+          <h4 className={css.governanceTitle}>{t('budgetTitle')}</h4>
+          <Tag tone={meta.tone}>{t(meta.labelKey)}</Tag>
+        </div>
+        <div className={css.budgetStats}>
+          <span>{t('budgetActiveCount', { count: String(budget.activeModelSkillCount) })}</span>
+          <span>{t('budgetTokenUsage', { used: String(budget.estimatedTokens), limit: String(budget.budgetTokens) })}</span>
+        </div>
+      </div>
+      <div
+        className={css.meterTrack}
+        role="progressbar"
+        aria-label={t('budgetTitle')}
+        aria-valuemin={0}
+        aria-valuemax={budget.budgetTokens}
+        aria-valuenow={budget.estimatedTokens}
+      >
+        <div className={meta.fillClass} style={{ width: `${String(percent)}%` }} />
+      </div>
+    </section>
+  )
+}
+
+function GovernancePanel({ recommendations, busyIds, t, onApply }: {
+  readonly recommendations: readonly SkillGovernanceRecommendation[]
+  readonly busyIds: readonly string[]
+  readonly t: Translate
+  readonly onApply: SkillMarketActions['applyRecommendation']
+}): ReactNode {
+  const [expanded, setExpanded] = useState(true)
+  return (
+    <section className={css.governancePanel} data-skill-governance-panel>
+      <div className={css.governanceHead}>
+        <h4 className={css.governanceTitle}>{t('governanceTitle', { count: String(recommendations.length) })}</h4>
+        <Button variant="ghost" size="sm" onClick={() => { setExpanded(open => !open) }}>
+          {t(expanded ? 'governanceCollapse' : 'governanceExpand')}
+        </Button>
+      </div>
+      {!expanded ? null : (
+        <ul className={css.governanceList}>
+          {recommendations.map((rec) => {
+            const busy = busyIds.includes(rec.id)
+            const badge = rec.kind === 'demote-stale'
+              ? { tone: 'warning' as const, text: t('governanceStaleBadge') }
+              : rec.kind === 'resolve-overlap'
+                ? { tone: 'warning' as const, text: t('governanceOverlapBadge', { pct: String(Math.round((rec.similarity ?? 0) * 100)) }) }
+                : { tone: 'info' as const, text: t('governanceShadowBadge') }
+            const detail = rec.kind === 'demote-stale'
+              ? t('governanceStaleDetail', { days: String(rec.daysUnused ?? 0) })
+              : rec.kind === 'resolve-overlap'
+                ? t('governanceOverlapDetail', { other: rec.relatedSkillName ?? '', terms: (rec.sharedTerms ?? []).join(', ') })
+                : t('governanceShadowDetail', { scopes: (rec.scopes ?? []).join(' / ') })
+            return (
+              <li key={rec.id} className={css.governanceRow} data-governance-rec={rec.kind}>
+                <div className={css.main}>
+                  <div className={css.titleRow}>
+                    <span className={css.strong}>{rec.skillName}</span>
+                    <Tag tone={badge.tone}>{badge.text}</Tag>
+                  </div>
+                  <p className={css.meta}>{detail}</p>
+                </div>
+                <div className={css.governanceActions}>
+                  {rec.kind === 'resolve-shadow' ? null : (
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => { onApply(rec, 'demote-to-manual') }}>
+                      {t('governanceDemoteAction')}
+                    </Button>
+                  )}
+                  {rec.kind === 'resolve-overlap' ? null : (
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => { onApply(rec, 'disable') }}>
+                      {t('governanceDisableAction')}
+                    </Button>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 function NoticeBanner({ notice, t, onDismiss }: {
   readonly notice: SkillMarketNotice
   readonly t: Translate
@@ -100,7 +210,9 @@ function NoticeBanner({ notice, t, onDismiss }: {
       ? t('rolledBackNotice', { name: notice.name, snapshot: notice.snapshot })
       : notice.kind === 'uninstalled'
         ? t('uninstalledNotice', { name: notice.name })
-        : t('actionFailed', { reason: notice.reason })
+        : notice.kind === 'governance-applied'
+          ? t(notice.mode === 'demote-to-manual' ? 'governanceAppliedDemote' : 'governanceAppliedDisable', { name: notice.name })
+          : t('actionFailed', { reason: notice.reason })
   return (
     <div className={isError ? css.dangerNotice : css.successNotice} role="status" data-skill-notice={notice.kind}>
       <div className={css.noticeMain}>
@@ -893,6 +1005,16 @@ export function SkillMarketSection(props: SkillMarketSectionProps): ReactNode {
                 </div>
               ) : (
                 <>
+                  {state.governance === null ? null : <CatalogBudgetBar budget={state.governance.budget} t={t} />}
+                  {state.governance === null || state.governance.recommendations.length === 0 ? null : (
+                    <GovernancePanel
+                      recommendations={state.governance.recommendations}
+                      busyIds={state.busyRecommendationIds}
+                      t={t}
+                      onApply={props.applyRecommendation}
+                    />
+                  )}
+
                   {state.installed.length === 0 ? null : (
                     <section className={css.groupSection} data-managed-skills-section>
                       <h4 className={css.sectionTitle}>{t('managedSectionTitle')}</h4>
@@ -925,6 +1047,7 @@ export function SkillMarketSection(props: SkillMarketSectionProps): ReactNode {
                                 <p className={css.description}>{entry.description}</p>
                                 <p className={css.meta}>
                                   {entry.lock?.source ?? entry.path ?? entry.scope}
+                                  {state.governance === null ? null : ` · ${usageMetaText(state.governance.usage, entry.name, t)}`}
                                 </p>
                               </div>
                               <div className={css.cardEnd}>
@@ -978,7 +1101,10 @@ export function SkillMarketSection(props: SkillMarketSectionProps): ReactNode {
                                     )}
                                   </div>
                                   <p className={css.description}>{entry.description}</p>
-                                  <p className={css.meta}>{entry.path ?? entry.provider}</p>
+                                  <p className={css.meta}>
+                                    {entry.path ?? entry.provider}
+                                    {state.governance === null ? null : ` · ${usageMetaText(state.governance.usage, entry.name, t)}`}
+                                  </p>
                                 </div>
                                 <div className={css.cardEnd}>
                                   <Button

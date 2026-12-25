@@ -3,7 +3,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
   ExternalSkillEntry, InstalledSkillAuditResult, InstalledSkillEntry, RemoteFailure, SkillFilePreview,
-  SkillMarketEntry, SkillMarketInspection, SkillMarketSearchResult, SkillMarketSourceSummary,
+  SkillGovernanceRecommendation, SkillGovernanceReport, SkillMarketEntry, SkillMarketInspection,
+  SkillMarketSearchResult, SkillMarketSourceSummary,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
@@ -124,9 +125,36 @@ function fail(code: RemoteFailure['code'], message: string): { readonly ok: fals
   return { ok: false, error: { code, message, details: {} } as RemoteFailure }
 }
 
+const GOVERNANCE_REPORT: SkillGovernanceReport = {
+  generatedAt: 1000,
+  staleAfterDays: 30,
+  budget: {
+    activeModelSkillCount: 1,
+    totalInstalledCount: 3,
+    totalCatalogChars: 64,
+    estimatedTokens: 16,
+    budgetTokens: 2000,
+    ratio: 0.008,
+    status: 'healthy',
+  },
+  usage: {
+    alpha: { totalCount: 3, modelCount: 2, manualCount: 1, lastUsedAt: 900, sessionCount: 1 },
+  },
+  overlaps: [],
+  recommendations: [{
+    id: 'demote-stale:managed:user:alpha',
+    kind: 'demote-stale',
+    skillName: 'alpha',
+    targetKind: 'managed',
+    scope: 'user',
+    daysUnused: 45,
+    suggestedAction: 'demote-to-manual',
+  }],
+}
+
 function createHarness(overrides: {
   skillMarket?: Partial<Record<'listSources' | 'search' | 'inspect' | 'installSkill' | 'setSources', ReturnType<typeof vi.fn>>>
-  skillManager?: Partial<Record<'listInventory' | 'previewFile' | 'auditInstalled' | 'rollback' | 'setPolicy' | 'setExternalPolicy' | 'auditExternal' | 'uninstall', ReturnType<typeof vi.fn>>>
+  skillManager?: Partial<Record<'listInventory' | 'getGovernance' | 'previewFile' | 'auditInstalled' | 'rollback' | 'setPolicy' | 'setExternalPolicy' | 'auditExternal' | 'uninstall', ReturnType<typeof vi.fn>>>
 } = {}) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
@@ -159,6 +187,10 @@ function createHarness(overrides: {
     listInventory: vi.fn(async () => ({
       ok: true as const,
       value: { managed: [INSTALLED_ALPHA, INSTALLED_WORKSPACE], external: [EXTERNAL_PATHFINDER] },
+    })),
+    getGovernance: vi.fn(async () => ({
+      ok: true as const,
+      value: GOVERNANCE_REPORT,
     })),
     previewFile: vi.fn(async ({ path }: { path: string }): Promise<{ ok: true; value: SkillFilePreview }> => ({
       ok: true,
@@ -788,5 +820,79 @@ describe('SkillMarketController', () => {
     resolvePolicy({ ok: true, value: { ...INSTALLED_ALPHA, enabled: false } })
     await Promise.resolve()
     expect(face.hooks.skillMarket.getSnapshot().busyPolicyKeys).toHaveLength(1)
+  })
+
+  it('loads governance gracefully on failure and applies managed/external recommendations with guards', async () => {
+    // Governance failure keeps inventory ready with governance: null.
+    const failedGov = createHarness({
+      skillManager: { getGovernance: vi.fn(async () => fail('skill-manager/operation-failed', 'unavailable')) },
+    })
+    failedGov.face.ensure()
+    await vi.waitFor(() => { expect(failedGov.face.hooks.skillMarket.getSnapshot().installedStatus).toBe('ready') })
+    expect(failedGov.face.hooks.skillMarket.getSnapshot().governance).toBeNull()
+
+    const { controller, face, skillManager } = createHarness()
+    face.ensure()
+    await vi.waitFor(() => { expect(face.hooks.skillMarket.getSnapshot().governance).toEqual(GOVERNANCE_REPORT) })
+
+    const managedRec: SkillGovernanceRecommendation = {
+      id: 'rec-ws',
+      kind: 'demote-stale',
+      skillName: 'ws-skill',
+      targetKind: 'managed',
+      scope: 'workspace',
+      workspacePath: 'C:\\proj',
+      daysUnused: 40,
+      suggestedAction: 'demote-to-manual',
+    }
+    face.applyRecommendation(managedRec, 'demote-to-manual')
+    await vi.waitFor(() => {
+      expect(face.hooks.skillMarket.getSnapshot().notice).toEqual({
+        kind: 'governance-applied', name: 'ws-skill', mode: 'demote-to-manual',
+      })
+    })
+    expect(skillManager.setPolicy).toHaveBeenCalledWith({
+      name: 'ws-skill', scope: 'workspace', workspacePath: 'C:\\proj', enabled: true, modelInvocable: false,
+    })
+
+    // Managed recommendation without explicit scope defaults to user, and error path surfaces notice.
+    skillManager.setPolicy.mockResolvedValueOnce(fail('skill-manager/operation-failed', 'denied'))
+    face.applyRecommendation({
+      id: 'rec-default', kind: 'resolve-shadow', skillName: 'alpha', targetKind: 'managed', suggestedAction: 'disable',
+    }, 'disable')
+    await vi.waitFor(() => {
+      expect(face.hooks.skillMarket.getSnapshot().notice).toEqual({ kind: 'error', reason: 'denied' })
+    })
+    expect(skillManager.setPolicy).toHaveBeenLastCalledWith({
+      name: 'alpha', scope: 'user', enabled: false, modelInvocable: false,
+    })
+
+    // External recommendation with workspacePath.
+    face.applyRecommendation({
+      id: 'rec-ext', kind: 'resolve-overlap', skillName: 'pathfinder', targetKind: 'external',
+      workspacePath: 'C:\\proj', suggestedAction: 'demote-to-manual',
+    }, 'disable')
+    await vi.waitFor(() => {
+      expect(face.hooks.skillMarket.getSnapshot().notice).toEqual({
+        kind: 'governance-applied', name: 'pathfinder', mode: 'disable',
+      })
+    })
+    expect(skillManager.setExternalPolicy).toHaveBeenCalledWith({
+      name: 'pathfinder', workspacePath: 'C:\\proj', enabled: false, modelInvocable: false,
+    })
+
+    // Concurrent duplicate recommendation id is ignored, and disposal suppresses late settlement.
+    let resolveExt!: (v: { ok: true; value: ExternalSkillEntry }) => void
+    skillManager.setExternalPolicy.mockImplementationOnce(() => new Promise((r) => { resolveExt = r }))
+    const extRec: SkillGovernanceRecommendation = {
+      id: 'rec-inflight', kind: 'demote-stale', skillName: 'pathfinder', targetKind: 'external', suggestedAction: 'demote-to-manual',
+    }
+    face.applyRecommendation(extRec, 'demote-to-manual')
+    face.applyRecommendation(extRec, 'disable')
+    expect(skillManager.setExternalPolicy).toHaveBeenCalledTimes(2)
+    controller.dispose()
+    resolveExt({ ok: true, value: EXTERNAL_PATHFINDER })
+    await Promise.resolve()
+    expect(face.hooks.skillMarket.getSnapshot().busyRecommendationIds).toContain('rec-inflight')
   })
 })

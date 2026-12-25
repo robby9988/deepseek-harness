@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`ui-skill-market` 通过 [`ui-plugin-manager`](../ui-plugin-manager/README.zh.md) 声明的 `plugins.tab` 槽位，为**插件**页面贡献**技能**标签页。用户可在只读技能发现（默认启用 `skills.sh` 并逐源隔离错误）与跨用户、工作区和会话作用域的受管技能管理之间切换。点击任意发现条目将打开四标签审查视图，涵盖概览 Markdown、有界源码文件预览、带琥珀色风险确认或二进制硬拦截的本地确定性安全审计以及更新前文件差异；已安装技能提供启用与模型自动调用开关、实时完整性校验、快照回滚与卸载确认。
+`ui-skill-market` 通过 [`ui-plugin-manager`](../ui-plugin-manager/README.zh.md) 为**插件**页面贡献**技能**标签页。用户可在只读技能发现（默认启用 `skills.sh` 并逐源隔离错误）与统一技能治理（覆盖受管、本地与内置技能）之间切换。点击发现条目将打开四标签审查视图：概览 Markdown、有界文件预览、带风险确认或二进制硬拦截的本地确定性安全审计以及更新前差异。已安装视图展示模型目录预算条、熵减与冲突治理建议、命中次数、启用与自动调用开关、完整性审计、快照回滚与卸载。
 
 ## 目录
 
@@ -28,7 +28,7 @@ kind: "package-reference"
 
 - **发现技能**在选定来源上执行只读搜索，不写盘且不执行脚本。单个来源失败仅影响当前来源并提供重试，其余来源不受影响；**管理技能来源…** 通过 `skillMarket.setSources` 增删 `skills-sh`、`github`、`well-known` 或 `dsh-index` 来源。
 - **安装前审查**在内存中读取有界文件并展示四个标签页：**概览**（`SKILL.md` 渲染、来源元数据以及作用域与 `modelInvocable` 选项）、**文件与源码**（有界文本预览与伴随脚本/拦截二进制徽标）、**安全审计**（本地 `skill-audit` 摘要、带行号与文件跳转的风险项、含脚本或告警时的琥珀色确认流以及违禁二进制硬拦截）与**版本与变更**（相对目标作用域已安装副本的更新前文件差异）。
-- **已安装**通过 `skillManager.list` 列出受管技能，提供内联**启用**与**模型自动调用**开关、文件预览、`skills-lock.json` 实时完整性校验、快照回滚以及卸载确认。
+- **已安装**同时加载 `skillManager.listInventory` 与 `skillManager.getGovernance`，展示模型目录预算条、可折叠的长期未用/描述重叠/多作用域遮蔽治理建议（支持一键**转为仅手动 /skill** 与**停用**）、技能命中次数、受管与外部技能的内联**启用**与**模型自动调用**开关、文件预览、`skills-lock.json` 实时完整性校验、快照回滚以及卸载确认。
 
 -----
 
@@ -57,7 +57,7 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **已安装列表仅含受管技能**——仅由 `dsh-skill-filesystem` 发现、没有 `skill-manager` 记录的本地目录技能不会在此提供回滚或卸载操作。
+- **外部技能磁盘只读**——经 `ctx.skills` 发现的本地与内置技能支持策略开关、命中统计与只读审计；回滚与卸载仅适用于经 `skill-manager` 安装的受管技能。
 - **纯 Markdown 预览**——`SKILL.md` 预览通过带 `omitHtml` 的 `MarkdownText` 渲染并省略原始 HTML。
 
 <a id="dev-note"></a>

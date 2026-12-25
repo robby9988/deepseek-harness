@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`ui-skill-market` contributes the **Skills** tab to the **Plugins** page through the `plugins.tab` slot declared by [`ui-plugin-manager`](../ui-plugin-manager/README.md). Users switch between read-only discovery across configured skill sources (defaulting to `skills.sh` with per-source error isolation) and managed skill controls across user, workspace, and session scopes. Selecting any discovered skill opens a four-tab inspection view covering overview Markdown, bounded file previews, deterministic local security audit findings with amber risk confirmation or binary hard blocks, and pre-update file diffs; installed skills expose enablement and model auto-invoke switches, live integrity audits, snapshot rollback, and uninstall.
+`ui-skill-market` contributes the **Skills** tab to the **Plugins** page via [`ui-plugin-manager`](../ui-plugin-manager/README.md). Users switch between read-only discovery across configured sources (defaulting to `skills.sh` with per-source error isolation) and unified governance across managed, local, and bundled skills. Selecting a discovered skill opens four inspection tabs: overview Markdown, bounded file previews, deterministic local security audit findings with risk confirmation or binary hard blocks, and pre-update diffs. Installed skills show a catalog token budget bar, hygiene and conflict recommendations, usage counts, enablement and auto-invoke toggles, integrity audits, snapshot rollback, and uninstall.
 
 ## Table of Contents
 
@@ -28,7 +28,7 @@ The [web-app bundle](../../bundle/web-app/README.md) mounts this package as the 
 
 - **Discover skills** searches the selected configured source without writing to disk or running scripts. Source failures stay isolated to the selected source and offer a retry button while other sources remain usable. **Manage skill sources…** adds or removes `skills-sh`, `github`, `well-known`, or `dsh-index` entries through `skillMarket.setSources`.
 - **Inspect before install** fetches bounded files in memory and renders four tabs: **Overview** (`SKILL.md` Markdown and origin metadata plus scope and `modelInvocable` controls), **Files & source** (bounded text previews with companion-script and blocked-binary badges), **Security audit** (local `skill-audit` digest, findings with line numbers and file jump, amber risk confirmation when scripts or warnings are present, and a hard block when disallowed binaries or unsafe paths appear), and **Versions & diff** (pre-update file changes against an installed copy in the selected scope).
-- **Installed** lists managed skills from `skillManager.list` with inline **Enabled** and **Model auto-invoke** toggles, file preview, live `skills-lock.json` integrity verification, snapshot rollback, and uninstall confirmation.
+- **Installed** loads `skillManager.listInventory` alongside `skillManager.getGovernance` to display the catalog token budget meter, collapsible stale/overlap/shadow governance recommendations with one-click **Switch to manual /skill** and **Disable** actions, per-skill invocation counts, inline **Enabled** and **Model auto-invoke** toggles for managed and external skills, file preview, live `skills-lock.json` integrity verification, snapshot rollback, and uninstall confirmation.
 
 -----
 
@@ -57,7 +57,7 @@ None.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Managed skills only in Installed** — directory skills discovered only by `dsh-skill-filesystem` without a `skill-manager` record are not listed for rollback or uninstall here.
+- **External skills are read-only on disk** — local and bundled skills discovered through `ctx.skills` support policy toggles, usage counts, and read-only audits, while rollback and uninstall apply only to managed skills installed through `skill-manager`.
 - **Plain Markdown previews** — `SKILL.md` previews omit raw HTML through `MarkdownText` with `omitHtml`.
 
 <a id="dev-note"></a>

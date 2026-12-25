@@ -4,8 +4,8 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
   ExternalSkillEntry, InstalledSkillAuditResult, InstalledSkillEntry, RemoteFailure, SkillFilePreview,
-  SkillMarketEntry, SkillMarketInspection, SkillMarketSearchResult, SkillMarketSourceConfig, SkillMarketSourceKind,
-  SkillMarketSourceSummary, SkillScope,
+  SkillGovernanceRecommendation, SkillGovernanceReport, SkillMarketEntry, SkillMarketInspection,
+  SkillMarketSearchResult, SkillMarketSourceConfig, SkillMarketSourceKind, SkillMarketSourceSummary, SkillScope,
 } from '@deepseek-ai/dsh-api-remotes/client'
 
 /** Sub-views inside the Skills tab on the Plugins page. */
@@ -22,6 +22,7 @@ export type SkillMarketNotice =
   | { readonly kind: 'installed'; readonly name: string }
   | { readonly kind: 'rolled-back'; readonly name: string; readonly snapshot: string }
   | { readonly kind: 'uninstalled'; readonly name: string }
+  | { readonly kind: 'governance-applied'; readonly name: string; readonly mode: 'demote-to-manual' | 'disable' }
   | { readonly kind: 'error'; readonly reason: string }
 
 /** Search state for the selected skill source. */
@@ -79,8 +80,10 @@ export interface SkillMarketState {
   readonly installedStatus: 'idle' | 'loading' | 'ready' | 'error'
   readonly installed: readonly InstalledSkillEntry[]
   readonly external: readonly ExternalSkillEntry[]
+  readonly governance: SkillGovernanceReport | null
   readonly busyPolicyKeys: readonly string[]
   readonly busyExternalNames: readonly string[]
+  readonly busyRecommendationIds: readonly string[]
   readonly auditingExternalNames: readonly string[]
   readonly externalAudits: Readonly<Record<string, InstalledSkillAuditResult>>
   readonly inspection: SkillInspectionState | null
@@ -130,6 +133,7 @@ export interface SkillMarketFace {
     patch: { readonly enabled?: boolean; readonly modelInvocable?: boolean },
   ) => void
   readonly auditExternalSkill: (entry: ExternalSkillEntry) => void
+  readonly applyRecommendation: (rec: SkillGovernanceRecommendation, mode: 'demote-to-manual' | 'disable') => void
   readonly toggleSourcesModal: () => void
   readonly editSourceDraft: (patch: Partial<SourceDraft>) => void
   readonly addSource: () => void
@@ -151,8 +155,10 @@ const INITIAL_STATE: SkillMarketState = {
   installedStatus: 'idle',
   installed: [],
   external: [],
+  governance: null,
   busyPolicyKeys: [],
   busyExternalNames: [],
+  busyRecommendationIds: [],
   auditingExternalNames: [],
   externalAudits: {},
   inspection: null,
@@ -334,6 +340,7 @@ export class SkillMarketController {
       toggleInstalledPolicy: (entry, patch) => { void this.runPolicyToggle(entry, patch) },
       toggleExternalPolicy: (entry, patch) => { void this.runExternalPolicyToggle(entry, patch) },
       auditExternalSkill: (entry) => { void this.runExternalAudit(entry) },
+      applyRecommendation: (rec, mode) => { void this.runRecommendation(rec, mode) },
       toggleSourcesModal: () => {
         const editingSources = !this.state().editingSources
         this.patch({ editingSources, sourceFailure: null })
@@ -403,7 +410,10 @@ export class SkillMarketController {
   private async loadInstalled(): Promise<void> {
     const seq = ++this.installedSeq
     if (this.state().installedStatus === 'idle') this.patch({ installedStatus: 'loading' })
-    const answer = await this.ctx.remote.skillManager.listInventory({})
+    const [answer, governanceAnswer] = await Promise.all([
+      this.ctx.remote.skillManager.listInventory({}),
+      this.ctx.remote.skillManager.getGovernance({}),
+    ])
     if (this.disposed || seq !== this.installedSeq) return
     if (!answer.ok) {
       this.patch({ installedStatus: 'error' })
@@ -420,6 +430,7 @@ export class SkillMarketController {
       installedStatus: 'ready',
       installed,
       external,
+      governance: governanceAnswer.ok ? governanceAnswer.value : null,
       installedDetail: nextDetail,
     })
   }
@@ -697,6 +708,38 @@ export class SkillMarketController {
       externalAudits: { ...this.state().externalAudits, [entry.name]: result },
       external: this.state().external.map(item => item.name === entry.name ? { ...item, lastAudit: summary } : item),
     })
+  }
+
+  private async runRecommendation(
+    rec: SkillGovernanceRecommendation,
+    mode: 'demote-to-manual' | 'disable',
+  ): Promise<void> {
+    if (this.state().busyRecommendationIds.includes(rec.id)) return
+    this.patch({ busyRecommendationIds: [...this.state().busyRecommendationIds, rec.id], notice: null })
+    const enabled = mode === 'demote-to-manual'
+    const modelInvocable = false
+    const answer = rec.targetKind === 'managed'
+      ? await this.ctx.remote.skillManager.setPolicy({
+        name: rec.skillName,
+        scope: rec.scope ?? 'user',
+        ...rec.workspacePath === undefined ? {} : { workspacePath: rec.workspacePath },
+        enabled,
+        modelInvocable,
+      })
+      : await this.ctx.remote.skillManager.setExternalPolicy({
+        name: rec.skillName,
+        ...rec.workspacePath === undefined ? {} : { workspacePath: rec.workspacePath },
+        enabled,
+        modelInvocable,
+      })
+    if (this.disposed) return
+    const busyRecommendationIds = this.state().busyRecommendationIds.filter(item => item !== rec.id)
+    if (!answer.ok) {
+      this.patch({ busyRecommendationIds, notice: { kind: 'error', reason: answer.error.message } })
+      return
+    }
+    this.patch({ busyRecommendationIds, notice: { kind: 'governance-applied', name: rec.skillName, mode } })
+    await this.loadInstalled()
   }
 
   private async runAddSource(): Promise<void> {

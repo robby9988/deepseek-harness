@@ -2,7 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
-  ExternalSkillEntry, InstalledSkillEntry, SkillMarketEntry, SkillMarketInspection, SkillMarketSourceSummary,
+  ExternalSkillEntry, InstalledSkillEntry, SkillCatalogBudget, SkillGovernanceRecommendation,
+  SkillGovernanceReport, SkillMarketEntry, SkillMarketInspection, SkillMarketSourceSummary,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -168,8 +169,10 @@ function baseState(patch: Partial<SkillMarketState> = {}): SkillMarketState {
     installedStatus: 'ready',
     installed: [INSTALLED],
     external: [],
+    governance: null,
     busyPolicyKeys: [],
     busyExternalNames: [],
+    busyRecommendationIds: [],
     auditingExternalNames: [],
     externalAudits: {},
     inspection: null,
@@ -221,6 +224,7 @@ function renderSection(initial: SkillMarketState) {
     toggleInstalledPolicy: vi.fn(),
     toggleExternalPolicy: vi.fn(),
     auditExternalSkill: vi.fn(),
+    applyRecommendation: vi.fn(),
     toggleSourcesModal: vi.fn(),
     editSourceDraft: vi.fn(),
     addSource: vi.fn(),
@@ -808,5 +812,122 @@ describe('SkillMarketSection', () => {
     expect(actions.editSourceDraft).toHaveBeenCalledWith({ url: 'https://x.example' })
     expect(actions.editSourceDraft).toHaveBeenCalledWith({ id: 'my-id' })
     expect(actions.editSourceDraft).toHaveBeenCalledWith({ title: 'My Source' })
+  })
+
+  it('renders catalog budget bar states, usage telemetry, and governance recommendations with actions', () => {
+    const budgetOf = (status: SkillCatalogBudget['status'], estimatedTokens: number): SkillCatalogBudget => ({
+      activeModelSkillCount: 2,
+      totalInstalledCount: 4,
+      totalCatalogChars: estimatedTokens * 4,
+      estimatedTokens,
+      budgetTokens: 1000,
+      ratio: estimatedTokens / 1000,
+      status,
+    })
+    const recs: SkillGovernanceRecommendation[] = [
+      {
+        id: 'stale-1',
+        kind: 'demote-stale',
+        skillName: 'alpha',
+        targetKind: 'managed',
+        scope: 'user',
+        daysUnused: 42,
+        suggestedAction: 'demote-to-manual',
+      },
+      {
+        id: 'overlap-1',
+        kind: 'resolve-overlap',
+        skillName: 'alpha',
+        relatedSkillName: 'pathfinder',
+        targetKind: 'managed',
+        scope: 'user',
+        similarity: 0.72,
+        sharedTerms: ['guide', 'review'],
+        suggestedAction: 'demote-to-manual',
+      },
+      {
+        id: 'shadow-1',
+        kind: 'resolve-shadow',
+        skillName: 'office',
+        targetKind: 'external',
+        scopes: ['workspace', 'user'],
+        suggestedAction: 'disable',
+      },
+      {
+        id: 'stale-minimal',
+        kind: 'demote-stale',
+        skillName: 'office',
+        targetKind: 'external',
+        suggestedAction: 'demote-to-manual',
+      },
+      {
+        id: 'overlap-minimal',
+        kind: 'resolve-overlap',
+        skillName: 'alpha',
+        targetKind: 'managed',
+        suggestedAction: 'demote-to-manual',
+      },
+      {
+        id: 'shadow-minimal',
+        kind: 'resolve-shadow',
+        skillName: 'alpha',
+        targetKind: 'managed',
+        suggestedAction: 'disable',
+      },
+    ]
+    const report = (status: SkillCatalogBudget['status'], tokens: number): SkillGovernanceReport => ({
+      generatedAt: 1000,
+      staleAfterDays: 30,
+      budget: budgetOf(status, tokens),
+      usage: {
+        alpha: { totalCount: 5, modelCount: 3, manualCount: 2, lastUsedAt: 999, sessionCount: 2 },
+      },
+      overlaps: [],
+      recommendations: recs,
+    })
+
+    const { actions, setState } = renderSection(baseState({
+      mode: 'installed',
+      installed: [INSTALLED],
+      external: [EXTERNAL_PACK],
+      governance: report('healthy', 400),
+      notice: { kind: 'governance-applied', name: 'alpha', mode: 'demote-to-manual' },
+    }))
+    expect(screen.getByText(en.budgetHealthy)).toBeTruthy()
+    expect(screen.getByText(/Used 5x/)).toBeTruthy()
+    expect(screen.getByText(/Never used/)).toBeTruthy()
+    expect(screen.getByText(en.governanceAppliedDemote.replace('{name}', 'alpha'))).toBeTruthy()
+
+    // Trigger demote and disable buttons.
+    const demoteButtons = screen.getAllByRole('button', { name: en.governanceDemoteAction })
+    const disableButtons = screen.getAllByRole('button', { name: en.governanceDisableAction })
+    fireEvent.click(demoteButtons[0]!)
+    fireEvent.click(disableButtons[0]!)
+    expect(actions.applyRecommendation).toHaveBeenCalledWith(recs[0], 'demote-to-manual')
+    expect(actions.applyRecommendation).toHaveBeenCalledWith(recs[0], 'disable')
+
+    // Collapse and re-expand the governance panel.
+    fireEvent.click(screen.getByRole('button', { name: en.governanceCollapse }))
+    expect(screen.queryByRole('button', { name: en.governanceDemoteAction })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.governanceExpand }))
+    expect(screen.getAllByRole('button', { name: en.governanceDemoteAction }).length).toBeGreaterThan(0)
+
+    // Elevated and over-budget states + disable confirmation notice.
+    setState(baseState({
+      mode: 'installed',
+      installed: [INSTALLED],
+      external: [EXTERNAL_PLAIN],
+      governance: report('elevated', 820),
+      notice: { kind: 'governance-applied', name: 'office', mode: 'disable' },
+    }))
+    expect(screen.getByText(en.budgetElevated)).toBeTruthy()
+    expect(screen.getByText(en.governanceAppliedDisable.replace('{name}', 'office'))).toBeTruthy()
+
+    setState(baseState({
+      mode: 'installed',
+      installed: [INSTALLED],
+      governance: report('over-budget', 1300),
+    }))
+    expect(screen.getByText(en.budgetOverBudget)).toBeTruthy()
   })
 })
