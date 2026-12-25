@@ -163,6 +163,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   typert: 'typert.md',
   typertGateway: 'typert.md',
   remoteAccess: 'typert.md',
+  a2ui: 'user-questions.md',
   userQuestions: 'user-questions.md',
   web: 'web.md',
   workflowEngine: 'workflow.md',
@@ -1482,6 +1483,15 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   SkillMarketInspection: 'skill market inspect result is owned by packages/skill/skill-market/README.md',
   SkillMarketInstallRequest: 'skill market install request is owned by packages/skill/skill-market/README.md',
   SkillMarketInstallResult: 'skill market install result is owned by packages/skill/skill-market/README.md',
+  A2UICatalogDescriptor: 'A2UI component catalog descriptor is owned by packages/interaction/a2ui/README.md',
+  A2UIProjectedSurface: 'A2UI projected surface view is owned by packages/interaction/a2ui/README.md',
+  A2UISurfaceId: 'A2UI surface identifier is owned by packages/interaction/a2ui/README.md',
+  A2UICompiledSurface: 'compiled A2UI surface state is owned by packages/util/a2ui-protocol/README.md',
+  A2UISurfaceCompileInput: 'A2UI surface compile input is owned by packages/util/a2ui-protocol/README.md',
+  A2UISurfaceUpdateInput: 'A2UI surface update input is owned by packages/util/a2ui-protocol/README.md',
+  A2UIAwaitActionResult: 'A2UI foreground wait outcome is owned by packages/interaction/a2ui/README.md',
+  A2UIDispatchActionInput: 'A2UI client action dispatch input is owned by packages/interaction/a2ui/README.md',
+  A2UIDispatchActionResult: 'A2UI client action dispatch outcome is owned by packages/interaction/a2ui/README.md',
 }
 
 /** Repository data policy consumed by the Cordis catalog projector. */

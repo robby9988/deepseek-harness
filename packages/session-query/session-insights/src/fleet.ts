@@ -160,7 +160,7 @@ async function subtree(deps: FleetDependencies, node: SessionLineageNode): Promi
   const { authorize } = deps
   const visible = authorize === undefined
     ? node.descendants
-    : node.descendants.filter(child => authorize(child.session.id))
+    : node.descendants.filter(child => authorize(child.session.header.id))
   built.children = await Promise.all(visible.map(child => subtree(deps, child)))
   return built
 }

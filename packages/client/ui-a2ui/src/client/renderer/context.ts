@@ -60,7 +60,11 @@ const FUNCTION_NAMES: ReadonlyMap<string, A2UIFunctionName> = new Map(
   [...BUILTIN_A2UI_FUNCTIONS].map(name => [name, name]),
 )
 
-/** JSON truthiness of one evaluated value, matching the protocol evaluator. */
+/**
+ * JSON truthiness of one evaluated value, matching the protocol evaluator.
+ * @param value - evaluated JSON value or undefined.
+ * @returns whether the value is truthy under A2UI expression rules.
+ */
 export function isTruthy(value: JsonValue | undefined): boolean {
   return value !== undefined && value !== null && value !== false && value !== 0 && value !== ''
 }
@@ -74,7 +78,11 @@ export function scopeOptions(ctx: A2UIRenderContext): A2UIEvaluateOptions {
   return ctx.scopePrefix === undefined ? {} : { scopePrefix: ctx.scopePrefix }
 }
 
-/** Text form of one evaluated value; a missing value reads as empty text. */
+/**
+ * Text form of one evaluated value; a missing value reads as empty text.
+ * @param value - evaluated JSON value or undefined.
+ * @returns display text representation of the value.
+ */
 export function textOf(value: JsonValue | undefined): string {
   if (value === undefined || value === null) return ''
   if (typeof value === 'string') return value
@@ -93,25 +101,49 @@ export function prop(component: A2UIFlatComponent, key: string, ctx: A2UIRenderC
   return resolveValue(component.props?.[key], ctx)
 }
 
-/** Read one prop as text. */
+/**
+ * Read one prop as text.
+ * @param component - component whose props are read.
+ * @param key - prop name.
+ * @param ctx - render context.
+ * @returns evaluated prop text, or undefined when the prop is absent.
+ */
 export function propText(component: A2UIFlatComponent, key: string, ctx: A2UIRenderContext): string | undefined {
   const value = prop(component, key, ctx)
   return value === undefined ? undefined : textOf(value)
 }
 
-/** Read one prop as a finite number. */
+/**
+ * Read one prop as a finite number.
+ * @param component - component whose props are read.
+ * @param key - prop name.
+ * @param ctx - render context.
+ * @returns finite numeric prop value, or undefined when absent or non-numeric.
+ */
 export function propNumber(component: A2UIFlatComponent, key: string, ctx: A2UIRenderContext): number | undefined {
   const value = prop(component, key, ctx)
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
-/** Read one prop as a boolean. */
+/**
+ * Read one prop as a boolean.
+ * @param component - component whose props are read.
+ * @param key - prop name.
+ * @param ctx - render context.
+ * @returns boolean prop value, or undefined when absent or non-boolean.
+ */
 export function propBoolean(component: A2UIFlatComponent, key: string, ctx: A2UIRenderContext): boolean | undefined {
   const value = prop(component, key, ctx)
   return typeof value === 'boolean' ? value : undefined
 }
 
-/** Read one prop as an array of JSON values. */
+/**
+ * Read one prop as an array of JSON values.
+ * @param component - component whose props are read.
+ * @param key - prop name.
+ * @param ctx - render context.
+ * @returns array prop value, or undefined when absent or not an array.
+ */
 export function propArray(component: A2UIFlatComponent, key: string, ctx: A2UIRenderContext): readonly JsonValue[] | undefined {
   const value = prop(component, key, ctx)
   return Array.isArray(value) ? value : undefined

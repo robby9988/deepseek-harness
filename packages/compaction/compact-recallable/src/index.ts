@@ -183,7 +183,7 @@ export class RecallableCompactionEngine extends CompactionEngine {
   }
 
   /** Register the recallable-compaction projection and automatic listeners during service init. */
-  protected override async [Service.init](): Promise<void> {
+  protected async [Service.init](): Promise<void> {
     this.recallProjection = this.ctx.sessionProjections.register(recallableCompactionProjectionDefinition)
     await this.recallProjection
     if (this.config.auto) this._registerAutomaticCompaction()

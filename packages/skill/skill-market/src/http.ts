@@ -55,7 +55,11 @@ function isPrivateIpv4(a: number, b: number): boolean {
     || (a === 192 && b === 168)
 }
 
-/** Whether a hostname or IP literal resolves to a loopback, private, link-local, or cloud metadata address. */
+/**
+ * Whether a hostname or IP literal resolves to a loopback, private, link-local, or cloud metadata address.
+ * @param rawHostname - raw hostname or bracketed IP literal from a parsed URL.
+ * @returns whether the host falls inside a private or reserved network range.
+ */
 export function isPrivateOrReservedHost(rawHostname: string): boolean {
   const host = rawHostname.toLowerCase().replace(/\.$/u, '').replace(/^\[|\]$/gu, '')
   if (PRIVATE_HOSTNAMES.some(blocked => host === blocked || host.endsWith(`.${blocked}`))) return true

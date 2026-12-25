@@ -391,6 +391,12 @@ importers:
       '@deepseek-ai/dsh-deepseek-chat-import':
         specifier: workspace:*
         version: link:../../packages/experimental/deepseek-chat-import
+      '@deepseek-ai/dsh-device-control':
+        specifier: workspace:*
+        version: link:../../packages/device-control/device-control
+      '@deepseek-ai/dsh-device-win32':
+        specifier: workspace:*
+        version: link:../../packages/device-control/device-win32
       '@deepseek-ai/dsh-experimental-auto-review':
         specifier: workspace:*
         version: link:../../packages/experimental/auto-review
@@ -544,6 +550,9 @@ importers:
       '@deepseek-ai/dsh-tool-cordis':
         specifier: workspace:*
         version: link:../../packages/extensions/tool-cordis
+      '@deepseek-ai/dsh-tool-device-control':
+        specifier: workspace:*
+        version: link:../../packages/device-control/tool-device-control
       '@deepseek-ai/dsh-tool-fs':
         specifier: workspace:*
         version: link:../../packages/fs/tool-fs
@@ -1517,6 +1526,9 @@ importers:
 
   packages/api/insights-controller:
     dependencies:
+      '@deepseek-ai/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
       zod:
         specifier: 4.6.6
         version: 4.6.6
@@ -1536,9 +1548,6 @@ importers:
       '@deepseek-ai/dsh-app-boot':
         specifier: workspace:*
         version: link:../../boot/app-boot
-      '@deepseek-ai/dsh-brand':
-        specifier: workspace:*
-        version: link:../../util/brand
       '@deepseek-ai/dsh-client-connection':
         specifier: workspace:*
         version: link:../../client/connection

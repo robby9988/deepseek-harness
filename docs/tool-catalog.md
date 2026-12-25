@@ -620,7 +620,7 @@ Source: [`packages/mcp/mcp-resources/src/tools.ts`](../packages/mcp/mcp-resource
 
 ### `render_ui`
 
-Render one interactive surface in the conversation. Use it to collect input, confirm a plan, or show structured results the user can act on. Set waitForAction to hold this call until the user triggers an action; otherwise the surface stays active and later actions reach you as user messages.
+Render one interactive surface in the conversation for rich UI such as calculators, dashboards, tables, charts, or live parameter forms. Prefer ask_user_question for short scalar clarification choices. Set waitForAction to hold this call until the user triggers an action; otherwise the surface stays active and later actions reach you as user messages.
 
 ```json
 {
@@ -713,7 +713,7 @@ Change or close a surface you already rendered. Send at least one change, or clo
     },
     "components": {
       "type": "array",
-      "description": "Components upserted by id, or the whole replacement list.",
+      "description": "Components upserted by id.",
       "items": {
         "type": "object",
         "additionalProperties": true

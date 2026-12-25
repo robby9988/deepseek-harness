@@ -666,6 +666,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'UI front ends provide the active human-answer provider; tool-ask-user pauses a tool call on the provider-neutral ask() promise.',
   },
   {
+    key: 'a2ui',
+    pkg: 'a2ui',
+    title: 'Interactive A2UI surface seam',
+    mode: 'seam',
+    consumers: ['tool-a2ui'],
+    note: 'Manages compiled interactive surfaces, durable V4 surface events, session projection state, foreground action waits, and Typert Remote action dispatch.',
+  },
+  {
     key: 'planMode',
     pkg: 'plan-mode',
     title: 'Plan collaboration state',

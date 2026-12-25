@@ -340,6 +340,7 @@ Host service that installs, verifies, toggles, and rolls back managed skills.
 
 /**
  * Persist the visibility and model-invocation override of one managed skill.
+ * Session-scoped overrides remain in memory only.
  * @param request - Location of the skill and the overrides to persist.
  * @returns The entry as it reads after the override.
  */

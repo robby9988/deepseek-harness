@@ -125,7 +125,10 @@
     "@deepseek-ai/dsh-mcp-pwsh": "workspace:*",
     "@deepseek-ai/dsh-mcp-windows-registry": "workspace:*",
     "@deepseek-ai/dsh-fs-projfs": "workspace:*",
-    "@deepseek-ai/dsh-windows-desktop": "workspace:*"
+    "@deepseek-ai/dsh-windows-desktop": "workspace:*",
+    "@deepseek-ai/dsh-device-control": "workspace:*",
+    "@deepseek-ai/dsh-device-win32": "workspace:*",
+    "@deepseek-ai/dsh-tool-device-control": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",

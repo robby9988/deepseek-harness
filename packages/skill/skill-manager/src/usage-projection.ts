@@ -33,7 +33,7 @@ export interface SkillUsageProjectionState {
   /** Per-skill usage counters keyed by validated kebab-case skill name. */
   readonly skills: Readonly<Record<string, SkillUsageEntry>>
   /** Pending `skill` tool call ids mapped to their requested skill name until `tool/result` arrives. */
-  readonly pendingCalls?: Readonly<Record<string, string>>
+  readonly pendingCalls?: Readonly<Record<string, string>> | undefined
 }
 
 /** Strict Zod schema for one per-skill usage counter record. */

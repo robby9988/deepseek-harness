@@ -12,6 +12,9 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../remote-access/tsconfig.host.json"
+    },
+    {
       "path": "../../core/session"
     },
     {
@@ -19,6 +22,9 @@
     },
     {
       "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../util/brand"
     }
   ]
 }

@@ -14,7 +14,7 @@ Each package entry labels its data with three identifiers: `inject` lists the se
 
 ## `@deepseek-ai/dsh-a2ui`
 
-- `source`: [`packages/interaction/a2ui/src/index.ts:58`](../packages/interaction/a2ui/src/index.ts)
+- `source`: [`packages/interaction/a2ui/src/index.ts:63`](../packages/interaction/a2ui/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-varying bounds of the A2UI surface seam. */
@@ -395,7 +395,7 @@ export interface SearchLimits {
   readonly maxEntries: number
   /** Search process termination grace in milliseconds. */
   readonly graceMs: number
-  /** Search deadline in milliseconds; expiry rejects rather than returning partial results. */
+  /** Search deadline in milliseconds; expiry rejects the unsorted listing and returns partial results for the sorted relisting. */
   readonly timeoutMs: number
   /** Byte cap on retained search-process stderr diagnostics. */
   readonly stderrMaxBytes: number
@@ -4516,6 +4516,8 @@ export interface Config {
   readonly overlapThreshold: number
   /** Maximum number of per-session usage rollups persisted in `state.json`. */
   readonly maxTrackedSessions: number
+  /** Optional allowlist of absolute workspace roots accepted by `workspace` scope operations. */
+  readonly allowedWorkspaceRoots?: readonly string[]
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-manager -->
@@ -4549,8 +4551,14 @@ export interface Config {
   maxPreviewFileBytes: number
   /** How long one listing or fetched tree stays usable. */
   cacheTtlMs: number
+  /** Maximum number of source listings retained in memory. */
+  maxCachedListings: number
+  /** Maximum number of fetched skill trees retained in memory. */
+  maxCachedTrees: number
   /** Hosts refused before a request is made. */
   blockedHosts: string[]
+  /** Allow loopback, private, link-local, and metadata addresses; defaults to `false`. */
+  allowPrivateHosts: boolean
 }
 
 /** One configured source as Settings or a profile file writes it. */
@@ -5483,7 +5491,7 @@ export type TokenMeterConfig = Record<string, never>
 
 - `inject`: `tools` · `a2ui`
 - `refs`: [`A2UIPlacement`](../packages/util/a2ui-protocol/src/index.ts)
-- `source`: [`packages/interaction/tool-a2ui/src/index.ts:29`](../packages/interaction/tool-a2ui/src/index.ts)
+- `source`: [`packages/interaction/tool-a2ui/src/index.ts:30`](../packages/interaction/tool-a2ui/src/index.ts)
 
 ```ts config-catalog
 /** Cordis row selecting the foreground-wait bound and the placement a call gets without one. */
@@ -5774,7 +5782,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-memory`
 
 - `inject`: `agents` · `memory` · `tools` · `systemPrompt` · `sessionProjections` · `workingDirectory`
-- `source`: [`packages/memory/tool-memory/src/index.ts:53`](../packages/memory/tool-memory/src/index.ts)
+- `source`: [`packages/memory/tool-memory/src/index.ts:54`](../packages/memory/tool-memory/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration for `@deepseek-ai/dsh-tool-memory`. */
@@ -6663,6 +6671,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-resources` | — | [`packages/client/resources/src/index.ts`](../packages/client/resources/src/index.ts) |
 | `@deepseek-ai/dsh-client-script-realm` | — | [`packages/client/script-realm/src/index.ts`](../packages/client/script-realm/src/index.ts) |
 | `@deepseek-ai/dsh-client-script-realm-iframe` | — | [`packages/client/script-realm-iframe/src/index.ts`](../packages/client/script-realm-iframe/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-a2ui` | — | [`packages/client/ui-a2ui/src/index.ts`](../packages/client/ui-a2ui/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-agent-preset` | — | [`packages/client/ui-agent-preset/src/index.ts`](../packages/client/ui-agent-preset/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-agent-team` | — | [`packages/client/ui-agent-team/src/index.ts`](../packages/client/ui-agent-team/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-approval` | — | [`packages/client/ui-approval/src/index.ts`](../packages/client/ui-approval/src/index.ts) |

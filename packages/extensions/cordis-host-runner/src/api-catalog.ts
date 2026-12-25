@@ -82,6 +82,78 @@ export interface TypeApiEntry {
 /** Every harness `ctx.<key>` service, sorted by key. */
 export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
+    key: 'a2ui',
+    summary: '`ctx.a2ui`: the surface catalog registry, the surface projection, and the surface writes.',
+    description: '`ctx.a2ui`: the surface catalog registry, the surface projection, and the surface writes.',
+    methods: [
+      {
+        signature: 'registerCatalog(descriptor: A2UICatalogDescriptor): () => Promise<void>',
+        description: 'Register one component catalog a surface may be compiled against.',
+        parameters: [{ name: 'descriptor', description: 'catalog identity and the component types it renders.' }],
+        returns: 'the disposer that removes the catalog again.',
+        throws: ['{A2UIError} `DUPLICATE_CATALOG` when the id is already registered.'],
+      },
+      {
+        signature: 'getCatalog(id: string): A2UICatalogDescriptor | undefined',
+        description: 'Read one registered catalog.',
+        parameters: [{ name: 'id', description: 'catalog identity.' }],
+        returns: 'the registered catalog, or undefined when no catalog holds that id.',
+      },
+      {
+        signature: '@Remote listCatalogs(): readonly A2UICatalogDescriptor[]',
+        description: 'List every registered catalog.',
+        parameters: [],
+        returns: 'the registered catalogs in registration order.',
+      },
+      {
+        signature: 'listSurfaces(session: Session): readonly A2UIProjectedSurface[]',
+        description: 'List every surface one Session still retains.',
+        parameters: [{ name: 'session', description: 'Session whose surfaces are read.' }],
+        returns: 'the retained surfaces in creation order.',
+      },
+      {
+        signature: 'getSurface(session: Session, surfaceId: A2UISurfaceId): A2UIProjectedSurface | undefined',
+        description: 'Read one retained surface.',
+        parameters: [{ name: 'session', description: 'Session whose surfaces are read.' }, { name: 'surfaceId', description: 'surface identity.' }],
+        returns: 'the surface, or undefined when this Session retains none by that id.',
+      },
+      {
+        signature: 'createSurface( agent: Agent, input: A2UISurfaceCompileInput, options: { callId?: ToolCallId; waitForAction?: boolean } = {}, ): A2UICompiledSurface',
+        description: 'Render one new surface in a Session.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the Session.' }, { name: 'input', description: 'surface as the model submitted it.' }, { name: 'options', description: 'tool call and foreground-wait declaration.' }],
+        returns: 'the compiled surface the Session now records.',
+        throws: ['{A2UIError} `INVALID_SURFACE` with one issue per rejected property, `SURFACE_LIMIT` when a surface id the Session does not retain would exceed the configured maximum, `CALLER_NOT_LIVE`, `DELEGATED_CALLER`, or `TURN_REQUIRED`.'],
+      },
+      {
+        signature: 'updateSurface( agent: Agent, surfaceId: A2UISurfaceId, update: A2UISurfaceUpdateInput, options: { callId?: ToolCallId } = {}, ): A2UICompiledSurface & { readonly revision: number }',
+        description: 'Apply one partial change to a rendered surface.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the Session.' }, { name: 'surfaceId', description: 'surface the change applies to.' }, { name: 'update', description: 'partial change.' }, { name: 'options', description: 'tool call that wrote the change.' }],
+        returns: 'the surface as it now stands.',
+        throws: ['{A2UIError} `SURFACE_NOT_FOUND`, `SURFACE_CLOSED`, `INVALID_SURFACE`, `CALLER_NOT_LIVE`, `DELEGATED_CALLER`, or `TURN_REQUIRED`.'],
+      },
+      {
+        signature: 'deleteSurface(agent: Agent, surfaceId: A2UISurfaceId, options: { callId?: ToolCallId; reason?: string } = {}): void',
+        description: 'Close one rendered surface and release any foreground wait on it.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the Session.' }, { name: 'surfaceId', description: 'surface being closed.' }, { name: 'options', description: 'tool call that closed the surface and the recorded reason.' }],
+        throws: ['{A2UIError} `SURFACE_NOT_FOUND`, `SURFACE_CLOSED`, `CALLER_NOT_LIVE`, `DELEGATED_CALLER`, or `TURN_REQUIRED`.'],
+      },
+      {
+        signature: 'awaitAction( agent: Agent, surfaceId: A2UISurfaceId, options: { timeoutMs?: number; signal: AbortSignal }, ): Promise<A2UIAwaitActionResult>',
+        description: 'Wait in the foreground for the user to trigger an action on one surface.\n\nA timeout leaves the surface active, so a later click still steers the action into the agent.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the Session.' }, { name: 'surfaceId', description: 'surface the wait attaches to.' }, { name: 'options', description: 'optional timeout and the caller\'s cancellation signal.' }],
+        returns: 'the dispatched action, or a pending result when the window closed. A wait this surface already holds is settled as pending and released first.',
+        throws: ['{A2UIError} `SURFACE_NOT_FOUND`, `SURFACE_CLOSED`, `CALLER_NOT_LIVE`, or `DELEGATED_CALLER`; the caller\'s abort reason when the signal aborts.'],
+      },
+      {
+        signature: '@Remote dispatchAction(agent: Agent, input: A2UIDispatchActionInput): A2UIDispatchActionResult',
+        description: 'Dispatch one user action from a rendered surface into the agent.\n\nData-model edits the user made before the action are committed to the Session log first, so the agent reads the state the user saw. A foreground wait on the surface resolves with the action; otherwise the action is steered into the running turn as a user message.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the Session.' }, { name: 'input', description: 'surface, action, and the edits the user made.' }],
+        returns: 'how the action was delivered, or why the surface refused it.',
+        throws: ['{A2UIError} `INVALID_PATCHES` when the surface cannot accept the user\'s edits or the patched data model exceeds the configured byte bound, `CALLER_NOT_LIVE`, or `DELEGATED_CALLER`.'],
+      },
+    ],
+  },
+  {
     key: 'agentDefaultModel',
     summary: 'Owns the default model selection independently of any Host or transport.',
     description: 'Owns the default model selection independently of any Host or transport. Each operation reads the owning Config references.',
@@ -1155,6 +1227,73 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Compute every currently registered header for one model request. A provider that returns `undefined` contributes nothing. A provider that throws, or returns a value other than non-empty printable ASCII without leading or trailing whitespace, is omitted from this request; the first such omission per header is logged.',
         parameters: [{ name: 'request', description: 'request identity and auxiliary purpose.' }],
         returns: 'frozen header names and values to add to the HTTP request.',
+      },
+    ],
+  },
+  {
+    key: 'deviceControl',
+    summary: 'Provider-neutral device-control gateway (`ctx.deviceControl`).',
+    description: 'Provider-neutral device-control gateway (`ctx.deviceControl`). Providers register through DeviceControlService.registerProvider; every read and write passes the privacy deny-list, and every write passes the risk gate before dispatch.',
+    methods: [
+      {
+        signature: 'registerProvider(provider: DeviceProvider): () => Promise<void>',
+        description: 'Reserve one device identity until the contribution is disposed; a second registration of the identity fails, including while the first is closing.',
+        parameters: [{ name: 'provider', description: 'provider implementation that owns its device resources.' }],
+        returns: 'the effect disposer that releases this exact registration.',
+      },
+      {
+        signature: 'listDevices(): readonly DeviceSummary[]',
+        description: 'Report every registered provider with its display name and capabilities.',
+        parameters: [],
+        returns: 'the registered devices in registration order.',
+      },
+      {
+        signature: 'advanceSteeringEpoch(agent: Agent, reason: string): SteeringEpoch',
+        description: 'Move an Agent to the next steering epoch; actions planned under earlier epochs are superseded. Providers with an `interrupt` hook stop in-flight work for the superseded epoch.',
+        parameters: [{ name: 'agent', description: 'Agent whose steering changed, such as by a new user instruction.' }, { name: 'reason', description: 'human-readable interruption reason forwarded to providers.' }],
+        returns: 'the new epoch.',
+      },
+      {
+        signature: 'currentSteeringEpoch(agent: Agent): SteeringEpoch',
+        description: 'Read an Agent\'s current steering epoch.',
+        parameters: [{ name: 'agent', description: 'Agent to read.' }],
+        returns: 'the current epoch; `0` before the first advance.',
+      },
+      {
+        signature: 'async listTargets(deviceId: DeviceId, signal: AbortSignal): Promise<readonly DeviceTarget[]>',
+        description: 'List the addressable targets of one device, omitting targets the privacy deny-list blocks.',
+        parameters: [{ name: 'deviceId', description: 'registered device.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'allowed targets in provider order.',
+      },
+      {
+        signature: 'async inspect(request: DeviceInspectRequest, signal: AbortSignal): Promise<DeviceInspectResult>',
+        description: 'Capture a UI tree snapshot after the privacy check and render it as model-visible XML.',
+        parameters: [{ name: 'request', description: 'device and target to inspect.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'the snapshot, its XML, and the rectangles to mask in any image of the target.',
+      },
+      {
+        signature: 'async capture(request: DeviceCaptureRequest, signal: AbortSignal): Promise<DeviceCaptureResult>',
+        description: 'Capture one redacted image of a target after the privacy check; the provider applies the masks.',
+        parameters: [{ name: 'request', description: 'device and target to capture.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'the persisted redacted image.',
+      },
+      {
+        signature: 'async observeShadow(request: DeviceShadowRequest, signal: AbortSignal): Promise<ShadowObservation>',
+        description: 'Observe a target without producing model-visible output; the privacy check still applies.',
+        parameters: [{ name: 'request', description: 'device and target to observe.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'the shadow observation.',
+      },
+      {
+        signature: 'pendingApprovalOf(callId: DeviceExecContext[\'callId\']): PendingApprovalContext | undefined',
+        description: 'The approval context registered for a pending high-risk action.',
+        parameters: [{ name: 'callId', description: 'tool call that requested the action.' }],
+        returns: 'the context while the action waits for a decision; `undefined` otherwise.',
+      },
+      {
+        signature: 'async act(request: DeviceActRequest, exec: DeviceExecContext): Promise<DeviceActResult>',
+        description: 'Perform one action: require mutations to be enabled, pass the privacy deny-list and the risk gate, obtain a human decision for high-risk actions, re-check the steering epoch before and after that decision, dispatch to the provider, plan L0–L3 feedback, and emit the audit record.',
+        parameters: [{ name: 'request', description: 'target, planned snapshot, action, optional baseline, optional planned steering epoch and approval preview, and explicit feedback overrides.' }, { name: 'exec', description: 'owning Agent, tool call, tool name, and caller cancellation.' }],
+        returns: 'the canonical result with the model-visible feedback XML.',
       },
     ],
   },
@@ -2416,6 +2555,48 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'A snapshot of the deployment: bots, sources, sessions, pending work and recent messages.',
         parameters: [],
         returns: 'the current status.',
+      },
+    ],
+  },
+  {
+    key: 'insightsController',
+    summary: 'Host service backing the generated `ctx.remote.insights` namespace.',
+    description: 'Host service backing the generated `ctx.remote.insights` namespace. The namespace stays registered while `ctx.sessionInsights` is absent, so a profile without the session-insights plugin answers `insights/unavailable` instead of an unknown endpoint. Every request is validated against its wire schema before the provider runs, and an aborted call never reaches the provider. The two Session-addressed reads declare the `session` resource so `remoteAccess` decides them per Session; the other three touch `global`.',
+    methods: [
+      {
+        signature: '@Remote async getOverview(request?: InsightsOverviewRequest, signal?: AbortSignal): Promise<InsightsOverviewResult>',
+        description: 'The usage and cost overview of one reporting window over the derived index.',
+        parameters: [{ name: 'request', description: 'the window, the session and route filters, and the clock; omitted reports the trailing 30 days.' }, { name: 'signal', description: 'caller lifetime; an aborted call returns no overview.' }],
+        returns: 'the overview with every contributor\'s sections appended.',
+        throws: ['RemoteError when the request is invalid, no provider is active, the index is disabled or fails, or the call aborts.'],
+      },
+      {
+        signature: '@Remote async getDaySessions(request: InsightsDaySessionsRequest, signal?: AbortSignal): Promise<InsightsDaySessionsResult>',
+        description: 'The sessions with a request on one UTC day.',
+        parameters: [{ name: 'request', description: 'the day, the session and route filters, and the clock.' }, { name: 'signal', description: 'caller lifetime; an aborted call returns no listing.' }],
+        returns: 'the day listing.',
+        throws: ['RemoteError when the day is malformed, no provider is active, the index is disabled or fails, or the call aborts.'],
+      },
+      {
+        signature: '@Remote({ resources: { session: sessionId => sessionId } }) async inspectContext(sessionId: SessionId, options?: InspectContextOptions, signal?: AbortSignal): Promise<ContextInspectionResult>',
+        description: 'Inspect the current context of one session.',
+        parameters: [{ name: 'sessionId', description: 'the live or persisted session to inspect.' }, { name: 'options', description: 'the largest-items limit; omitted applies the service default.' }, { name: 'signal', description: 'caller lifetime; an aborted call returns no inspection.' }],
+        returns: 'the inspection with every contributor\'s sections appended.',
+        throws: ['RemoteError when the id or options are invalid, the session is unknown, no provider is active, or the call aborts.'],
+      },
+      {
+        signature: '@Remote({ resources: { session: sessionId => sessionId } }) async getFleet(sessionId: SessionId, signal?: AbortSignal): Promise<FleetLineageResult>',
+        description: 'The fleet lineage of one session: the tree from its outermost known ancestor and its rollup.',
+        parameters: [{ name: 'sessionId', description: 'the session the tree is rooted around.' }, { name: 'signal', description: 'caller lifetime; an aborted call returns no lineage.' }],
+        returns: 'the lineage tree and rollup.',
+        throws: ['RemoteError when the id is invalid, the session is unknown, no provider is active, or the call aborts.'],
+      },
+      {
+        signature: '@Remote listPricingCatalog(options?: PricingCatalogListingOptions): readonly ModelPricingEntry[]',
+        description: 'The effective pricing catalog: the live user overrides first, then the verified rows, then optionally the catalog fallback rows.',
+        parameters: [{ name: 'options', description: 'extra overrides listed before the configured ones, and whether to append the catalog fallback rows.' }],
+        returns: 'the merged rows in precedence order.',
+        throws: ['RemoteError when the options are invalid or no provider is active.'],
       },
     ],
   },
@@ -3866,6 +4047,54 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'sessionInsights',
+    summary: 'The `ctx.sessionInsights` service.',
+    description: 'The `ctx.sessionInsights` service.',
+    methods: [
+      {
+        signature: 'async getOverview(request: InsightsOverviewRequest = {}): Promise<InsightsOverviewResult>',
+        description: 'The overview of one reporting window over the reconciled derived index.',
+        parameters: [{ name: 'request', description: 'the range, the session and route filters, and the clock; defaults to the trailing 30 days.' }],
+        returns: 'the overview with every contributor\'s sections appended.',
+        throws: ['{InsightsError} `INSIGHTS_SQLITE_DISABLED` under `openAt: \'never\'`; `INSIGHTS_INVALID_REQUEST` for a malformed range; `INSIGHTS_DATABASE_FAILED` when SQLite fails.'],
+      },
+      {
+        signature: 'async getDaySessions(request: InsightsDaySessionsRequest): Promise<InsightsDaySessionsResult>',
+        description: 'The sessions with a request on one UTC day.',
+        parameters: [{ name: 'request', description: 'the day, the session and route filters, and the clock.' }],
+        returns: 'the day listing.',
+        throws: ['{InsightsError} `INSIGHTS_SQLITE_DISABLED` under `openAt: \'never\'`; `INSIGHTS_INVALID_REQUEST` for a malformed day; `INSIGHTS_DATABASE_FAILED` when SQLite fails.'],
+      },
+      {
+        signature: 'async inspectContext(sessionId: SessionId, options?: InspectContextOptions): Promise<ContextInspectionResult>',
+        description: 'Inspect the context of one session.',
+        parameters: [{ name: 'sessionId', description: 'the live or persisted session to inspect.' }, { name: 'options', description: 'the largest-items limit.' }],
+        returns: 'the inspection with every contributor\'s sections appended.',
+        throws: ['{InsightsError} `INSIGHTS_SESSION_NOT_FOUND` when the session is not in the logical corpus.'],
+      },
+      {
+        signature: 'async getFleet(sessionId: SessionId): Promise<FleetLineageResult>',
+        description: 'The fleet lineage of one session.',
+        parameters: [{ name: 'sessionId', description: 'the session the tree is rooted around.' }],
+        returns: 'the tree from the outermost known ancestor and its rollup.',
+        throws: ['{InsightsError} `INSIGHTS_SESSION_NOT_FOUND` when the session is not in the logical corpus.'],
+      },
+      {
+        signature: 'listPricingCatalog(options: PricingCatalogListingOptions = {}): readonly ModelPricingEntry[]',
+        description: 'The effective pricing catalog: the configured overrides first, then the verified rows, then optionally the pi-ai rows.',
+        parameters: [{ name: 'options', description: 'extra overrides listed before the configured ones, and whether to append the catalog fallback.' }],
+        returns: 'the merged rows in precedence order.',
+      },
+      {
+        signature: 'registerContributor(contributor: InsightsContributor): () => void',
+        description: 'Register a contributor whose sections every overview and inspection appends. The registration is an effect on the calling fiber, so disposing that fiber removes the contributor; the returned disposer removes it earlier.',
+        parameters: [{ name: 'contributor', description: 'the contributor to register.' }],
+        returns: 'an idempotent disposer.',
+        throws: ['{InsightsError} `INSIGHTS_DUPLICATE_CONTRIBUTOR` when the id is already registered.'],
+      },
+    ],
+  },
+  {
     key: 'sessionPersistence',
     summary: 'Durable append-only session storage addressed through per-session handles.',
     description: 'Durable append-only session storage addressed through per-session handles.\n\nStorage semantics shared by every backend: events are contiguous from seq 0 and never rewritten; a torn physical tail is never returned to a reader and is truncated by the write path before its first append; reads validate current-format records only and refuse unknown vocabulary fail-closed. `append` persists best-effort; `flush` — per handle or service-wide — is the durability barrier.\n\nVisibility: a created session is observable through `stat`/`list`/`open` in this process from the moment `create` resolves, even while a backend defers physical materialization (a pure optimization); other processes see the session only once it materializes, and a session that never materialized before a crash never existed. `SessionHandle.flush` forces materialization.\n\nFreshness: once an `append` or `flush` resolves, reads started afterwards on this backend instance observe at least that prefix.',
@@ -4468,7 +4697,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async setPolicy(request: SkillPolicyRequest): Promise<InstalledSkillEntry>',
-        description: 'Persist the visibility and model-invocation override of one managed skill.',
+        description: 'Persist the visibility and model-invocation override of one managed skill. Session-scoped overrides remain in memory only.',
         parameters: [{ name: 'request', description: 'Location of the skill and the overrides to persist.' }],
         returns: 'The entry as it reads after the override.',
       },
@@ -6245,6 +6474,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'device-control/action',
+    mode: 'parallel',
+    signature: '\'device-control/action\'(record: DeviceActionAuditRecord): void',
+    summary: 'One device action finished through the gateway, whether approved automatically or by a human.',
+    description: 'One device action finished through the gateway, whether approved automatically or by a human. Listeners receive the durable audit record; a listener failure is logged and does not undo the action.',
+    parameters: [{ name: 'record', description: 'audit facts of the finished action.' }],
+  },
+  {
     name: 'domain/changed',
     mode: 'emit',
     signature: '\'domain/changed\'(change: DomainChanged): void',
@@ -6913,6 +7150,98 @@ export const EVENT_API: readonly EventApiEntry[] = [
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
+    name: 'A2UIAction',
+    declaration: 'export type A2UIAction = {\n    readonly kind: \'setData\';\n    readonly patches: readonly A2UILocalPatch[];\n} | {\n    readonly kind: \'event\';\n    readonly name: string;\n    readonly context?: Readonly<Record<string, A2UIDynamicValue>>;\n    readonly includePaths?: readonly string[];\n    readonly confirm?: {\n        readonly title: string;\n        readonly message: string;\n    };\n};',
+  },
+  {
+    name: 'A2UIActionRecord',
+    declaration: 'export interface A2UIActionRecord {\n    readonly actionName: string;\n    readonly sourceComponentId: string;\n    readonly context: Readonly<Record<string, JsonValue>>;\n    readonly time: number;\n}',
+  },
+  {
+    name: 'A2UIAwaitActionResult',
+    declaration: 'export type A2UIAwaitActionResult = {\n    readonly status: \'resolved\';\n    readonly action: A2UIDispatchActionInput;\n} | {\n    readonly status: \'pending\';\n};',
+  },
+  {
+    name: 'A2UICatalogDescriptor',
+    declaration: 'export interface A2UICatalogDescriptor {\n    readonly id: A2UICatalogId;\n    readonly components: readonly string[];\n    readonly description?: string;\n}',
+  },
+  {
+    name: 'A2UICatalogId',
+    declaration: 'export type A2UICatalogId = string;',
+  },
+  {
+    name: 'A2UICheckRule',
+    declaration: 'export interface A2UICheckRule {\n    readonly condition: A2UIDynamicValue;\n    readonly message: string;\n    readonly severity?: \'error\' | \'warning\';\n}',
+  },
+  {
+    name: 'A2UICompiledSurface',
+    declaration: 'export interface A2UICompiledSurface {\n    readonly surfaceId: A2UISurfaceId;\n    readonly catalogId: A2UICatalogId;\n    readonly title: string;\n    readonly placement: A2UIPlacement;\n    readonly root: A2UIComponentId;\n    readonly components: readonly A2UIFlatComponent[];\n    readonly dataModel: Readonly<Record<string, JsonValue>>;\n}',
+  },
+  {
+    name: 'A2UIComponentId',
+    declaration: 'export type A2UIComponentId = Branded<\'A2UIComponentId\'>;',
+  },
+  {
+    name: 'A2UIDataPatch',
+    declaration: 'export type A2UIDataPatch = {\n    readonly path: string;\n    readonly value: JsonValue;\n} | {\n    readonly path: string;\n    readonly remove: true;\n};',
+  },
+  {
+    name: 'A2UIDispatchActionInput',
+    declaration: 'export interface A2UIDispatchActionInput {\n    readonly surfaceId: A2UISurfaceId;\n    readonly actionName: string;\n    readonly sourceComponentId: string;\n    readonly context?: Readonly<Record<string, JsonValue>>;\n    readonly dataPatches?: readonly A2UIDataPatch[];\n}',
+  },
+  {
+    name: 'A2UIDispatchActionResult',
+    declaration: 'export type A2UIDispatchActionResult = {\n    readonly accepted: true;\n    readonly delivery: \'resolved_wait\' | \'steered\';\n} | {\n    readonly accepted: false;\n    readonly reason: \'not_found\' | \'closed\';\n};',
+  },
+  {
+    name: 'A2UIDynamicValue',
+    declaration: 'export type A2UIDynamicValue = string | number | boolean | null | {\n    readonly path: string;\n} | {\n    readonly call: A2UIFunctionName;\n    readonly args: readonly A2UIDynamicValue[];\n};',
+  },
+  {
+    name: 'A2UIFlatComponent',
+    declaration: 'export interface A2UIFlatComponent {\n    readonly id: A2UIComponentId;\n    readonly type: string;\n    readonly props?: Readonly<Record<string, JsonValue>>;\n    readonly visible?: A2UIDynamicValue;\n    readonly checks?: readonly A2UICheckRule[];\n    readonly action?: A2UIAction;\n    readonly children?: readonly A2UIComponentId[];\n}',
+  },
+  {
+    name: 'A2UIFlatComponentInput',
+    declaration: 'export interface A2UIFlatComponentInput {\n    readonly id: string;\n    readonly type: string;\n    readonly props?: Readonly<Record<string, JsonValue>>;\n    readonly visible?: A2UIDynamicValue;\n    readonly checks?: readonly A2UICheckRule[];\n    readonly action?: A2UIAction;\n    readonly children?: readonly string[];\n}',
+  },
+  {
+    name: 'A2UIFunctionName',
+    declaration: 'export type A2UIFunctionName = \'add\' | \'sub\' | \'mul\' | \'div\' | \'mod\' | \'pow\' | \'min\' | \'max\' | \'abs\' | \'round\' | \'floor\' | \'ceil\' | \'clamp\' | \'eq\' | \'neq\' | \'gt\' | \'gte\' | \'lt\' | \'lte\' | \'and\' | \'or\' | \'not\' | \'if\' | \'coalesce\' | \'concat\' | \'formatString\' | \'formatNumber\' | \'formatPercent\' | \'upper\' | \'lower\' | \'trim\' | \'contains\' | \'length\' | \'count\' | \'sum\' | \'avg\' | \'at\' | \'filterEq\' | \'filterContains\' | \'required\' | \'regex\' | \'email\' | \'range\' | \'minLength\' | \'maxLength\';',
+  },
+  {
+    name: 'A2UILocalPatch',
+    declaration: 'export interface A2UILocalPatch {\n    readonly path: string;\n    readonly value: A2UIDynamicValue;\n}',
+  },
+  {
+    name: 'A2UIPlacement',
+    declaration: 'export type A2UIPlacement = \'inline\' | \'sidebar\' | \'float\';',
+  },
+  {
+    name: 'A2UIProjectedSurface',
+    declaration: 'export interface A2UIProjectedSurface {\n    readonly surfaceId: A2UISurfaceId;\n    readonly catalogId: string;\n    readonly title: string;\n    readonly placement: A2UIPlacement;\n    readonly root: A2UIComponentId;\n    readonly components: readonly A2UIFlatComponent[];\n    readonly dataModel: Readonly<Record<string, JsonValue>>;\n    readonly status: A2UISurfaceStatus;\n    readonly turn: number;\n    readonly step: number;\n    readonly callId?: ToolCallId;\n    readonly revision: number;\n    readonly lastAction?: A2UIActionRecord;\n}',
+  },
+  {
+    name: 'A2UISurfaceCompileInput',
+    declaration: 'export interface A2UISurfaceCompileInput {\n    readonly surfaceId: string;\n    readonly catalogId?: A2UICatalogId;\n    readonly title: string;\n    readonly placement: A2UIPlacement;\n    readonly dataModel?: Readonly<Record<string, JsonValue>>;\n    readonly tree?: A2UITreeComponentInput;\n    readonly root?: string;\n    readonly components?: readonly A2UIFlatComponentInput[];\n}',
+  },
+  {
+    name: 'A2UISurfaceId',
+    declaration: 'export type A2UISurfaceId = Branded<\'A2UISurfaceId\'>;',
+  },
+  {
+    name: 'A2UISurfaceStatus',
+    declaration: 'export type A2UISurfaceStatus = \'active\' | \'awaiting_action\' | \'closed\';',
+  },
+  {
+    name: 'A2UISurfaceUpdateInput',
+    declaration: 'export interface A2UISurfaceUpdateInput {\n    readonly title?: string;\n    readonly placement?: A2UIPlacement;\n    readonly tree?: A2UITreeComponentInput;\n    readonly root?: string;\n    readonly components?: readonly A2UIFlatComponentInput[];\n    readonly replaceComponents?: boolean;\n    readonly dataPatches?: readonly A2UIDataPatch[];\n    readonly replaceDataModel?: Readonly<Record<string, JsonValue>>;\n}',
+  },
+  {
+    name: 'A2UITreeComponentInput',
+    declaration: 'export interface A2UITreeComponentInput {\n    readonly id?: string;\n    readonly type: string;\n    readonly props?: Readonly<Record<string, unknown>>;\n    readonly visible?: A2UIDynamicValue;\n    readonly checks?: readonly A2UICheckRule[];\n    readonly action?: A2UIAction;\n    readonly children?: readonly A2UITreeComponentInput[];\n}',
+  },
+  {
     name: 'AccountClientMetadata',
     declaration: 'export interface AccountClientMetadata {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
   },
@@ -6967,6 +7296,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountWallet',
     declaration: 'export interface AccountWallet {\n    readonly currency: \'CNY\' | \'USD\';\n    readonly balance: string;\n}',
+  },
+  {
+    name: 'ActionId',
+    declaration: 'export type ActionId = Branded<\'ActionId\'>;',
   },
   {
     name: 'AdapterRegistrationHandle',
@@ -7189,6 +7522,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AudioFrame {\n    readonly pcm: string;\n}',
   },
   {
+    name: 'AuditDecision',
+    declaration: 'export type AuditDecision = \'auto-low-risk\' | \'human-approved\';',
+  },
+  {
     name: 'AuthenticationProvider',
     declaration: 'export interface AuthenticationProvider {\n    authenticate(request: ConnectionTrustRequest): PeerScope | undefined;\n}',
   },
@@ -7271,6 +7608,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BashEnvVariableInfo',
     declaration: 'export interface BashEnvVariableInfo extends BashEnvVariable {\n    contributor: string;\n    key: DshEnvironmentKey;\n}',
+  },
+  {
+    name: 'BilingualText',
+    declaration: 'export interface BilingualText {\n    readonly en: string;\n    readonly zh: string;\n    readonly [locale: string]: string;\n}',
   },
   {
     name: 'BindingOrigin',
@@ -7705,8 +8046,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ContentBlockType = keyof ContentBlockMap;',
   },
   {
+    name: 'ContextCompactionItem',
+    declaration: 'export interface ContextCompactionItem {\n    seq: number;\n    time: number;\n    kind: \'summary\' | \'prune\';\n    shadowedTokens: number;\n    summaryChars: number | null;\n    provider: string | null;\n    model: string | null;\n}',
+  },
+  {
+    name: 'ContextInspectionResult',
+    declaration: 'export interface ContextInspectionResult {\n    sessionId: string;\n    provider: string | null;\n    model: string | null;\n    pressure: ContextPressure;\n    breakdown: {\n        systemTokens: number;\n        toolsTokens: number;\n        messageTokens: number;\n        heuristic: true;\n    };\n    systemSections: readonly ContextSystemSectionItem[];\n    tools: readonly ContextToolSchemaItem[];\n    largestItems: readonly ContextSurfaceItem[];\n    compactions: readonly ContextCompactionItem[];\n    extensions: readonly InsightsExtensionSection[];\n}',
+  },
+  {
+    name: 'ContextPressure',
+    declaration: 'export interface ContextPressure {\n    pressureTokens: number | null;\n    projectedTokens: number | null;\n    contextWindow: number | null;\n    occupancyPercent: number | null;\n}',
+  },
+  {
     name: 'ContextPressureProjection',
     declaration: 'export interface ContextPressureProjection {\n    pressureTokens?: number;\n    projectedTokens?: number;\n    contextWindow?: number;\n}',
+  },
+  {
+    name: 'ContextSurfaceItem',
+    declaration: 'export interface ContextSurfaceItem {\n    seq: number;\n    turn: number | null;\n    step: number | null;\n    callId: string | null;\n    kind: \'system\' | \'user\' | \'assistant\' | \'tool-result\' | \'other\';\n    role: string;\n    label: string | null;\n    chars: number;\n    estimatedTokens: number;\n    preview: string;\n}',
+  },
+  {
+    name: 'ContextSystemSectionItem',
+    declaration: 'export interface ContextSystemSectionItem {\n    seq: number;\n    source: string | null;\n    chars: number;\n    estimatedTokens: number;\n    preview: string;\n}',
+  },
+  {
+    name: 'ContextToolSchemaItem',
+    declaration: 'export interface ContextToolSchemaItem {\n    name: string;\n    estimatedTokens: number;\n}',
   },
   {
     name: 'ContinuableCreateRequest',
@@ -7953,6 +8318,82 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
   },
   {
+    name: 'DeviceAction',
+    declaration: 'export type DeviceAction = InvokeAction | SetValueAction | ToggleAction | SelectAction | ExpandCollapseAction | ScrollAction | WindowOpAction | PostClickAction | PointerClickAction | PointerDragAction | PointerScrollAction | KeyComboAction | TypeTextAction | TouchTapAction | TouchSwipeAction | TouchLongPressAction | DeviceKeyAction | LaunchAppAction;',
+  },
+  {
+    name: 'DeviceActionAuditRecord',
+    declaration: 'export interface DeviceActionAuditRecord {\n    readonly actionId: ActionId;\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n    readonly appIdentifier: string;\n    readonly actionType: DeviceAction[\'type\'];\n    readonly riskLevel: RiskLevel;\n    readonly riskRuleId: string;\n    readonly decision: AuditDecision;\n    readonly controlMode: ControlMode;\n    readonly steeringEpoch: SteeringEpoch;\n    readonly timestampMs: number;\n}',
+  },
+  {
+    name: 'DeviceActRequest',
+    declaration: 'export interface DeviceActRequest {\n    readonly deviceId: DeviceId;\n    readonly target: DeviceTarget;\n    readonly snapshotId: SnapshotId;\n    readonly action: DeviceAction;\n    readonly baseline?: UiTreeSnapshot;\n    readonly steeringEpoch?: SteeringEpoch;\n    readonly previewAttachment?: ImageAttachmentRef;\n    readonly explicitVisual?: \'auto\' | \'full\';\n    readonly explicitSom?: boolean;\n}',
+  },
+  {
+    name: 'DeviceActResult',
+    declaration: 'export interface DeviceActResult {\n    readonly actionId: ActionId;\n    readonly audit: DeviceActionAuditRecord;\n    readonly tier: FeedbackTier;\n    readonly xml: string;\n    readonly detail: string;\n    readonly postSnapshot: UiTreeSnapshot;\n    readonly treeDiff: TreeDiff;\n    readonly visual: VisualObservation;\n    readonly attachments: readonly ImageAttachmentRef[];\n}',
+  },
+  {
+    name: 'DeviceCapabilities',
+    declaration: 'export interface DeviceCapabilities {\n    readonly supportsBackgroundSemantics: boolean;\n    readonly supportsBoundedMessageFallback: boolean;\n    readonly supportsPointerFallback: boolean;\n    readonly supportsHardwareKillSwitch: boolean;\n    readonly supportsOverlayPreview: boolean;\n    readonly supportsMultiFrameBurst: boolean;\n    readonly supportsLocalOcr: boolean;\n    readonly supportsVirtualDisplay: boolean;\n    readonly supportsTouchGestures: boolean;\n}',
+  },
+  {
+    name: 'DeviceCaptureRequest',
+    declaration: 'export interface DeviceCaptureRequest {\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n}',
+  },
+  {
+    name: 'DeviceCaptureResult',
+    declaration: 'export interface DeviceCaptureResult {\n    readonly target: DeviceTarget;\n    readonly attachment: ImageAttachmentRef;\n    readonly capturedAtMs: number;\n    readonly width: number;\n    readonly height: number;\n    readonly maskedRects: readonly PhysicalRect[];\n}',
+  },
+  {
+    name: 'DeviceExecContext',
+    declaration: 'export interface DeviceExecContext {\n    readonly agent: Agent;\n    readonly callId: ToolCallId;\n    readonly toolName: string;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'DeviceId',
+    declaration: 'export type DeviceId = Branded<\'DeviceId\'>;',
+  },
+  {
+    name: 'DeviceInspectRequest',
+    declaration: 'export interface DeviceInspectRequest {\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n}',
+  },
+  {
+    name: 'DeviceInspectResult',
+    declaration: 'export interface DeviceInspectResult {\n    readonly snapshot: UiTreeSnapshot;\n    readonly xml: string;\n    readonly sensitiveMaskRects: readonly PhysicalRect[];\n}',
+  },
+  {
+    name: 'DeviceKeyAction',
+    declaration: 'export interface DeviceKeyAction {\n    readonly type: \'device_key\';\n    readonly key: string;\n}',
+  },
+  {
+    name: 'DeviceKind',
+    declaration: 'export type DeviceKind = \'windows-desktop\' | \'android\' | \'ios\';',
+  },
+  {
+    name: 'DeviceProvider',
+    declaration: 'export interface DeviceProvider {\n    readonly deviceId: DeviceId;\n    readonly displayName: string;\n    readonly capabilities: DeviceCapabilities;\n    listTargets(signal: AbortSignal): Promise<readonly DeviceTarget[]>;\n    inspectTree(request: DeviceInspectRequest, signal: AbortSignal): Promise<UiTreeSnapshot>;\n    capture(request: DeviceCaptureRequest, signal: AbortSignal): Promise<DeviceCaptureResult>;\n    act(request: DeviceProviderActRequest, signal: AbortSignal): Promise<DeviceProviderActOutcome>;\n    observeShadow(request: DeviceShadowRequest, signal: AbortSignal): Promise<ShadowObservation>;\n    interrupt?(reason: string): void;\n}',
+  },
+  {
+    name: 'DeviceProviderActOutcome',
+    declaration: 'export interface DeviceProviderActOutcome {\n    readonly detail: string;\n    readonly postSnapshot: UiTreeSnapshot;\n    readonly visual: VisualObservation;\n}',
+  },
+  {
+    name: 'DeviceProviderActRequest',
+    declaration: 'export interface DeviceProviderActRequest {\n    readonly target: DeviceTarget;\n    readonly action: DeviceAction;\n    readonly snapshotId: SnapshotId;\n}',
+  },
+  {
+    name: 'DeviceShadowRequest',
+    declaration: 'export interface DeviceShadowRequest {\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n}',
+  },
+  {
+    name: 'DeviceSummary',
+    declaration: 'export interface DeviceSummary {\n    readonly deviceId: DeviceId;\n    readonly displayName: string;\n    readonly capabilities: DeviceProvider[\'capabilities\'];\n}',
+  },
+  {
+    name: 'DeviceTarget',
+    declaration: 'export interface DeviceTarget {\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n    readonly kind: DeviceKind;\n    readonly title: string;\n    readonly appIdentifier: string;\n    readonly displayAppName: string;\n    readonly bounds: PhysicalRect;\n    readonly dpiScale: number;\n    readonly foreground: boolean;\n    readonly win32?: Win32WindowMetadata;\n    readonly mobile?: MobileAppMetadata;\n}',
+  },
+  {
     name: 'DiffCallView',
     declaration: 'export interface DiffCallView {\n    card: \'diff\';\n    title: string;\n    diffs: FileDiff[];\n    locations?: FileLocation[];\n}',
   },
@@ -8165,6 +8606,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'every\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'ExpandCollapseAction',
+    declaration: 'export interface ExpandCollapseAction {\n    readonly type: \'expand_collapse\';\n    readonly shortId: string;\n}',
+  },
+  {
     name: 'ExternalSkillAuditRequest',
     declaration: 'export type ExternalSkillAuditRequest = {\n    readonly name: string;\n    readonly workspacePath?: string;\n};',
   },
@@ -8219,6 +8664,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'FinishReasonMap',
     declaration: 'export interface FinishReasonMap {\n    \'stop\': {\n        kind: \'stop\';\n    };\n    \'tool-calls\': {\n        kind: \'tool-calls\';\n    };\n    \'max-tokens\': {\n        kind: \'max-tokens\';\n    };\n    \'aborted\': {\n        kind: \'aborted\';\n        failure: LlmFailure;\n    };\n    \'error\': {\n        kind: \'error\';\n        failure: LlmFailure;\n    };\n}',
+  },
+  {
+    name: 'FleetAgentNode',
+    declaration: 'export interface FleetAgentNode {\n    sessionId: string;\n    parentSessionId: string | null;\n    title: string | null;\n    createdAt: number;\n    cwd: string | null;\n    live: boolean;\n    isTarget: boolean;\n    tokenUsage: {\n        uncachedInputTokens: number;\n        outputTokens: number;\n        cacheReadTokens: number;\n        cacheWriteTokens: number;\n    };\n    cacheHitRate: number | null;\n    contextPressure: ContextPressure;\n    stats: {\n        turns: number;\n        steps: number;\n        llmMs: number;\n        toolMs: number;\n    };\n    costSummary: SessionCostSummary;\n    children: readonly FleetAgentNode[];\n}',
+  },
+  {
+    name: 'FleetLineageResult',
+    declaration: 'export interface FleetLineageResult {\n    targetSessionId: string;\n    root: FleetAgentNode;\n    rollup: {\n        agentCount: number;\n        liveCount: number;\n        tokens: InsightsTokenTotals;\n        estimatedCostUsd: number | null;\n        unpricedRequests: number;\n        turns: number;\n        steps: number;\n    };\n}',
   },
   {
     name: 'ForgeActionFailure',
@@ -8777,6 +9230,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
   },
   {
+    name: 'HumanReadableApprovalCopy',
+    declaration: 'export interface HumanReadableApprovalCopy {\n    readonly appSummary: BilingualText;\n    readonly actionSummary: BilingualText;\n    readonly reasonSummary: BilingualText;\n    readonly controlModeSummary: BilingualText;\n    readonly displayReason: BilingualText;\n}',
+  },
+  {
     name: 'ImActivity',
     declaration: 'export interface ImActivity {\n    session: ImSessionRecord;\n    turn: number;\n    status: \'running\' | \'done\' | \'cancelled\' | \'error\';\n    segments: readonly ImSegment[];\n    trigger?: ImMessage;\n    error?: string;\n    startedAt: number;\n    updatedAt: number;\n}',
   },
@@ -9037,6 +9494,82 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type IndexInjectionPlacement = \'head\' | \'body\';',
   },
   {
+    name: 'InsightsContextContribution',
+    declaration: 'export interface InsightsContextContribution {\n    readonly sessionId: SessionId;\n    readonly breakdown: ContextInspectionResult[\'breakdown\'];\n}',
+  },
+  {
+    name: 'InsightsContributor',
+    declaration: 'export interface InsightsContributor {\n    readonly id: string;\n    overview?(input: InsightsOverviewContribution): InsightsMaybePromise<readonly InsightsExtensionSection[]>;\n    context?(input: InsightsContextContribution): InsightsMaybePromise<readonly InsightsExtensionSection[]>;\n}',
+  },
+  {
+    name: 'InsightsDailyPoint',
+    declaration: 'export interface InsightsDailyPoint extends InsightsTokenTotals {\n    day: string;\n    costUsd: number | null;\n    requests: number;\n    compactionCount: number;\n    shadowedTokens: number;\n}',
+  },
+  {
+    name: 'InsightsDateRange',
+    declaration: 'export type InsightsDateRange = \'7d\' | \'30d\' | \'90d\' | \'365d\' | \'all\' | {\n    readonly fromDay: string;\n    readonly toDay: string;\n};',
+  },
+  {
+    name: 'InsightsDaySessionsRequest',
+    declaration: 'export interface InsightsDaySessionsRequest {\n    day: string;\n    cwd?: string | null;\n    provider?: string;\n    model?: string;\n    nowMs?: number;\n}',
+  },
+  {
+    name: 'InsightsDaySessionsResult',
+    declaration: 'export interface InsightsDaySessionsResult {\n    day: string;\n    sessions: readonly InsightsSessionSummaryRow[];\n}',
+  },
+  {
+    name: 'InsightsExtensionMetric',
+    declaration: 'export interface InsightsExtensionMetric {\n    key: string;\n    label: string;\n    value: string;\n    detail?: string;\n    tone?: \'neutral\' | \'positive\' | \'warning\';\n}',
+  },
+  {
+    name: 'InsightsExtensionSection',
+    declaration: 'export interface InsightsExtensionSection {\n    id: string;\n    title: string;\n    metrics: readonly InsightsExtensionMetric[];\n}',
+  },
+  {
+    name: 'InsightsHeatmapPoint',
+    declaration: 'export interface InsightsHeatmapPoint {\n    day: string;\n    totalTokens: number;\n    costUsd: number | null;\n    sessionCount: number;\n    requestCount: number;\n}',
+  },
+  {
+    name: 'InsightsMaybePromise',
+    declaration: 'export type InsightsMaybePromise<T> = T | Promise<T>;',
+  },
+  {
+    name: 'InsightsModelBreakdown',
+    declaration: 'export interface InsightsModelBreakdown extends InsightsTokenTotals {\n    provider: string;\n    model: string;\n    requests: number;\n    costUsd: number | null;\n    sourceKind: PricingSourceKind;\n    freshness: PricingFreshness;\n    sourceUrl?: string;\n    verifiedAt?: string;\n    upcomingChange?: ScheduledPriceChange;\n}',
+  },
+  {
+    name: 'InsightsOverviewContribution',
+    declaration: 'export interface InsightsOverviewContribution {\n    readonly request: InsightsOverviewRequest;\n    readonly kpis: InsightsOverviewKpis;\n}',
+  },
+  {
+    name: 'InsightsOverviewKpis',
+    declaration: 'export interface InsightsOverviewKpis extends InsightsTokenTotals {\n    estimatedCostUsd: number | null;\n    pricedRequests: number;\n    unpricedRequests: number;\n    unpricedModels: readonly string[];\n    activeDays: number;\n    currentStreak: number;\n    longestStreak: number;\n    sessionCount: number;\n    requestCount: number;\n    turns: number;\n    steps: number;\n    avgTtftMs: number | null;\n    avgTps: number | null;\n    compactionCount: number;\n    pruneCount: number;\n    shadowedTokens: number;\n}',
+  },
+  {
+    name: 'InsightsOverviewRequest',
+    declaration: 'export interface InsightsOverviewRequest {\n    range?: InsightsDateRange;\n    cwd?: string | null;\n    provider?: string;\n    model?: string;\n    nowMs?: number;\n}',
+  },
+  {
+    name: 'InsightsOverviewResult',
+    declaration: 'export interface InsightsOverviewResult {\n    fromDay: string | null;\n    toDay: string | null;\n    kpis: InsightsOverviewKpis;\n    heatmap: readonly InsightsHeatmapPoint[];\n    dailySeries: readonly InsightsDailyPoint[];\n    byModel: readonly InsightsModelBreakdown[];\n    byWorkspace: readonly InsightsWorkspaceBreakdown[];\n    topSessions: readonly InsightsSessionSummaryRow[];\n    extensions: readonly InsightsExtensionSection[];\n}',
+  },
+  {
+    name: 'InsightsSessionSummaryRow',
+    declaration: 'export interface InsightsSessionSummaryRow extends InsightsTokenTotals {\n    sessionId: string;\n    title: string | null;\n    cwd: string | null;\n    createdAt: number;\n    live: boolean;\n    requests: number;\n    turns: number;\n    steps: number;\n    costUsd: number | null;\n}',
+  },
+  {
+    name: 'InsightsTokenTotals',
+    declaration: 'export interface InsightsTokenTotals {\n    uncachedInputTokens: number;\n    outputTokens: number;\n    cacheReadTokens: number;\n    cacheWriteTokens: number;\n    cacheWriteLongTokens: number;\n    totalPromptTokens: number;\n    totalTokens: number;\n    cacheHitRate: number | null;\n}',
+  },
+  {
+    name: 'InsightsWorkspaceBreakdown',
+    declaration: 'export interface InsightsWorkspaceBreakdown extends InsightsTokenTotals {\n    cwd: string | null;\n    sessionCount: number;\n    requests: number;\n    costUsd: number | null;\n}',
+  },
+  {
+    name: 'InspectContextOptions',
+    declaration: 'export interface InspectContextOptions {\n    topItemsLimit?: number;\n}',
+  },
+  {
     name: 'InspectOptions',
     declaration: 'export interface InspectOptions {\n    readonly registry?: Registry;\n}',
   },
@@ -9083,6 +9616,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'InvocationSourceLocation',
     declaration: 'export interface InvocationSourceLocation {\n    readonly file: string;\n    readonly line: number;\n    readonly column: number;\n}',
+  },
+  {
+    name: 'InvokeAction',
+    declaration: 'export interface InvokeAction {\n    readonly type: \'invoke\';\n    readonly shortId: string;\n}',
   },
   {
     name: 'InvokeRemoteRequest',
@@ -9217,6 +9754,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type JsonValue = null | boolean | number | string | JsonValue[] | {\n    [key: string]: JsonValue;\n};',
   },
   {
+    name: 'KeyComboAction',
+    declaration: 'export interface KeyComboAction {\n    readonly type: \'key_combo\';\n    readonly keys: readonly string[];\n}',
+  },
+  {
     name: 'KnownSubagentCatalogFields',
     declaration: 'export type KnownSubagentCatalogFields = {\n    readonly mode: \'one-shot\';\n    readonly label?: string;\n} | {\n    readonly mode: \'external\';\n    readonly label?: string;\n    readonly name?: string;\n} | {\n    readonly mode: \'continuable\';\n    readonly label: string;\n    readonly name?: string;\n};',
   },
@@ -9235,6 +9776,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'KvUnitDescriptor',
     declaration: 'export interface KvUnitDescriptor {\n    readonly name: string;\n    readonly version: number;\n    readonly tables: readonly string[];\n    readonly hasGlobal: boolean;\n    readonly layout?: \'single\' | \'per-record\';\n    readonly compatibleVersions?: readonly number[];\n}',
+  },
+  {
+    name: 'LaunchAppAction',
+    declaration: 'export interface LaunchAppAction {\n    readonly type: \'launch_app\';\n    readonly packageName: string;\n}',
   },
   {
     name: 'ListVersionsOptions',
@@ -9769,6 +10314,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface MessageSourceMap {\n    user: {\n        kind: \'user\';\n    };\n    model: ModelMessageSource;\n    tool: ToolMessageSource;\n    \'system-prompt\': SystemPromptMessageSource;\n}',
   },
   {
+    name: 'MobileAppMetadata',
+    declaration: 'export interface MobileAppMetadata {\n    readonly packageName: string;\n    readonly activityName?: string;\n    readonly displayId: number;\n    readonly isVirtualDisplay: boolean;\n    readonly screenLocked: boolean;\n}',
+  },
+  {
     name: 'ModDefinition',
     declaration: 'export interface ModDefinition {\n    readonly name: string;\n    readonly version?: string;\n    readonly root?: string;\n    readonly options?: PluginOptions;\n    readonly register: ModRegister;\n}',
   },
@@ -9789,6 +10338,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
   },
   {
+    name: 'ModelCostSummary',
+    declaration: 'export interface ModelCostSummary {\n    provider: string;\n    model: string;\n    costUsd: number | null;\n    requests: number;\n    sourceKind: PricingSourceKind;\n    freshness: PricingFreshness;\n}',
+  },
+  {
     name: 'ModelMessageSource',
     declaration: 'export interface ModelMessageSource extends AssistantProviderMetadata {\n    kind: \'model\';\n}',
   },
@@ -9799,6 +10352,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ModelModalityMap',
     declaration: 'export interface ModelModalityMap {\n    text: \'text\';\n    image: \'image\';\n}',
+  },
+  {
+    name: 'ModelPricingEntry',
+    declaration: 'export interface ModelPricingEntry {\n    key: string;\n    provider: string;\n    model: string;\n    displayName?: string;\n    sourceKind: PricingSourceKind;\n    sourceUrl?: string;\n    verifiedAt?: string;\n    rates: TokenRates;\n    offPeakRates?: TokenRates;\n    peakSchedule?: PeakWindowRule[\'kind\'];\n    tiers?: readonly PromptTierRates[];\n    scheduledChanges?: readonly ScheduledPriceChange[];\n    knownFree?: boolean;\n    notes?: string;\n    updatedAt?: string;\n}',
   },
   {
     name: 'ModelProviderGroup',
@@ -9843,6 +10400,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'NormalRetryPolicyConfig',
     declaration: 'export interface NormalRetryPolicyConfig {\n    mode: \'normal\';\n    maxRetries?: number;\n    retryableCodes?: string[];\n    backoff?: BackoffConfig;\n}',
+  },
+  {
+    name: 'NormPoint',
+    declaration: 'export type NormPoint = readonly [\n    number,\n    number\n];',
   },
   {
     name: 'NpmFileSource',
@@ -10001,6 +10562,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PatchHunk {\n    lineNumber: number;\n    context?: string;\n    oldLines: string[];\n    newLines: string[];\n    isEndOfFile: boolean;\n}',
   },
   {
+    name: 'PeakWindowRule',
+    declaration: 'export interface PeakWindowRule {\n    kind: \'deepseek-utc-weekday\';\n    offPeakRates: TokenRates;\n    note: string;\n}',
+  },
+  {
     name: 'PeerAdmission',
     declaration: 'export type PeerAdmission = {\n    readonly peer: PeerScope;\n} | {\n    readonly rejection: 401 | 403 | 503;\n};',
   },
@@ -10011,6 +10576,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PeerScope',
     declaration: 'export interface PeerScope {\n    readonly id: PeerId;\n    readonly ctx: Context;\n    readonly principal: Principal;\n    readonly signal: AbortSignal;\n    readonly interactions: \'answer\' | \'none\';\n    dispose(): Promise<void>;\n}',
+  },
+  {
+    name: 'PendingApprovalContext',
+    declaration: 'export interface PendingApprovalContext {\n    readonly callId: ToolCallId;\n    readonly target: DeviceTarget;\n    readonly action: DeviceAction;\n    readonly risk: RiskEvaluation;\n    readonly previewAttachment?: ImageAttachmentRef;\n}',
   },
   {
     name: 'PendingModule',
@@ -10039,6 +10608,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PersistentPwshCommand',
     declaration: 'export interface PersistentPwshCommand {\n    readonly owner: Agent;\n    readonly sessionId: TerminalSessionId;\n    readonly exec: ToolRunContext;\n    readonly signal: AbortSignal;\n    readonly fresh: boolean;\n    initialize(script: string, signal?: AbortSignal): Promise<string>;\n    synchronize(script: string, signal?: AbortSignal): Promise<string>;\n    reset(reason: string): Promise<void>;\n}',
+  },
+  {
+    name: 'PhysicalRect',
+    declaration: 'export interface PhysicalRect {\n    readonly x: number;\n    readonly y: number;\n    readonly width: number;\n    readonly height: number;\n}',
   },
   {
     name: 'PiAiCompatProfile',
@@ -10189,6 +10762,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PluginVersionList = {\n    readonly status: \'listed\';\n    readonly installed: string;\n    readonly registry: Registry;\n    readonly attempts: readonly RegistryAttempt[];\n    readonly versions: readonly PluginVersion[];\n    readonly omitted: number;\n} | {\n    readonly status: \'refused\';\n    readonly problem: \'not-updatable\' | \'not-found\' | \'network\' | \'unknown\';\n    readonly reason: string;\n    readonly attempts: readonly RegistryAttempt[];\n};',
   },
   {
+    name: 'PointerButton',
+    declaration: 'export type PointerButton = \'left\' | \'right\' | \'middle\';',
+  },
+  {
+    name: 'PointerClickAction',
+    declaration: 'export interface PointerClickAction {\n    readonly type: \'pointer_click\';\n    readonly point: NormPoint;\n    readonly button: PointerButton;\n}',
+  },
+  {
+    name: 'PointerDragAction',
+    declaration: 'export interface PointerDragAction {\n    readonly type: \'pointer_drag\';\n    readonly from: NormPoint;\n    readonly to: NormPoint;\n    readonly button: PointerButton;\n}',
+  },
+  {
+    name: 'PointerScrollAction',
+    declaration: 'export interface PointerScrollAction {\n    readonly type: \'pointer_scroll\';\n    readonly point: NormPoint;\n    readonly direction: \'up\' | \'down\' | \'left\' | \'right\';\n    readonly amount: number;\n}',
+  },
+  {
+    name: 'PostClickAction',
+    declaration: 'export interface PostClickAction {\n    readonly type: \'post_click\';\n    readonly shortId: string;\n}',
+  },
+  {
     name: 'PostToolDecision',
     declaration: 'export type PostToolDecision = {\n    kind: \'accept\';\n    content?: ContentBlock[];\n    value?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'accept\';\n    value: JsonValue;\n    content?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'block\';\n    feedback: ContentBlock[];\n    info?: ToolErrorInfo;\n    additionalContexts?: UserMessage[];\n};',
   },
@@ -10239,6 +10832,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PreToolDecision',
     declaration: 'export type PreToolDecision = {\n    kind: \'allow\';\n} | {\n    kind: \'deny\';\n    reason: string;\n    info?: ToolErrorInfo;\n} | {\n    kind: \'cancel\';\n} | {\n    kind: \'ask\';\n    reason?: string;\n    displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n};',
+  },
+  {
+    name: 'PricingCatalogListingOptions',
+    declaration: 'export interface PricingCatalogListingOptions {\n    overrides?: readonly UserPricingOverride[];\n    includeCatalogFallback?: boolean;\n}',
+  },
+  {
+    name: 'PricingFreshness',
+    declaration: 'export type PricingFreshness = \'fresh\' | \'upcoming-change\' | \'stale\' | \'user-override\' | \'catalog-fallback\' | \'unpriced\';',
+  },
+  {
+    name: 'PricingSourceKind',
+    declaration: 'export type PricingSourceKind = \'user-override\' | \'official-verified\' | \'pi-ai-catalog\' | \'unpriced\';',
   },
   {
     name: 'Principal',
@@ -10331,6 +10936,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PromptSubmitResult',
     declaration: 'export type PromptSubmitResult = {\n    text: string;\n    context?: readonly string[];\n    drop?: undefined;\n} | {\n    drop: string;\n    text?: undefined;\n    context?: undefined;\n};',
+  },
+  {
+    name: 'PromptTierRates',
+    declaration: 'export interface PromptTierRates {\n    inputTokensAbove: number;\n    rates: TokenRates;\n}',
   },
   {
     name: 'ProviderRequestId',
@@ -10661,6 +11270,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
   },
   {
+    name: 'RiskEvaluation',
+    declaration: 'export interface RiskEvaluation {\n    readonly level: RiskLevel;\n    readonly ruleId: string;\n    readonly controlMode: ControlMode;\n    readonly copy: HumanReadableApprovalCopy;\n}',
+  },
+  {
+    name: 'RiskLevel',
+    declaration: 'export type RiskLevel = \'L0-read\' | \'L1-low-risk\' | \'L2-high-risk\';',
+  },
+  {
     name: 'RpcId',
     declaration: 'export type RpcId = Branded<\'rpc-id\'>;',
   },
@@ -10757,6 +11374,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ScheduleDeliveryRecord extends ScheduleDeliveryReceipt {\n    readonly prompt?: string;\n}',
   },
   {
+    name: 'ScheduledPriceChange',
+    declaration: 'export interface ScheduledPriceChange {\n    effectiveFrom: string;\n    rates?: Partial<TokenRates>;\n    cacheWriteInputMultiplier?: number;\n    note: string;\n}',
+  },
+  {
     name: 'ScheduleEditRequest',
     declaration: 'export type ScheduleEditRequest = {\n    readonly id: ScheduleId;\n    readonly action: \'update\';\n    readonly patch: SchedulePatch;\n    readonly expectedUpdatedAt?: string | null;\n} | {\n    readonly id: ScheduleId;\n    readonly action: \'delete\';\n    readonly expectedUpdatedAt?: string | null;\n};',
   },
@@ -10833,6 +11454,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ScopeKey = object;',
   },
   {
+    name: 'ScrollAction',
+    declaration: 'export interface ScrollAction {\n    readonly type: \'scroll\';\n    readonly shortId: string;\n    readonly direction: \'up\' | \'down\' | \'left\' | \'right\';\n    readonly amount: number;\n}',
+  },
+  {
     name: 'SearchFileMatches',
     declaration: 'export interface SearchFileMatches {\n    path: string;\n    matches: SearchLineMatch[];\n}',
   },
@@ -10853,8 +11478,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SearchResultView = SearchMatchesResultView | SearchPathsResultView;',
   },
   {
+    name: 'SegmentId',
+    declaration: 'export type SegmentId = Branded<\'SegmentId\'>;',
+  },
+  {
     name: 'SegmentRequest',
     declaration: 'export interface SegmentRequest extends ReadingTarget, ReadingSegment {\n    readonly seq: number;\n    readonly voice: string;\n}',
+  },
+  {
+    name: 'SelectAction',
+    declaration: 'export interface SelectAction {\n    readonly type: \'select\';\n    readonly shortId: string;\n    readonly itemShortId?: string;\n}',
+  },
+  {
+    name: 'SemanticRole',
+    declaration: 'export type SemanticRole = \'window\' | \'dialog\' | \'pane\' | \'toolbar\' | \'menu\' | \'menuitem\' | \'button\' | \'input\' | \'checkbox\' | \'radio\' | \'switch\' | \'combobox\' | \'list\' | \'listitem\' | \'tab\' | \'tabitem\' | \'tree\' | \'treeitem\' | \'table\' | \'cell\' | \'text\' | \'image\' | \'link\' | \'slider\' | \'spinner\' | \'progress\' | \'custom\';',
   },
   {
     name: 'SerializedElement',
@@ -10951,6 +11588,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionControlFrame',
     declaration: 'export type SessionControlFrame = {\n    readonly type: \'baseline\';\n    readonly value: SessionControlBaseline;\n} | ({\n    readonly type: \'projection\';\n} & SessionProjectionUpdate);',
+  },
+  {
+    name: 'SessionCostSummary',
+    declaration: 'export interface SessionCostSummary {\n    totalUsd: number | null;\n    unpricedRequests: number;\n    byModel: readonly ModelCostSummary[];\n}',
   },
   {
     name: 'SessionCreateRequest',
@@ -11549,6 +12190,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SettingsSecretView {\n    path: string[];\n    set: boolean;\n}',
   },
   {
+    name: 'SetValueAction',
+    declaration: 'export interface SetValueAction {\n    readonly type: \'set_value\';\n    readonly shortId: string;\n    readonly value: string;\n}',
+  },
+  {
+    name: 'ShadowObservation',
+    declaration: 'export interface ShadowObservation {\n    readonly target: DeviceTarget;\n    readonly observedAtMs: number;\n    readonly seamContinuity: SeamContinuity;\n    readonly dirtyPct: number;\n    readonly summary: string;\n}',
+  },
+  {
     name: 'ShareAccess',
     declaration: 'export interface ShareAccess {\n    readonly mode: \'open\' | \'selected\';\n    readonly selected: readonly ShareAccessSelection[];\n    readonly deploymentAllowedSubjectIds: readonly string[];\n    readonly shareAllowedSubjectIds: readonly string[];\n    readonly broadenedByDeploymentSubjects: boolean;\n    readonly identityKeyAcl: true;\n}',
   },
@@ -11870,7 +12519,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillSourceOptions',
-    declaration: 'export interface SkillSourceOptions {\n    readonly signal: AbortSignal;\n    readonly text: string;\n    readonly timeoutMs: number;\n    readonly maxIndexBytes: number;\n    readonly maxArchiveBytes: number;\n    readonly maxArchiveFiles: number;\n    readonly blockedHosts: readonly string[];\n}',
+    declaration: 'export interface SkillSourceOptions {\n    readonly signal: AbortSignal;\n    readonly text: string;\n    readonly timeoutMs: number;\n    readonly maxIndexBytes: number;\n    readonly maxArchiveBytes: number;\n    readonly maxArchiveFiles: number;\n    readonly blockedHosts: readonly string[];\n    readonly allowPrivateHosts?: boolean;\n}',
   },
   {
     name: 'SkillSourceTree',
@@ -11891,6 +12540,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillViewOptions',
     declaration: 'export interface SkillViewOptions extends SkillLookupOptions {\n    readonly scope?: ScopeKey | undefined;\n}',
+  },
+  {
+    name: 'SnapshotId',
+    declaration: 'export type SnapshotId = Branded<\'SnapshotId\'>;',
   },
   {
     name: 'SpeechAutomaticChoice',
@@ -11995,6 +12648,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StagedAttachment',
     declaration: 'export type StagedAttachment = {\n    readonly type: \'file\';\n    readonly attachment: FileAttachmentRef;\n} | {\n    readonly type: \'image\';\n    readonly attachment: ImageAttachmentRef;\n    readonly encodedBytes: number;\n};',
+  },
+  {
+    name: 'SteeringEpoch',
+    declaration: 'export type SteeringEpoch = number;',
   },
   {
     name: 'StopShareRequest',
@@ -12325,6 +12982,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
   },
   {
+    name: 'TargetId',
+    declaration: 'export type TargetId = Branded<\'TargetId\'>;',
+  },
+  {
     name: 'TeamTaskAction',
     declaration: 'export type TeamTaskAction = \'claim\' | \'release\' | \'edit\' | \'set_dependencies\' | \'complete\' | \'reopen\' | \'reassign\' | \'delete\';',
   },
@@ -12485,12 +13146,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToastOptions {\n    timeoutMs?: number;\n}',
   },
   {
+    name: 'ToggleAction',
+    declaration: 'export interface ToggleAction {\n    readonly type: \'toggle\';\n    readonly shortId: string;\n}',
+  },
+  {
     name: 'TokenMeasurement',
     declaration: 'export interface TokenMeasurement {\n    readonly logRevision: SessionLogOffset;\n    readonly baseline: TokenMeasurementBaseline;\n    readonly surfaceDeltaTokens: number;\n    readonly totalTokens: number;\n    readonly surfaceTokens: number;\n    readonly nodes: readonly TokenSurfaceNode[];\n}',
   },
   {
     name: 'TokenMeasurementBaseline',
     declaration: 'export type TokenMeasurementBaseline = {\n    readonly kind: \'none\';\n    readonly tokens: 0;\n} | {\n    readonly kind: \'estimated\';\n    readonly tokens: number;\n} | {\n    readonly kind: \'usage\';\n    readonly tokens: number;\n    readonly usage: Readonly<TokenUsage>;\n};',
+  },
+  {
+    name: 'TokenRates',
+    declaration: 'export interface TokenRates {\n    input: number;\n    output: number;\n    cacheRead: number;\n    cacheWrite: number;\n    cacheWriteLong?: number;\n}',
   },
   {
     name: 'TokenSurfaceNode',
@@ -12665,6 +13334,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolUseSummary {\n    tool_use_id: string;\n    tool: string;\n    input: Record<string, unknown>;\n}',
   },
   {
+    name: 'TouchLongPressAction',
+    declaration: 'export interface TouchLongPressAction {\n    readonly type: \'touch_long_press\';\n    readonly point: NormPoint;\n}',
+  },
+  {
+    name: 'TouchSwipeAction',
+    declaration: 'export interface TouchSwipeAction {\n    readonly type: \'touch_swipe\';\n    readonly from: NormPoint;\n    readonly to: NormPoint;\n    readonly durationMs: number;\n}',
+  },
+  {
+    name: 'TouchTapAction',
+    declaration: 'export interface TouchTapAction {\n    readonly type: \'touch_tap\';\n    readonly point: NormPoint;\n}',
+  },
+  {
     name: 'Transcript',
     declaration: 'export interface Transcript {\n    readonly text: string;\n    readonly audioSeconds: number;\n    readonly inferenceSeconds: number;\n}',
   },
@@ -12675,6 +13356,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'Transport',
     declaration: 'export type Transport = \'streamable-http\' | \'stdio\';',
+  },
+  {
+    name: 'TreeDiff',
+    declaration: 'export interface TreeDiff {\n    readonly changes: readonly TreeDiffChange[];\n    readonly unionBox: PhysicalRect | undefined;\n}',
+  },
+  {
+    name: 'TreeDiffChange',
+    declaration: 'export interface TreeDiffChange {\n    readonly kind: TreeDiffChangeKind;\n    readonly shortId: string;\n    readonly role: SemanticRole;\n    readonly name: string;\n    readonly physicalBox: PhysicalRect;\n}',
+  },
+  {
+    name: 'TreeDiffChangeKind',
+    declaration: 'export type TreeDiffChangeKind = \'added\' | \'removed\' | \'state\' | \'name\' | \'enabled\';',
   },
   {
     name: 'TurnBoundaryProjection',
@@ -12841,6 +13534,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TypertTypeModel {\n    readonly name: string;\n    readonly declaration: string;\n}',
   },
   {
+    name: 'TypeTextAction',
+    declaration: 'export interface TypeTextAction {\n    readonly type: \'type_text\';\n    readonly text: string;\n}',
+  },
+  {
     name: 'UiElement',
     declaration: 'export interface UiElement {\n    readonly type: \'Box\' | \'Text\' | \'Button\';\n    readonly props: Readonly<Record<string, unknown>>;\n}',
   },
@@ -12853,16 +13550,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface UiLogOptions {\n    to?: \'transcript\' | \'debug\';\n}',
   },
   {
-    name: 'UiNode',
-    declaration: 'export type UiNode = UiElement | string | number | null | undefined | false | readonly UiNode[];',
-  },
-  {
     name: 'UiRenderInput',
     declaration: 'export interface UiRenderInput {\n    component: \'AbovePrompt\' | \'Pane\';\n    surface: string;\n    requestId?: string;\n    props: Readonly<Record<string, unknown>>;\n    viewport: {\n        readonly columns: number;\n        readonly rows?: number;\n    };\n}',
   },
   {
     name: 'UiRenderResult',
     declaration: 'export type UiRenderResult = UiNode;',
+  },
+  {
+    name: 'UiTreeSnapshot',
+    declaration: 'export interface UiTreeSnapshot {\n    readonly snapshotId: SnapshotId;\n    readonly target: DeviceTarget;\n    readonly capturedAtMs: number;\n    readonly seamContinuity: SeamContinuity;\n    readonly nodes: readonly UiNode[];\n    readonly truncated: boolean;\n}',
   },
   {
     name: 'UpdateBundleOptions',
@@ -12897,6 +13594,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface UserMessage extends MessageBase {\n    readonly role: \'user\';\n}',
   },
   {
+    name: 'UserPricingOverride',
+    declaration: 'export interface UserPricingOverride {\n    key: string;\n    rates: TokenRates;\n    offPeakRates?: TokenRates | undefined;\n    knownFree?: boolean;\n    note?: string;\n    updatedAt?: string;\n}',
+  },
+  {
     name: 'VerifiedPathDigest',
     declaration: 'export interface VerifiedPathDigest {\n    readonly path: string;\n    readonly exists: boolean;\n    readonly size?: number;\n    readonly sha256?: string;\n}',
   },
@@ -12911,6 +13612,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ViewerPluginPolicy',
     declaration: 'export interface ViewerPluginPolicy {\n    readonly plugin: string;\n    readonly mode: \'all\' | \'none\' | \'selected\';\n    readonly endpoints?: readonly string[];\n}',
+  },
+  {
+    name: 'VisualLayout',
+    declaration: 'export type VisualLayout = \'static\' | \'roi_strip_only\' | \'anchor_with_roi_strip\' | \'anchor_with_transition_strip\' | \'full_clean\';',
+  },
+  {
+    name: 'VisualObservation',
+    declaration: 'export interface VisualObservation {\n    readonly segments: readonly VisualSegment[];\n    readonly quiet: boolean;\n    readonly observedMs: number;\n}',
+  },
+  {
+    name: 'VisualSegment',
+    declaration: 'export interface VisualSegment {\n    readonly segmentId: SegmentId;\n    readonly layout: VisualLayout;\n    readonly dirtyPct: number;\n    readonly dirtyBoxes: readonly PhysicalRect[];\n    readonly attachment?: ImageAttachmentRef;\n}',
   },
   {
     name: 'VoiceSelection',
@@ -13083,6 +13796,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WeeklyScheduleRecord',
     declaration: 'export interface WeeklyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'weekly\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly weekdays: number[];\n    readonly scheduledAt: string;\n}',
+  },
+  {
+    name: 'Win32WindowMetadata',
+    declaration: 'export interface Win32WindowMetadata {\n    readonly windowHandle: string;\n    readonly processId: number;\n    readonly windowClass: string;\n    readonly integrityLevel: \'untrusted\' | \'low\' | \'medium\' | \'high\' | \'system\' | \'unknown\';\n    readonly aumid?: string;\n}',
+  },
+  {
+    name: 'WindowOpAction',
+    declaration: 'export interface WindowOpAction {\n    readonly type: \'window_op\';\n    readonly op: \'focus\' | \'minimize\' | \'maximize\' | \'restore\' | \'close\';\n}',
   },
   {
     name: 'WorkflowAgentEndInfo',

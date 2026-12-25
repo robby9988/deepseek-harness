@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Windows MCP registry",
-    "description": "Discover reviewed Windows agent connectors and mount pinned launches through the MCP manager."
+    "title": "Реестр MCP Windows",
+    "description": "Обнаруживайте проверенные коннекторы агентов Windows и подключайте закреплённые команды запуска через менеджер MCP."
   }
 }

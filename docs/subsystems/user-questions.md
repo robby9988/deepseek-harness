@@ -229,6 +229,119 @@ class UserQuestionError extends HarnessError {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxa2ui--a2uiservice"></a>
+
+### `ctx.a2ui` — `A2UIService`
+
+`ctx.a2ui`: the surface catalog registry, the surface projection, and the surface writes.
+
+```ts cordis-catalog
+/**
+ * Register one component catalog a surface may be compiled against.
+ * @param descriptor - catalog identity and the component types it renders.
+ * @returns the disposer that removes the catalog again.
+ * @throws {A2UIError} `DUPLICATE_CATALOG` when the id is already registered.
+ */
+registerCatalog(descriptor: A2UICatalogDescriptor): () => Promise<void>
+
+/**
+ * Read one registered catalog.
+ * @param id - catalog identity.
+ * @returns the registered catalog, or undefined when no catalog holds that id.
+ */
+getCatalog(id: string): A2UICatalogDescriptor | undefined
+
+/**
+ * List every registered catalog.
+ * @returns the registered catalogs in registration order.
+ */
+@Remote listCatalogs(): readonly A2UICatalogDescriptor[]
+
+/**
+ * List every surface one Session still retains.
+ * @param session - Session whose surfaces are read.
+ * @returns the retained surfaces in creation order.
+ */
+listSurfaces(session: Session): readonly A2UIProjectedSurface[]
+
+/**
+ * Read one retained surface.
+ * @param session - Session whose surfaces are read.
+ * @param surfaceId - surface identity.
+ * @returns the surface, or undefined when this Session retains none by that id.
+ */
+getSurface(session: Session, surfaceId: A2UISurfaceId): A2UIProjectedSurface | undefined
+
+/**
+ * Render one new surface in a Session.
+ * @param agent - Live root agent owning the Session.
+ * @param input - surface as the model submitted it.
+ * @param options - tool call and foreground-wait declaration.
+ * @returns the compiled surface the Session now records.
+ * @throws {A2UIError} `INVALID_SURFACE` with one issue per rejected property,
+ *   `SURFACE_LIMIT` when a surface id the Session does not retain would exceed
+ *   the configured maximum, `CALLER_NOT_LIVE`, `DELEGATED_CALLER`, or `TURN_REQUIRED`.
+ */
+createSurface( agent: Agent, input: A2UISurfaceCompileInput, options: { callId?: ToolCallId; waitForAction?: boolean } = {}, ): A2UICompiledSurface
+
+/**
+ * Apply one partial change to a rendered surface.
+ * @param agent - Live root agent owning the Session.
+ * @param surfaceId - surface the change applies to.
+ * @param update - partial change.
+ * @param options - tool call that wrote the change.
+ * @returns the surface as it now stands.
+ * @throws {A2UIError} `SURFACE_NOT_FOUND`, `SURFACE_CLOSED`, `INVALID_SURFACE`,
+ *   `CALLER_NOT_LIVE`, `DELEGATED_CALLER`, or `TURN_REQUIRED`.
+ */
+updateSurface( agent: Agent, surfaceId: A2UISurfaceId, update: A2UISurfaceUpdateInput, options: { callId?: ToolCallId } = {}, ): A2UICompiledSurface & { readonly revision: number }
+
+/**
+ * Close one rendered surface and release any foreground wait on it.
+ * @param agent - Live root agent owning the Session.
+ * @param surfaceId - surface being closed.
+ * @param options - tool call that closed the surface and the recorded reason.
+ * @throws {A2UIError} `SURFACE_NOT_FOUND`, `SURFACE_CLOSED`, `CALLER_NOT_LIVE`,
+ *   `DELEGATED_CALLER`, or `TURN_REQUIRED`.
+ */
+deleteSurface(agent: Agent, surfaceId: A2UISurfaceId, options: { callId?: ToolCallId; reason?: string } = {}): void
+
+/**
+ * Wait in the foreground for the user to trigger an action on one surface.
+ *
+ * A timeout leaves the surface active, so a later click still steers the
+ * action into the agent.
+ * @param agent - Live root agent owning the Session.
+ * @param surfaceId - surface the wait attaches to.
+ * @param options - optional timeout and the caller's cancellation signal.
+ * @returns the dispatched action, or a pending result when the window closed.
+ *   A wait this surface already holds is settled as pending and released first.
+ * @throws {A2UIError} `SURFACE_NOT_FOUND`, `SURFACE_CLOSED`, `CALLER_NOT_LIVE`,
+ *   or `DELEGATED_CALLER`; the caller's abort reason when the signal aborts.
+ */
+awaitAction( agent: Agent, surfaceId: A2UISurfaceId, options: { timeoutMs?: number; signal: AbortSignal }, ): Promise<A2UIAwaitActionResult>
+
+/**
+ * Dispatch one user action from a rendered surface into the agent.
+ *
+ * Data-model edits the user made before the action are committed to the
+ * Session log first, so the agent reads the state the user saw. A foreground
+ * wait on the surface resolves with the action; otherwise the action is
+ * steered into the running turn as a user message.
+ * @param agent - Live root agent owning the Session.
+ * @param input - surface, action, and the edits the user made.
+ * @returns how the action was delivered, or why the surface refused it.
+ * @throws {A2UIError} `INVALID_PATCHES` when the surface cannot accept the
+ *   user's edits or the patched data model exceeds the configured byte bound,
+ *   `CALLER_NOT_LIVE`, or `DELEGATED_CALLER`.
+ */
+@Remote dispatchAction(agent: Agent, input: A2UIDispatchActionInput): A2UIDispatchActionResult
+```
+
+Types: [Agent](core.md) · [Session](session.md) · [ToolCallId](core.md)
+
+Source: [`packages/interaction/a2ui/src/index.ts`](../../packages/interaction/a2ui/src/index.ts)
+
 <a id="ctxuserquestions--userquestionservice"></a>
 
 ### `ctx.userQuestions` — `UserQuestionService`

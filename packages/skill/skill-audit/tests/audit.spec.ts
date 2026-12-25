@@ -190,8 +190,8 @@ it('detects abbreviated PowerShell encoded flags and multi-line split directives
 
 it('rejects duplicate normalized relative paths', () => {
   expect(() => auditSkillTree({
-    'docs\\guide.md': 'first',
-    'docs/guide.md': 'second',
+    'notes\\guide.md': 'first',
+    'notes/guide.md': 'second',
   })).toThrow(/duplicate normalized skill relative path/)
 })
 
