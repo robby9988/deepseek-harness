@@ -89,6 +89,11 @@ export function buildHeatmapWeeks(points: readonly InsightsHeatmapPoint[]): read
     current[weekday] = point
   }
   weeks.push({ index: weeks.length, monthLabel: currentMonth, cells: current })
+  // Suppress the partial leading label when the next month starts within 4 columns (60px).
+  const firstNextLabel = weeks.slice(1).findIndex(week => week.monthLabel !== null)
+  if (firstNextLabel >= 0 && firstNextLabel + 1 < 4) {
+    return weeks.map((week, idx) => (idx === 0 ? { ...week, monthLabel: null } : week))
+  }
   return weeks
 }
 

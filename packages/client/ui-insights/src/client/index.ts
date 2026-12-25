@@ -98,7 +98,7 @@ export function apply(ctx: Context): void {
     locale: NS,
     label: () => t('view.insights'),
     inject: (sessionId: SessionId): StatsViewInjected & InsightsViewInjected => {
-      const insights = ctx.get('remote')?.insights
+      const insights = ctx.get('remote.insights') as Context['remote']['insights'] | undefined
       const workspace = ctx.get('uiWorkspace')
       const binding = ctx.sessions.binding(sessionId)
       const session = binding?.session
@@ -188,7 +188,7 @@ export function apply(ctx: Context): void {
     }), 'ui-insights: /context command')
   })
 
-  ctx.inject(['remote', 'remoteAccess', 'layout'], (scope) => {
+  ctx.inject(['remote', 'remote.insights', 'remoteAccess', 'layout'], (scope) => {
     const translate = scope.locale.bind(NS)
     scope.remoteAccess.whenAccess('insights/getOverview', function* () {
       yield scope.slots.inject('main', () => scope.slots.register({
@@ -197,13 +197,13 @@ export function apply(ctx: Context): void {
         locale: NS,
         inject: (): UsageDashboardInjected => {
           const insights = scope.remote.insights
-          const settings = scope.remote.settings
+          const settings = scope.get('remote.settings') as Context['remote']['settings'] | undefined
           const workspace = scope.get('uiWorkspace')
           return {
             loadOverview: (request, signal) => unwrapRemoteResult(insights.getOverview(request, signal)),
             loadDaySessions: (request, signal) => unwrapRemoteResult(insights.getDaySessions(request, signal)),
             loadPricingCatalog: options => unwrapRemoteResult(insights.listPricingCatalog(options)),
-            savePricingOverrides: async (overrides) => {
+            savePricingOverrides: settings === undefined ? undefined : async (overrides) => {
               await unwrapRemoteResult(
                 settings.update('session-insights', { pricingOverrides: serializeOverrides(overrides) }, undefined),
               )

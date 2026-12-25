@@ -182,9 +182,7 @@ describe('ui-insights slice 2B plugin wiring', () => {
       imageUrl: vi.fn(async () => null),
       openView,
     })
-    ctx.provide('remote', {
-      insights: { inspectContext, getFleet },
-    })
+    ctx.provide('remote.insights', { inspectContext, getFleet })
     ctx.provide('uiWorkspace', { openSession })
     ctx.provide('layout', { selectPanel })
     ctx.provide('commandUi', {

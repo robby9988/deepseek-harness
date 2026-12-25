@@ -597,8 +597,14 @@
 }
 
 .searchWrap {
-  flex: 1 1 220px;
+  flex: 1 1 260px;
+  max-width: 360px;
   min-width: 0;
+}
+
+.searchWrap > * {
+  box-sizing: border-box;
+  width: 100%;
 }
 
 .unpricedBanner {

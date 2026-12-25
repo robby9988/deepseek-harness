@@ -427,6 +427,8 @@ describe('ui-insights slice 3 plugin wiring', () => {
       insights: { getOverview, getDaySessions, listPricingCatalog },
       settings: { update: settingsUpdate },
     })
+    ctx.provide('remote.insights', { getOverview, getDaySessions, listPricingCatalog })
+    ctx.provide('remote.settings', { update: settingsUpdate })
     ctx.provide('remoteAccess', {
       whenAccess: (_perm: string, fn: () => Generator<() => void>) => {
         const disposers = [...fn()]
@@ -483,7 +485,7 @@ describe('ui-insights slice 3 plugin wiring', () => {
     await fiber.dispose()
   })
 
-  it('omits openSession when optional uiWorkspace service is absent', async () => {
+  it('omits savePricingOverrides and openSession when optional services are absent', async () => {
     const ctx = new Context()
     await ctx.plugin(SlotRegistry).await()
 
@@ -496,14 +498,13 @@ describe('ui-insights slice 3 plugin wiring', () => {
       imageUrl: vi.fn(async () => null),
       openView: vi.fn(() => true),
     })
-    ctx.provide('remote', {
-      insights: {
-        getOverview: vi.fn(async () => ({ ok: true as const, value: sampleOverview() })),
-        getDaySessions: vi.fn(async () => ({ ok: true as const, value: { day: '2026-12-24', sessions: [] } })),
-        listPricingCatalog: vi.fn(async () => ({ ok: true as const, value: [] })),
-      },
-      settings: { update: vi.fn(async () => ({ ok: true as const, value: undefined })) },
-    })
+    const insights = {
+      getOverview: vi.fn(async () => ({ ok: true as const, value: sampleOverview() })),
+      getDaySessions: vi.fn(async () => ({ ok: true as const, value: { day: '2026-12-24', sessions: [] } })),
+      listPricingCatalog: vi.fn(async () => ({ ok: true as const, value: [] })),
+    }
+    ctx.provide('remote', { insights })
+    ctx.provide('remote.insights', insights)
     ctx.provide('remoteAccess', {
       whenAccess: (_perm: string, fn: () => Generator<() => void>) => {
         const disposers = [...fn()]
@@ -526,8 +527,8 @@ describe('ui-insights slice 3 plugin wiring', () => {
     await fiber.await()
 
     const mainEntry = ctx.slots.entriesOfSlot('main').find(entry => entry.options.key === PANEL_ID)!
-    const injectMain = mainEntry.inject as NonNullable<typeof mainEntry.inject> & (() => UsageDashboardInjected)
-    const injected = injectMain()
+    const injected = mainEntry.inject!()
+    expect(injected.savePricingOverrides).toBeUndefined()
     expect(injected.openSession).toBeUndefined()
 
     await fiber.dispose()

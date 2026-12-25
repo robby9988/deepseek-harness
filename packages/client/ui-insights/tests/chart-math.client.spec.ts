@@ -55,7 +55,8 @@ describe('heatmapLevel and buildHeatmapWeeks', () => {
     ]
     const weeks = buildHeatmapWeeks(pts)
     expect(weeks).toHaveLength(3)
-    expect(weeks[0]?.monthLabel).toBe('2026-01')
+    // Week 1 starts only 1 column after week 0, so the partial leading label is suppressed to avoid overlap.
+    expect(weeks[0]?.monthLabel).toBeNull()
     expect(weeks[0]?.cells[6]?.day).toBe('2026-01-31')
     expect(weeks[1]?.monthLabel).toBe('2026-02')
     expect(weeks[1]?.cells[0]?.day).toBe('2026-02-01')
