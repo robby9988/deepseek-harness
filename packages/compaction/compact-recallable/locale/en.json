@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Recallable compaction",
+    "description": "Compact conversation history into frozen index stubs and a mutable state checkpoint while preserving prefix cache."
+  }
+}

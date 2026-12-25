@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "History recall tools",
+    "description": "Provide history_read and history_search tools to inspect original compacted conversation spans losslessly."
+  }
+}

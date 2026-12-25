@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ferramentas de recuperação de histórico",
+    "description": "Fornece as ferramentas history_read e history_search para inspecionar sem perdas os trechos compactados da conversa."
+  }
+}

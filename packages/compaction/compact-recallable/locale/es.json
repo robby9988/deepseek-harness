@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Compresión recuperable",
+    "description": "Comprime el historial de conversación en índices congelados y un punto de control de estado mutable preservando la caché de prefijo."
+  }
+}
