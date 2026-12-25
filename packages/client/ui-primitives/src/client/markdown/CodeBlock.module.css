@@ -40,13 +40,16 @@
   font: var(--dsl-code-block-banner-font);
   border-top-left-radius: var(--dsl-code-block-border-radius);
   border-top-right-radius: var(--dsl-code-block-border-radius);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .infostring {
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
   font-family: var(--ds-font-family-code);
   font-size: 11px;
   line-height: 18px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -57,6 +60,7 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 .copyButton {
@@ -67,6 +71,11 @@
   color: inherit;
   cursor: pointer;
   font: inherit;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.copyButton:active {
+  transform: scale(0.92);
 }
 
 /* Consumers may turn the stable content node into a viewport without changing
@@ -77,6 +86,7 @@
 
 .block :where(pre) {
   font: var(--dsl-code-block-content-font);
+  font-variant-ligatures: none;
   padding: 16px;
   margin: 0 !important;
   overflow-x: auto;
@@ -139,6 +149,7 @@
   inset-inline-start: 0;
   width: var(--dsl-code-block-line-number-width);
   color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
   text-align: end;
   content: counter(source-line);
   user-select: none;
@@ -186,6 +197,7 @@
 
 .diffMarker {
   margin-inline-end: 1ch;
+  font-weight: 500;
 }
 
 .diffAdd .diffMarker {

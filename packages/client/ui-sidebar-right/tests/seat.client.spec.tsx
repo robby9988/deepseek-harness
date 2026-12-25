@@ -12,7 +12,7 @@ import type { ShortcutCatalogEntry, ShortcutCommandId } from '@deepseek-ai/dsh-c
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { PaneId, SplitId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
-import { dockPaneIds, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import { dockPaneIds, getPane, getSplit } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { apply, inject } from '../src/client/index.ts'
 import { intentsFor } from '../src/client/shell/SidebarRight.tsx'
@@ -467,6 +467,33 @@ describe('RightbarSeat presentation', () => {
     let created: PaneId | undefined
     act(() => { created = h.controller.split() })
     expect(document.activeElement?.getAttribute('data-dockkit-pane')).toBe(created)
+  })
+
+  it('stacks the terminal page in a vertical split from the panel chrome and folds it back', async () => {
+    const h = await mountSeat()
+    h.registerPage('terminal', true)
+    h.open()
+    const toggle = element(h.view.container, '[data-sidebar-right-vertical-split]')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+
+    act(() => { fireEvent.click(toggle) })
+
+    expect(getSplit(h.layout(), h.layout().rootId).axis).toBe('column')
+    expect(Object.values(h.layout().tabs).some(tab => tab.kind === 'terminal')).toBe(true)
+    expect(element(h.view.container, '[data-sidebar-right-vertical-split]').getAttribute('aria-pressed')).toBe('true')
+
+    act(() => { fireEvent.click(element(h.view.container, '[data-sidebar-right-vertical-split]')) })
+
+    expect(h.layout().nodes[h.layout().rootId]?.kind).toBe('pane')
+    expect(Object.values(h.layout().tabs).some(tab => tab.kind === 'terminal')).toBe(true)
+  })
+
+  it('seeds the default page in a vertical split when no terminal page is registered', async () => {
+    const h = await mountSeat()
+    h.open()
+    act(() => { fireEvent.click(element(h.view.container, '[data-sidebar-right-vertical-split]')) })
+    expect(getSplit(h.layout(), h.layout().rootId).axis).toBe('column')
+    expect(Object.values(h.layout().tabs).some(tab => tab.kind === 'terminal')).toBe(false)
   })
 
   it('focuses the dock on expansion while leaving floating focus alone on collapse', async () => {

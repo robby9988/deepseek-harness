@@ -21,6 +21,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-plugin-market` | `plugin_market` | `ctx.tools`, `ctx.pluginMarket` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-mcp-client` | `mcp__example__load_tools`, `mcp__example__search_tools` | `ctx.tools`, `a calling Agent (load_tools)` | `tool/call`, `tool/result`, `calling Agent tool registrations (load_tools)` | - | The example server name represents the configured serverName; these tools use that server's namespace. `toolLoading: search` exposes search_tools and load_tools with fixed discovery guidance. `on-demand` exposes only load_tools and a prompt catalog; `eager` exposes the remote tools directly. Search returns bounded metadata pages without invoking a remote tool, and loading adds selected definitions only to the calling Agent's next model step. |
 | `@deepseek-ai/dsh-mcp-resources` | `list_mcp_resource_templates`, `list_mcp_resources`, `read_mcp_resource` | `ctx.tools`, `ctx.mcpResources` | `tool/call`, `tool/result` | - | - |
+| `@deepseek-ai/dsh-tool-a2ui` | `render_ui`, `update_ui` | `ctx.tools`, `ctx.a2ui` | `tool/call`, `tool/result`, `a2ui/create, a2ui/update, or a2ui/delete per call`, `user/message when a dispatched action resolves no foreground wait` | - | render_ui writes one a2ui/create event and can hold the call until the user acts; update_ui writes a2ui/update or a2ui/delete. A rendered surface adds nothing to model context until the user acts. |
 | `@deepseek-ai/dsh-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after an answer or timeout`, `late user/message` | - | ask_user_question keeps the original blocking behavior by default; set `mode: timed` to opt into a foreground timeout and pending result while the question remains answerable. In timed mode, `timeout: -1` keeps that call blocking indefinitely. |
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`, `ctx.tools`, `ctx.ptcRuntime`, `ctx.systemPrompt` | `tool/call`, `one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`, `tool/result` | - | A PTC root registry exposes only run_code to the model and declares the other tools its scope offers in a generated TypeScript SDK. Program bindings enter the shared guarded tool pipeline in submission order; concurrency-safe bodies overlap up to maxParallelSubCalls, and nested results remain linked to the outer program. The resolved timeout and maxSubCallsPerMinute set the total call allowance; exceeding it terminates the program. |
 | `@deepseek-ai/dsh-plan-mode` | `exit_plan_mode` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agents`, `ctx.userQuestions (execution time, opportunistic)` | `tool/call`, `plan/mode inactive on an approved review`, `tool/result` | - | exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary. |
@@ -563,6 +564,143 @@ Read an MCP resource by URI from the named server. Use a listed URI or an expand
 ```
 
 Source: [`packages/mcp/mcp-resources/src/tools.ts`](../packages/mcp/mcp-resources/src/tools.ts)
+
+<a id="deepseek-aidsh-tool-a2ui"></a>
+
+## `@deepseek-ai/dsh-tool-a2ui`
+
+### `render_ui`
+
+Render one interactive surface in the conversation. Use it to collect input, confirm a plan, or show structured results the user can act on. Set waitForAction to hold this call until the user triggers an action; otherwise the surface stays active and later actions reach you as user messages.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "surfaceId": {
+      "type": "string",
+      "description": "Session-unique surface id; reuse it to replace the surface."
+    },
+    "title": {
+      "type": "string",
+      "description": "Short human-facing title of the surface."
+    },
+    "placement": {
+      "type": "string",
+      "description": "Where the surface renders: inline, sidebar, or float."
+    },
+    "catalogId": {
+      "type": "string",
+      "description": "Registered component catalog the types are checked against."
+    },
+    "tree": {
+      "type": "object",
+      "description": "Nested component tree of the surface.",
+      "additionalProperties": true
+    },
+    "root": {
+      "type": "string",
+      "description": "Root component id of a flat component list."
+    },
+    "components": {
+      "type": "array",
+      "description": "Flat component list; requires root.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "dataModel": {
+      "type": "object",
+      "description": "Initial data model every pointer binding reads.",
+      "additionalProperties": true
+    },
+    "waitForAction": {
+      "type": "boolean",
+      "description": "Hold this call until the user triggers an action."
+    },
+    "timeoutSeconds": {
+      "type": "number",
+      "description": "Seconds to wait when waitForAction is set."
+    }
+  },
+  "required": [
+    "surfaceId",
+    "title"
+  ]
+}
+```
+
+Source: [`packages/interaction/tool-a2ui/src/index.ts`](../packages/interaction/tool-a2ui/src/index.ts)
+
+### `update_ui`
+
+Change or close a surface you already rendered. Send at least one change, or close to remove the surface; closing cannot be combined with other changes.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "surfaceId": {
+      "type": "string",
+      "description": "Id of the surface you rendered earlier."
+    },
+    "title": {
+      "type": "string",
+      "description": "Replacement title."
+    },
+    "placement": {
+      "type": "string",
+      "description": "Replacement placement: inline, sidebar, or float."
+    },
+    "tree": {
+      "type": "object",
+      "description": "Replacement nested component tree.",
+      "additionalProperties": true
+    },
+    "root": {
+      "type": "string",
+      "description": "Replacement root component id of a flat component list."
+    },
+    "components": {
+      "type": "array",
+      "description": "Components upserted by id, or the whole replacement list.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "dataPatches": {
+      "type": "array",
+      "description": "Data-model pointer writes and removals applied after any replacement.",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    },
+    "replaceDataModel": {
+      "type": "object",
+      "description": "Replacement data model.",
+      "additionalProperties": true
+    },
+    "close": {
+      "type": "boolean",
+      "description": "Remove the surface instead of changing it."
+    },
+    "reason": {
+      "type": "string",
+      "description": "Why the surface closed."
+    }
+  },
+  "required": [
+    "surfaceId"
+  ]
+}
+```
+
+Source: [`packages/interaction/tool-a2ui/src/index.ts`](../packages/interaction/tool-a2ui/src/index.ts)
+
+render_ui writes one a2ui/create event and can hold the call until the user acts; update_ui writes a2ui/update or a2ui/delete. A rendered surface adds nothing to model context until the user acts.
 
 <a id="deepseek-aidsh-tool-ask-user"></a>
 

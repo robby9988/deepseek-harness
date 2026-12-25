@@ -15,7 +15,7 @@
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-3);
-  transition: transform 180ms ease;
+  transition: transform var(--dsh-motion-normal) var(--dsh-ease-in-out);
   pointer-events: none;
 }
 
@@ -29,7 +29,7 @@
   line-height: 20px;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
-  transition: color 180ms ease;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 .tab[aria-selected='true'] {
@@ -42,6 +42,10 @@
     background: transparent;
     color: var(--dsw-alias-label-primary);
   }
+}
+
+.tab:active:not(:disabled) {
+  transform: scale(0.975);
 }
 
 .tab[aria-selected='true'] {
@@ -67,5 +71,9 @@
   .indicator,
   .tab {
     transition: none;
+  }
+
+  .tab:active:not(:disabled) {
+    transform: none;
   }
 }

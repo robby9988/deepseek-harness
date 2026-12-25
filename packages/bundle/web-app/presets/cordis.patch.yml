@@ -109,6 +109,8 @@
                 name: '@deepseek-ai/dsh-tool-workflow'
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-a2ui
+            name: '@deepseek-ai/dsh-tool-a2ui'
           - id: tool-todo
             name: '@deepseek-ai/dsh-tool-todo'
             config:

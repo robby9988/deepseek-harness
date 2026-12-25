@@ -107,6 +107,7 @@ const PACKAGE_LIBRARIES: Readonly<Record<string, string>> = {
   'packages/util/time': 'Zero-dependency time-zone canonicalization utility.',
   'packages/util/timeout': 'Zero-dependency timeout utility.',
   'packages/util/values': 'Stateless lossless-JSON and immutable-value helpers.',
+  'packages/util/a2ui-protocol': 'Stateless A2UI compiler, pointer, and expression library; plain function and type exports with no plugin entry.',
   'packages/util/workspace-path': 'Zero-dependency Workspace path formatter.',
 }
 

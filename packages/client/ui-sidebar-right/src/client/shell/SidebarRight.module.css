@@ -164,6 +164,16 @@
   border: none;
   border-radius: var(--dsw-radius-sm);
   cursor: pointer;
+  /* The press detent rides the individual `scale` property, so the glyph's own
+     `transform` (`.verticalSplitGlyph`) is untouched. */
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    scale var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.iconButton:active {
+  scale: 0.93;
 }
 
 .iconButton svg {
@@ -177,9 +187,20 @@
   }
 }
 
+.iconButton[aria-pressed='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
 /* The expand button's glyph, so collapse and expand share one affordance. */
 .collapseGlyph {
   transform: scaleX(-1);
+}
+
+/* The compare-split glyph draws its halves side by side; the vertical split
+   stacks them, so the same artwork turns a quarter. */
+.verticalSplitGlyph {
+  transform: rotate(90deg);
 }
 
 .panelBody {
@@ -301,5 +322,13 @@
   .panel :global([data-dockkit-pane][data-sidebar-right-flash])::after,
   .panel :global([data-dockkit-float][data-sidebar-right-flash]) {
     animation-timing-function: step-end;
+  }
+
+  .iconButton {
+    transition: none;
+  }
+
+  .iconButton:active {
+    scale: none;
   }
 }

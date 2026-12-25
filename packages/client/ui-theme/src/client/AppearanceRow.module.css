@@ -46,6 +46,21 @@
   line-height: 22px;
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), border-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.themeCube:active {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .themeCube {
+    transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), border-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .themeCube:active {
+    transform: none;
+  }
 }
 
 @media (hover: hover) {

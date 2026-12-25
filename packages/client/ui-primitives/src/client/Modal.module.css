@@ -26,7 +26,7 @@
   position: absolute;
   inset: 0;
   background: var(--dsw-alias-bg-mask-1);
-  animation: modalEnter var(--ds-transition-duration) var(--ds-ease-in-out);
+  animation: modalMaskEnter var(--dsh-motion-normal) var(--dsh-ease-out);
 }
 
 /* Dialogs use the prominent elevation on the secondary layer. */
@@ -44,12 +44,17 @@
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-alias-bg-layer-2);
   box-shadow: var(--dsw-elevation-prominent);
-  animation: modalEnter var(--ds-transition-duration) var(--ds-ease-in-out);
+  animation: modalDialogEnter var(--dsh-motion-normal) var(--dsh-ease-out);
 }
 
-@keyframes modalEnter {
+@keyframes modalMaskEnter {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+@keyframes modalDialogEnter {
+  from { opacity: 0; transform: translateY(8px) scale(0.975); }
+  to { opacity: 1; transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -112,6 +117,11 @@
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-secondary);
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.close:active {
+  transform: scale(0.92);
 }
 
 @media (hover: hover) {

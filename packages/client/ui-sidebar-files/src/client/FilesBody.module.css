@@ -64,6 +64,31 @@
   touch-action: none;
 }
 
+/* The drag edge's accent: a 2px bar centred on the rule that lights up while
+   the edge is hovered or dragged, so the resize target is discoverable. */
+.separator::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: var(--dsw-alias-brand-primary);
+  opacity: 0;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out);
+}
+
+@media (hover: hover) {
+  .separator:hover::after {
+    opacity: 1;
+  }
+}
+
+.dragging .separator::after {
+  opacity: 1;
+  transition: none;
+}
+
 /* A row narrower than FileNavigator `FILL_BELOW`. */
 .fill {
   position: absolute;
@@ -255,6 +280,21 @@
   border: none;
   border-radius: var(--dsw-radius-sm);
   cursor: pointer;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.tool:active {
+  transform: scale(0.93);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool {
+    transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .tool:active {
+    transform: none;
+  }
 }
 
 .tool svg {
@@ -305,8 +345,9 @@
   height: 100%;
   padding: 0 2px;
   background: var(--dsw-alias-bg-layer-1);
-  border: 0.5px solid var(--dsw-alias-border-l4);
+  border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
+  transition: border-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .searchField:focus-within {
@@ -356,6 +397,7 @@
   padding: 2px 18px 0;
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-xxs-12);
+  font-variant-numeric: tabular-nums;
 }
 
 /* One sentence of the results status: the count. */
@@ -408,6 +450,22 @@
   border-radius: var(--dsw-radius-lg);
   outline: none;
   box-shadow: var(--dsw-elevation-prominent);
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out), translate var(--dsh-motion-fast) var(--dsh-ease-out);
+}
+
+@starting-style {
+  .settings {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings {
+    transition: none;
+  }
 }
 
 .settingsHeader {
@@ -446,6 +504,7 @@
 
 .addRule {
   padding-right: 6px;
+  transition: border-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 /* The add row's plus glyph rides the tertiary ink, as the tree's folder glyph does. */

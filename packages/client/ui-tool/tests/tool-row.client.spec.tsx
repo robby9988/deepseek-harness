@@ -399,7 +399,10 @@ describe('ToolRow', () => {
   it('row click expands: chevron leading, summary kept inline, body in the scrolling card', () => {
     const view = render(<ToolRow {...rowProps} />)
     fireEvent.click(view.getByRole('button'))
-    expect(view.queryByTestId('tool-icon')).toBeNull()
+    // The idle icon stays mounted so the chevron can rotate in place; CSS hides
+    // it while the row is open, and the chevron is the visible leading glyph.
+    expect(view.queryByTestId('tool-icon')).not.toBeNull()
+    expect(view.container.querySelector('[data-icon="dsw-icon-chevron-down-outline-regular"]')).not.toBeNull()
     expect(view.container.querySelector('svg')).not.toBeNull()
     expect(view.getByText('List files')).toBeTruthy()
     expect(view.getByText(/"a": 1/)).toBeTruthy()

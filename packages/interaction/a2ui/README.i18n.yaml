@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/interaction/a2ui/README.md
+/:
+  en: f8c93176955d48f3
+  zh: 668b6a742c444a3e
+/deepseek-ai-dsh-a2ui:
+  en: cee84bc0871c4f5a
+  zh: f0e1373191e2a460
+/deepseek-ai-dsh-a2ui/summary:
+  en: 0aec9efdcd2fb457
+  zh: b9edfd8dfc09d6a6
+/deepseek-ai-dsh-a2ui/table-of-contents:
+  en: b563e4ec4727d0de
+  zh: 9850511ad54cd37c
+/deepseek-ai-dsh-a2ui/use-this-package:
+  en: 4cf4c4457e4342a7
+  zh: dd833e846a836612
+/deepseek-ai-dsh-a2ui/understand-the-implementation:
+  en: 661a9bda053022cb
+  zh: 7a7f1036a2af5bb6
+/deepseek-ai-dsh-a2ui/understand-the-implementation/source-map:
+  en: 81431e8fa9029ddd
+  zh: 5a673a1b9d816ede
+/deepseek-ai-dsh-a2ui/understand-the-implementation/service-roles:
+  en: 44325fa255077b92
+  zh: b9fd78f8d0e6d7c6
+/deepseek-ai-dsh-a2ui/understand-the-implementation/projection:
+  en: b6e4c1babfdf10ad
+  zh: 0d316d10fb0fc476
+/deepseek-ai-dsh-a2ui/further-exploration:
+  en: 22a64bbbebb943de
+  zh: 21fbb44a062ce50e
+/deepseek-ai-dsh-a2ui/model-experience:
+  en: 215e7ba838619b7b
+  zh: 215e7ba838619b7b
+/deepseek-ai-dsh-a2ui/model-experience/dispatched-action-message:
+  en: a68a9c106ae1db6d
+  zh: a68a9c106ae1db6d
+/deepseek-ai-dsh-a2ui/model-experience/dispatched-action-message/what-the-model-sees:
+  en: 56a5b691b32999ed
+  zh: df6f50f1a9f0eefc
+/deepseek-ai-dsh-a2ui/model-experience/dispatched-action-message/token-effect:
+  en: f872ea375c09e630
+  zh: e464268e2dfc3e08
+/deepseek-ai-dsh-a2ui/model-experience/dispatched-action-message/kv-cache-effect:
+  en: 2aa0d4d3d9e5fa88
+  zh: 5f578569bd6491fd
+/deepseek-ai-dsh-a2ui/known-limitations-and-deferred-work:
+  en: abdfe96fe9f86232
+  zh: 89bcbf511f10dfef
+/deepseek-ai-dsh-a2ui/known-limitations-and-deferred-work/dev-note:
+  en: 86a3a84c3c7bbe06
+  zh: 2ecad9c8ce6af07a

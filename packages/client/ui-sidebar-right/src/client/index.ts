@@ -51,7 +51,10 @@ import { GUIDE_ID, guideDefinition } from './tabs/guide/definition.ts'
 import { createGuidePins } from './tabs/guide/guide-pins.ts'
 import { guideTabInfoFactory, tabInfoFactory } from './tab-info.ts'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
-import { defaultSeed } from './contract/seed.ts'
+import { defaultSeed, pageAddress } from './contract/seed.ts'
+
+/** The page kind a vertical split seats in its lower pane when one is registered. */
+const TERMINAL_KIND = 'terminal'
 
 export type { SidebarRightTarget } from './focus.ts'
 export type { RightbarSeatProps, SidebarRightInjected, SidebarRightPresentation } from './shell/SidebarRight.tsx'
@@ -201,7 +204,10 @@ export function apply(ctx: ClientContext): void {
   if (typeof document !== 'undefined') ctx.effect(() => observeSidebarFocus(document), 'ui-sidebar-right: focus')
 
   ctx.effect(() => {
-    const handle = createSidebarRightStore(() => defaultSeed(tabs))
+    const handle = createSidebarRightStore(() => defaultSeed(tabs), () => {
+      const definition = tabs.get(TERMINAL_KIND)
+      return definition === undefined ? undefined : { kind: TERMINAL_KIND, title: definition.title(pageAddress(TERMINAL_KIND)) }
+    })
     // Each Session Context generation owns one Store. Background tab actions
     // use the latest adoption for that Session.
     const adoptions = new Map<SessionId, () => void>()

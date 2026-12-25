@@ -4,13 +4,59 @@
   gap: 6px;
   height: 32px;
   padding: 0 8px;
+  position: relative; /* focus-flow border anchor */
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1);
+  transition: border-color var(--dsh-motion-fast) var(--dsh-ease-out), background-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .wrap:focus-within {
   border-color: var(--dsw-alias-state-business-primary);
+}
+
+/* Reactive focus-flow border: a masked ring sweeps the wrap edge while the
+   input holds focus and someone is typing or moving inside it. */
+.wrap::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 320ms var(--dsh-ease-out);
+  background: conic-gradient(
+    from calc(var(--dsh-flow-origin, 0deg) + var(--dsh-flow-angle)) at 50% 50%,
+    transparent 0deg 55deg,
+    color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) 95deg,
+    var(--dsw-alias-brand-primary) 180deg,
+    color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) 265deg,
+    transparent 305deg 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--dsw-alias-brand-primary) 48%, transparent));
+  animation: dsh-focus-flow-angle 2.4s linear infinite paused;
+}
+
+.wrap[data-focus-flow='active']::before {
+  opacity: 1;
+  animation-play-state: running;
+}
+
+@keyframes dsh-focus-flow-angle {
+  to {
+    --dsh-flow-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wrap::before {
+    animation: none;
+  }
 }
 
 .icon {

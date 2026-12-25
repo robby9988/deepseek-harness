@@ -3,6 +3,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import agentPresetsRemote from '@deepseek-ai/dsh-agent-preset-registry/remote'
 import userQuestionsRemote from '@deepseek-ai/dsh-user-questions/remote'
+import a2uiRemote from '@deepseek-ai/dsh-a2ui/remote'
 import commandsRemote from '@deepseek-ai/dsh-commands/remote'
 import agentTeamsRemote from '@deepseek-ai/dsh-agent-team/remote'
 export type {} from '@deepseek-ai/dsh-agent-team/remote'
@@ -59,6 +60,7 @@ export type {
 export type { PluginInventorySnapshot } from '@deepseek-ai/dsh-host-plugin-inventory/types'
 export type {} from '@deepseek-ai/dsh-agent-preset-registry/remote'
 export type {} from '@deepseek-ai/dsh-user-questions/remote'
+export type {} from '@deepseek-ai/dsh-a2ui/remote'
 export type {} from '@deepseek-ai/dsh-commands/remote'
 export type {} from '@deepseek-ai/dsh-web/remote'
 export type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
@@ -101,6 +103,12 @@ export type {} from '@deepseek-ai/dsh-permission-presets/types'
 export type {} from '@deepseek-ai/dsh-settings/types'
 export type {} from '@deepseek-ai/dsh-user-approval/types'
 export type {} from '@deepseek-ai/dsh-user-questions/types'
+export type {
+  A2UIActionRecord, A2UICatalogDescriptor, A2UIComponentId, A2UICompiledSurface, A2UIDataPatch,
+  A2UIDispatchActionInput, A2UIDispatchActionResult, A2UIFlatComponent, A2UIPlacement, A2UIProjectedSurface,
+  A2UISurfaceCreateEvent, A2UISurfaceDeleteEvent, A2UISurfaceId, A2UISurfaceProjectionView, A2UISurfaceStatus,
+  A2UISurfaceUpdateEvent,
+} from '@deepseek-ai/dsh-a2ui/types'
 export type {} from '@deepseek-ai/dsh-api-session-controller/types'
 
 /**
@@ -208,7 +216,7 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       fileUploadsRemote, sessionReferencesRemote,
       permissionPresetsRemote, subagentsRemote, sessionRemote, sessionStatusRemote, jobRemote,
       workspaceRemote, workspaceFilesRemote, terminalRemote,
-      officeKitRemote, userQuestionsRemote, webRemote,
+      officeKitRemote, userQuestionsRemote, a2uiRemote, webRemote,
     ]) {
       disposers.push(await ctx.remote.$mount(contribution))
     }

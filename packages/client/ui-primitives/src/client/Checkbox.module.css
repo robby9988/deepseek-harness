@@ -25,11 +25,16 @@
   border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-layer-1);
   cursor: inherit;
+  transition: border-color var(--dsh-motion-fast) var(--dsh-ease-out), background-color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 .checkbox input:checked {
   border-color: var(--dsw-alias-button-primary-fill);
   background: var(--dsw-alias-button-primary-fill);
+}
+
+.checkbox input:active:not(:disabled) {
+  transform: scale(0.92);
 }
 
 .mark {
@@ -40,12 +45,17 @@
   width: 12px;
   height: 12px;
   visibility: hidden;
+  opacity: 0;
+  transform: scale(0.65);
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-normal) var(--dsh-ease-out);
   pointer-events: none;
   color: var(--dsw-alias-label-primary-foreground);
 }
 
 .checkbox input:checked + .mark {
   visibility: visible;
+  opacity: 1;
+  transform: scale(1);
 }
 
 @media (forced-colors: active) {
@@ -66,4 +76,21 @@
 .checkbox:has(input:disabled) {
   cursor: default;
   opacity: 0.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .checkbox input {
+    transition: border-color var(--dsh-motion-fast) var(--dsh-ease-out), background-color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .checkbox input:active:not(:disabled) {
+    transform: none;
+  }
+
+  /* The checkmark appears at once, without the scale-in. */
+  .mark,
+  .checkbox input:checked + .mark {
+    transition: none;
+    transform: none;
+  }
 }

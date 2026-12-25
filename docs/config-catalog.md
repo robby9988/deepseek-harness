@@ -9,6 +9,32 @@ Both language versions of this file are GENERATED from source (`scripts/gen-conf
 
 Each package entry labels its data with three identifiers: `inject` lists the service keys the plugin injects, so its `cordis.yml` tree must also load providers for those services; `refs` lists the referenced types that are not pasted here; `source` links the file that declares the config. Scope is the harness tier (`packages/`); the vendored cordis plugins a config tree may also load (the console logger, …) are pinned upstream source ([vendoring policy](../vendor/README.md)) and not catalogued here.
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-a2ui -->
+<a id="deepseek-aidsh-a2ui"></a>
+
+## `@deepseek-ai/dsh-a2ui`
+
+- `source`: [`packages/interaction/a2ui/src/index.ts:58`](../packages/interaction/a2ui/src/index.ts)
+
+```ts config-catalog
+/** Deployment-varying bounds of the A2UI surface seam. */
+export interface Config {
+  /** Maximum number of component nodes one surface may hold. */
+  maxComponents?: number
+  /** Maximum nesting depth of one surface's component graph. */
+  maxDepth?: number
+  /** Maximum serialized byte size of one surface's data model. */
+  maxDataBytes?: number
+  /** Maximum call nesting of one expression. */
+  maxExpressionDepth?: number
+  /** Maximum number of surfaces one Session may retain. */
+  maxSurfacesPerSession?: number
+  /** Default foreground wait for a surface action, in seconds. */
+  defaultWaitTimeoutSeconds?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-a2ui -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-agent-default-model -->
 <a id="deepseek-aidsh-agent-default-model"></a>
 
@@ -4976,6 +5002,26 @@ export type TokenMeterConfig = Record<string, never>
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-token-meter -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-a2ui -->
+<a id="deepseek-aidsh-tool-a2ui"></a>
+
+## `@deepseek-ai/dsh-tool-a2ui`
+
+- `inject`: `tools` · `a2ui`
+- `refs`: [`A2UIPlacement`](../packages/util/a2ui-protocol/src/index.ts)
+- `source`: [`packages/interaction/tool-a2ui/src/index.ts:29`](../packages/interaction/tool-a2ui/src/index.ts)
+
+```ts config-catalog
+/** Cordis row selecting the foreground-wait bound and the placement a call gets without one. */
+export interface Config {
+  /** Longest wait a `render_ui` call may request, in seconds. Defaults to 300. */
+  maxWaitTimeoutSeconds?: number
+  /** Placement a `render_ui` call gets when it names none. Defaults to `inline`. */
+  defaultPlacement?: A2UIPlacement
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-a2ui -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-agent-team -->
 <a id="deepseek-aidsh-tool-agent-team"></a>
 
@@ -6337,6 +6383,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-typert-generator` | — | [`packages/typert/generator/src/index.ts`](../packages/typert/generator/src/index.ts) |
 | `@deepseek-ai/dsh-typert-protocol` | — | [`packages/typert/protocol/src/index.ts`](../packages/typert/protocol/src/index.ts) |
 | `@deepseek-ai/dsh-typert-registry` | — | [`packages/typert/registry/src/index.ts`](../packages/typert/registry/src/index.ts) |
+| `@deepseek-ai/dsh-util-a2ui-protocol` | — | [`packages/util/a2ui-protocol/src/index.ts`](../packages/util/a2ui-protocol/src/index.ts) |
 | `@deepseek-ai/dsh-util-code-language` | — | [`packages/util/code-language/src/index.ts`](../packages/util/code-language/src/index.ts) |
 | `@deepseek-ai/dsh-util-crypto` | — | [`packages/util/crypto/src/index.ts`](../packages/util/crypto/src/index.ts) |
 | `@deepseek-ai/dsh-util-file-drag` | — | [`packages/util/file-drag/src/index.ts`](../packages/util/file-drag/src/index.ts) |

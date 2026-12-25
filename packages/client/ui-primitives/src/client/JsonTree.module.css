@@ -188,6 +188,7 @@
   white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
@@ -246,6 +247,7 @@
   height: 16px;
   opacity: 0;
   pointer-events: none;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .row > .copySlot {
@@ -291,6 +293,11 @@
   color: var(--dsw-alias-label-secondary);
   background: transparent;
   cursor: pointer;
+  transition: color var(--dsh-motion-instant) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.actionButton:active {
+  transform: scale(0.9);
 }
 
 @media (hover: hover) {
@@ -327,6 +334,7 @@
   color: var(--json-tree-icon);
   cursor: pointer;
   user-select: none;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .expander::before {
@@ -338,6 +346,7 @@
   content: '';
   transform: scale(0.75);
   transform-origin: 33.333% center;
+  transition: transform var(--dsh-motion-fast) var(--dsh-ease-in-out);
 }
 
 .collapseIcon::before {
@@ -368,4 +377,14 @@
   .copySlot { opacity: 1; pointer-events: auto; }
 
   .row:has(> .copySlot) { padding-right: 24px; }
+}
+
+/* Transform motion is the only animation a reduced-motion reader asked to
+   avoid; the color and opacity transitions stay. */
+@media (prefers-reduced-motion: reduce) {
+  .expander::before { transition: none; }
+
+  .actionButton { transition: color var(--dsh-motion-instant) var(--dsh-ease-out); }
+
+  .actionButton:active { transform: none; }
 }

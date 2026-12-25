@@ -65,6 +65,21 @@
   color: var(--dsw-alias-label-secondary);
   background: transparent;
   cursor: pointer;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.action:active {
+  transform: scale(0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action {
+    transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .action:active {
+    transform: none;
+  }
 }
 
 @media (hover: hover) {
@@ -81,5 +96,6 @@
 .body {
   padding: 6px 22px 20px;
   font: var(--dsw-font-markdown-code-block);
+  font-variant-ligatures: none;
   overflow-x: auto;
 }

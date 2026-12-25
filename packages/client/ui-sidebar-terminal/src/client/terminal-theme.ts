@@ -5,9 +5,68 @@ import type { IDisposable, ITheme, Terminal } from '@xterm/xterm'
 const ansiKeys = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white', 'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'] as const
 const specialKeys = ['foreground', 'background', 'cursor'] as const
 
+/**
+ * Calibrated DSH defaults for the Ivory (day) terminal surface: the Klein Blue
+ * cursor and selection tint, and an ANSI ramp whose every slot keeps WCAG AA
+ * contrast against the warm ivory background.
+ */
+const LIGHT_PALETTE = {
+  cursor: '#002fa7',
+  cursorAccent: '#faf8f3',
+  selectionBackground: '#d6e1f8',
+  selectionForeground: '#14161a',
+  selectionInactiveBackground: '#e5e0d3',
+  black: '#14161a',
+  red: '#b91c1c',
+  green: '#16794a',
+  yellow: '#9a5b06',
+  blue: '#002fa7',
+  magenta: '#7e22ce',
+  cyan: '#0e7490',
+  white: '#5c6270',
+  brightBlack: '#5c6270',
+  brightRed: '#dc2626',
+  brightGreen: '#15803d',
+  brightYellow: '#b45309',
+  brightBlue: '#0042d6',
+  brightMagenta: '#9333ea',
+  brightCyan: '#0369a1',
+  brightWhite: '#2e333e',
+} as const satisfies ITheme
+
+/**
+ * Calibrated DSH defaults for the Graphite (night) terminal surface: the Mecha
+ * Red cursor and selection tint, and an ANSI ramp lifted to stay legible on the
+ * near-black background.
+ */
+const DARK_PALETTE = {
+  cursor: '#e62e2d',
+  cursorAccent: '#ffffff',
+  selectionBackground: '#3a2124',
+  selectionForeground: '#eceef2',
+  selectionInactiveBackground: '#262a32',
+  black: '#1b1d22',
+  red: '#f05252',
+  green: '#34c77b',
+  yellow: '#e6a832',
+  blue: '#60a5fa',
+  magenta: '#c084fc',
+  cyan: '#38bdf8',
+  white: '#cbd2de',
+  brightBlack: '#7a8294',
+  brightRed: '#ff6b6b',
+  brightGreen: '#5ee19b',
+  brightYellow: '#f5c451',
+  brightBlue: '#93c5fd',
+  brightMagenta: '#d8b4fe',
+  brightCyan: '#67e8f9',
+  brightWhite: '#f4f6fa',
+} as const satisfies ITheme
+
 /** Keep program color overrides separate from the DSH defaults used by OSC resets. */
 export class TerminalTheme implements IDisposable {
   private defaults: ITheme = {}
+  private scheme: 'light' | 'dark' = 'light'
   private readonly indexed = new Map<number, string>()
   private readonly special = new Map<(typeof specialKeys)[number], string>()
   private readonly subscriptions: IDisposable[]
@@ -53,13 +112,12 @@ export class TerminalTheme implements IDisposable {
    * Apply changed DSH colors without replacing application-defined palette entries.
    * @param background - resolved opaque DSH background.
    * @param foreground - resolved DSH text color.
+   * @param colorScheme - active DSH color scheme selecting the calibrated ANSI defaults.
    */
-  update(background: string, foreground: string): void {
-    if (this.defaults.background === background && this.defaults.foreground === foreground) return
-    this.defaults = {
-      background, foreground, cursor: foreground, cursorAccent: background,
-      selectionBackground: foreground, selectionForeground: background, selectionInactiveBackground: foreground,
-    }
+  update(background: string, foreground: string, colorScheme: 'light' | 'dark' = 'light'): void {
+    if (this.defaults.background === background && this.defaults.foreground === foreground && this.scheme === colorScheme) return
+    this.scheme = colorScheme
+    this.defaults = { ...(colorScheme === 'dark' ? DARK_PALETTE : LIGHT_PALETTE), background, foreground }
     this.apply()
   }
 

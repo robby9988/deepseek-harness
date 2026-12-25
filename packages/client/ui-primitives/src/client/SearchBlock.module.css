@@ -38,6 +38,7 @@
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
   font: var(--dsw-font-xs-13);
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out), background-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .body {
@@ -59,6 +60,7 @@
    stays the salient content. */
 .lineNumber {
   color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* A file group's header: a bold path label plus its match count, the whole row
@@ -75,11 +77,12 @@
   cursor: pointer;
   font: inherit;
   text-align: left;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out), background-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .filePath {
   min-width: 0;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
   white-space: pre;
 }
@@ -87,6 +90,7 @@
 .fileCount {
   flex: none;
   color: var(--dsw-alias-label-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 .expand {
@@ -99,6 +103,7 @@
   cursor: pointer;
   font: inherit;
   text-align: left;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out), background-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {

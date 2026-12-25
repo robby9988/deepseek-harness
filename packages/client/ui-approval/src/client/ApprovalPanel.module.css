@@ -9,12 +9,32 @@
   overflow: hidden;
   width: 100%;
   max-width: var(--dsh-chat-content-width);
-  border: 1px solid var(--dsw-alias-state-warn-secondary);
+  /* A state-colored border stays a real border beside the elevation shadow;
+     the amber keeps the approval card apart from the accent primary actions. */
+  border: 1px solid var(--dsw-alias-state-warn-primary);
   border-radius: var(--dsw-radius-xl);
   background: var(--dsw-specific-input-major);
   box-shadow: var(--dsw-shadow-lv2);
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  transition: opacity var(--dsh-motion-normal) var(--dsh-ease-out), translate var(--dsh-motion-normal) var(--dsh-ease-out), scale var(--dsh-motion-normal) var(--dsh-ease-out);
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+@starting-style {
+  .card {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.99;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
 }
 
 .strip {
@@ -57,7 +77,10 @@
   flex-shrink: 0;
 }
 
-.warningTag { gap: 4px; }
+.warningTag {
+  gap: 4px;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
+}
 
 /* The tag supplies the fill; keep its larger button hit target transparent. */
 .heading .warningTrigger:active:not(:disabled) { background: transparent; }
@@ -153,10 +176,15 @@
 }
 
 .command {
-  color: var(--dsw-alias-label-tertiary);
+  padding: 8px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-markdown-code-block);
+  color: var(--dsw-alias-label-primary);
   font-family: var(--ds-font-family-code);
   font-size: 13px;
   line-height: 20px;
+  font-variant-ligatures: none;
   word-break: break-all;
 }
 
@@ -165,6 +193,10 @@
   justify-content: flex-end;
   gap: 8px;
   padding: 14px 16px;
+}
+
+.reject {
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {

@@ -70,6 +70,10 @@
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-specific-input-major);
   box-shadow: var(--dsw-elevation-soft);
+  /* The focus stroke is a shadow layer (see :focus-within below), so the
+     elevation hairline cross-fades into the accent and back instead of
+     swapping on the frame the caret arrives. */
+  transition: box-shadow var(--dsh-motion-normal) var(--dsh-ease-out);
   /* The draft text follows the Settings font-size preference (the textarea,
      mirror, and backdrop all inherit from here, so the three layers stay in
      step); the line height keeps the default 10px leading via the shared px
@@ -116,6 +120,58 @@
    the whole card one pick target. */
 .cardWorkspaceTrigger :disabled {
   pointer-events: none;
+}
+
+/* A focused composer frames itself with the accent stroke. The stroke stays a
+   shadow layer, so the card keeps `border: 0` and the hairline contract; the
+   workspace-trigger state rebinds its own stroke away and is left alone. */
+.card:not(.cardWorkspaceTrigger):focus-within {
+  --dsw-elevation-stroke-color: var(--dsw-alias-brand-primary);
+}
+
+/* Reactive focus-flow border: while the composer holds focus and someone is
+   typing or moving inside it, a masked ring sweeps the card edge. The ring is a
+   pseudo-element, so the card keeps `border: 0` and the hairline contract. */
+.card:not(.cardWorkspaceTrigger)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 320ms var(--dsh-ease-out);
+  background: conic-gradient(
+    from calc(var(--dsh-flow-origin, 0deg) + var(--dsh-flow-angle)) at 50% 50%,
+    transparent 0deg 55deg,
+    color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) 95deg,
+    var(--dsw-alias-brand-primary) 180deg,
+    color-mix(in srgb, var(--dsw-alias-brand-primary) 30%, transparent) 265deg,
+    transparent 305deg 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--dsw-alias-brand-primary) 48%, transparent));
+  animation: dsh-focus-flow-angle 2.4s linear infinite paused;
+}
+
+.card[data-focus-flow='active']:not(.cardWorkspaceTrigger)::before {
+  opacity: 1;
+  animation-play-state: running;
+}
+
+@keyframes dsh-focus-flow-angle {
+  to {
+    --dsh-flow-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card:not(.cardWorkspaceTrigger)::before {
+    animation: none;
+  }
 }
 
 @media (hover: hover) {
@@ -197,7 +253,7 @@
   overflow-wrap: anywhere;
   outline: none;
   color: var(--dsw-alias-label-primary);
-  /* Business blue, not brand-primary: that token resolves to ink in this sheet. */
+  /* The caret rides the business accent of the active palette. */
   caret-color: var(--dsw-alias-state-business-primary);
 }
 
@@ -342,12 +398,20 @@
   background: var(--dsw-specific-selector);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
   .add:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover-solid);
   }
+}
+
+.add:active:not(:disabled) {
+  transform: scale(0.93);
 }
 
 .add:disabled {
@@ -376,6 +440,9 @@
   white-space: nowrap;
   cursor: pointer;
   appearance: none;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
@@ -389,7 +456,8 @@
   cursor: default;
 }
 
-/* The send control keeps its semantic primary fill in both palettes. */
+/* The send control is the composer's primary action: the accent fill with the
+   on-accent ink in both palettes. */
 .primary {
   display: grid;
   place-items: center;
@@ -399,12 +467,13 @@
   border: none;
   border-radius: 999px;
   corner-shape: round;
-  background: var(--dsw-alias-button-info-fill);
-  /* On-color ink, not the foreground token: the arrow stays white on the blue
-     fill in both themes (design 34:10465). */
-  color: var(--dsw-alias-label-on-color);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
   cursor: pointer;
-  transition: background-color 100ms ease;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 /* Solid artwork uses a smaller footprint than the thin send arrow. */
@@ -414,8 +483,12 @@
 
 @media (hover: hover) {
   .primary:hover:not(:disabled) {
-    background: var(--dsw-alias-button-info-hover);
+    background: var(--dsw-alias-button-primary-hover);
   }
+}
+
+.primary:active:not(:disabled) {
+  transform: scale(0.93);
 }
 
 .primary:disabled {
@@ -453,6 +526,9 @@
   color: inherit;
   font-size: 12px;
   cursor: pointer;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .standardControls { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -461,3 +537,21 @@
 .activity { display: flex; align-items: center; flex: none; }
 .activity:empty { display: none; }
 .activityExpanded { flex: 1; min-width: 0; }
+
+/* The composer's press detents and the focus-stroke cross-fade are motion: a
+   reader who asks for less of it keeps the colour changes, without the scale
+   and the eased stroke. */
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .add,
+  .primary,
+  .select,
+  .retry {
+    transition: none;
+  }
+
+  .add:active:not(:disabled),
+  .primary:active:not(:disabled) {
+    transform: none;
+  }
+}

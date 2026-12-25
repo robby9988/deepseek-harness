@@ -308,11 +308,14 @@
   min-width: 0;
 }
 
+/* The official whale fills with currentColor, so the accent token recolors it
+   per palette. */
 .brandMark {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--dsw-alias-brand-primary);
 }
 
 .brandName {
@@ -372,12 +375,20 @@
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-secondary);
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
   .iconButton:hover {
     background-color: var(--dsw-alias-interactive-bg-hover);
   }
+}
+
+.iconButton:active {
+  transform: scale(0.92);
 }
 
 /* The toggle is flush with .logoRow, which clips its own overflow, so an outward ring loses
@@ -415,6 +426,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--dsw-alias-brand-primary);
 }
 
 /* Rail icons ride the primary ink (figma rail spec); expanded keeps the
@@ -448,8 +460,9 @@
   margin: 0 calc(var(--dsh-sidebar-paint-inset) + 1px) 6px;
 }
 
-/* New Session: 38px bar, 12px radius (figma 133:7634 geometry, squared-off
-   corners); collapsed it renders as the rail's plain icon control. */
+/* New Session: 38px primary bar in the accent fill with the on-accent ink
+   (figma 133:7634 geometry); collapsed it renders as the rail's plain icon
+   control and drops back to the neutral ink. */
 .newSession {
   container-type: inline-size;
   position: relative;
@@ -463,21 +476,29 @@
   padding: 8px 12px;
   margin: 0;
   box-sizing: border-box;
-  border: 0.5px solid var(--dsw-alias-border-l3);
+  border: 0.5px solid transparent;
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-button-elevated-fill);
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
   font-size: 14px;
   font-weight: 500;
   line-height: 22px;
   cursor: pointer;
   overflow: hidden;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
   .newSession:hover {
-    background: var(--dsw-alias-button-floating-hover);
+    background: var(--dsw-alias-button-primary-hover);
   }
+}
+
+.newSession:active {
+  transform: scale(0.985);
 }
 
 :global([data-platform='darwin']) :where(.root:not([role='dialog'])) .newSession {
@@ -490,6 +511,7 @@
    paints the opaque Web sidebar fill, so the Web control fills return. */
 :global([data-platform='darwin']:not([data-fullscreen])) :where(.root:not([role='dialog'])) .newSession {
   background: var(--dsw-specific-sidebar-glass-fill);
+  color: var(--dsw-alias-label-primary);
 }
 
 @media (hover: hover) {
@@ -515,6 +537,7 @@
   gap: 0;
   border-color: transparent;
   background: transparent;
+  color: var(--dsw-alias-label-primary);
 }
 
 @media (hover: hover) {
@@ -564,7 +587,10 @@
   display: inline-flex;
   flex: none;
   pointer-events: none;
+  /* The keycap rides the on-accent ink; tertiary ink would vanish on the fill. */
+  color: var(--dsw-alias-label-primary-foreground);
   font-weight: 400;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .newSession:focus-visible .newSessionShortcut {
@@ -674,6 +700,7 @@
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   border-radius: var(--dsw-radius-md);
   background-clip: padding-box;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .panelEntryWide > *:first-child {
@@ -694,6 +721,32 @@
   background-color: var(--dsw-alias-interactive-bg-hover);
 }
 
+/* The active panel row carries a 2px accent bar on its leading edge, so the
+   active entry reads from the accent alone. */
+.panelEntryActive::before {
+  content: '';
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-brand-primary);
+  pointer-events: none;
+  transform: scaleY(1);
+  transition:
+    transform var(--dsh-motion-normal) var(--dsh-ease-out),
+    opacity var(--dsh-motion-fast) var(--dsh-ease-out);
+}
+
+/* An entry that becomes active grows its rail from the middle instead of
+   popping it in at full length. */
+@starting-style {
+  .panelEntryActive::before {
+    opacity: 0;
+    transform: scaleY(0.35);
+  }
+}
+
 .panelUnpin {
   position: absolute;
   right: 0;
@@ -709,6 +762,15 @@
   background: transparent;
   color: var(--dsw-alias-label-caption);
   cursor: pointer;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    opacity var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.panelUnpin:active {
+  transform: scale(0.92);
 }
 
 .panelUnpin:focus-visible {
@@ -787,6 +849,7 @@
   line-height: 22px;
   text-align: left;
   cursor: pointer;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 @media (hover: hover) {
@@ -909,6 +972,24 @@
   .railIn .regionArea {
     transition: none;
     animation: none;
+  }
+
+  /* Press detents, row fills and the active rail's growth are motion. */
+  .newSession,
+  .iconButton,
+  .panelUnpin,
+  .newSessionShortcut,
+  .panelEntry,
+  .panelRow,
+  .panelEntryActive::before {
+    transition: none;
+  }
+
+  .newSession:active,
+  .iconButton:active,
+  .panelUnpin:active,
+  .panelEntryActive::before {
+    transform: none;
   }
 
   /* The delay is not motion: keep it and drop only the fade. */

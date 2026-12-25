@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** Saved layouts reject invalid structures and references before either rendering or inventory publication. */
 import { afterEach, expect, it, vi } from 'vitest'
+import { getSplit } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { createSurface, createSidebarRightStore } from '../src/client/stores.ts'
 import { readSidebarLayout, writeSidebarLayout, clearSidebarLayout, sidebarPersistence } from '../src/client/persistence.ts'
 import { SidebarTabInventory } from '../src/client/tab-inventory.ts'
@@ -37,7 +38,6 @@ it.each([
   ['split cycle', { minted: 4, layout: { ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, children: ['split3', 'pane1'] } } } }],
   ['invalid split sum', { minted: 4, layout: { ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, sizes: [0.4, 0.4] } } } }],
   ['mismatched split sizes', { minted: 4, layout: { ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, sizes: [0.2, 0.3, 0.5] } } } }],
-  ['vertical split', { minted: 4, layout: { ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, axis: 'column' } } } }],
   ['three docked panes', { minted: 5, layout: { ...splitLayout, nodes: {
     ...splitLayout.nodes, pane5: { ...otherPane, id: 'pane5' },
     split3: { ...split, children: ['pane1', 'pane4', 'pane5'], sizes: [0.3, 0.3, 0.4] },
@@ -58,6 +58,16 @@ it.each([
   expect(localStorage.getItem(key)).toBeNull()
   expect(readSidebarLayout('other')).toEqual(empty)
   expect(new SidebarTabInventory().source.getSnapshot()).toEqual([])
+})
+
+it('restores a saved two-pane column split', () => {
+  localStorage.setItem(key, JSON.stringify({ bySession: { [session]: { minted: 4, layout: {
+    ...splitLayout, nodes: { ...splitLayout.nodes, split3: { ...split, axis: 'column' } },
+  } } } }))
+  const restored = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create(session).getSnapshot()
+  const surface = restored.bySession[session]
+  if (surface === undefined) throw new Error('expected the restored surface')
+  expect(getSplit(surface.layout, surface.layout.rootId)).toMatchObject({ axis: 'column', children: ['pane1', 'pane4'] })
 })
 
 it('discards structurally invalid JSON envelopes and keeps an empty saved Session usable', () => {

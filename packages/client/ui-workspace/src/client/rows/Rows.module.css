@@ -23,6 +23,12 @@
 
 .sessionRow.selected {
   background-color: var(--dsw-alias-interactive-bg-hover);
+  /* The active session carries a 2px accent bar on its leading edge; the
+     padding-box clip keeps it inside the row's paint inset. */
+  background-image: linear-gradient(var(--dsw-alias-brand-primary), var(--dsw-alias-brand-primary));
+  background-repeat: no-repeat;
+  background-size: 2px calc(100% - 12px);
+  background-position: 0 6px;
 }
 
 .dragPreview {
@@ -123,6 +129,24 @@
 .sessionRow {
   height: 32px;
   gap: 0;
+  /* The selected row's 2px accent bar starts at zero height, so selecting a
+     session grows it from the row's middle and deselecting retracts it; a
+     second selection mid-flight retargets the same transition. */
+  background-image: linear-gradient(var(--dsw-alias-brand-primary), var(--dsw-alias-brand-primary));
+  background-repeat: no-repeat;
+  background-size: 2px 0;
+  background-position: 0 center;
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    background-size var(--dsh-motion-normal) var(--dsh-ease-out);
+}
+
+/* Row fills and inks ease, so a pointer crossing rows cross-fades them. */
+.projectRow,
+.searchResultRow {
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .sessionRow .title {
@@ -163,7 +187,7 @@
 
 /* Expand arrow (filled triangle): points right closed, rotates to point down open. */
 .arrow {
-  transition: transform 150ms var(--ds-ease-in-out);
+  transition: transform var(--dsh-motion-normal) var(--dsh-ease-in-out);
 }
 
 .arrowOpen {
@@ -457,6 +481,14 @@
   background: transparent;
   cursor: pointer;
   color: var(--dsw-alias-label-tertiary);
+  transition:
+    background-color var(--dsh-motion-fast) var(--dsh-ease-out),
+    color var(--dsh-motion-fast) var(--dsh-ease-out),
+    transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.iconButton:active {
+  transform: scale(0.92);
 }
 
 .iconButton > svg {
@@ -485,5 +517,16 @@
   .arrow {
     animation: none;
     transition: none;
+  }
+
+  .projectRow,
+  .sessionRow,
+  .searchResultRow,
+  .iconButton {
+    transition: none;
+  }
+
+  .iconButton:active {
+    transform: none;
   }
 }

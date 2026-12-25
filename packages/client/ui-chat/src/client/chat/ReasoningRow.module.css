@@ -71,7 +71,21 @@
 }
 
 .thinkBody {
+  position: relative;
   /* Indent under the title, which starts at leading (16 + delta) + gap 6. */
   padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px));
   min-width: 0;
+}
+
+/* The expanded reasoning thread: a hairline down the leading glyph's column, so
+   the indented body reads as a continuation of the row above it. */
+.thinkBody::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: calc(7px + var(--dsh-content-font-delta, 0px) / 2);
+  width: 0.5px;
+  background: var(--dsw-alias-border-l2);
+  pointer-events: none;
 }

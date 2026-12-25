@@ -36,7 +36,7 @@
   height: calc(24px + var(--dsh-content-font-delta, 0px));
   min-width: 0;
   color: var(--dsw-alias-label-tertiary);
-  transition: color 100ms ease;
+  transition: color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .row[data-expandable] {
@@ -80,7 +80,7 @@ button.leading {
 .iconIdle {
   display: inline-flex;
   opacity: 1;
-  transition: opacity 100ms ease;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .chevronHover {
@@ -88,12 +88,29 @@ button.leading {
   inset: 0;
   margin: auto;
   opacity: 0;
-  transition: opacity 100ms ease;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-normal) var(--dsh-ease-in-out);
+}
+
+/* The open row keeps the same chevron mounted: the idle icon fades out and the
+   chevron rotates in place, so a toggle mid-flight reverses from where it is. */
+.root[data-open] .iconIdle {
+  opacity: 0;
+  transform: scale(0.86);
+}
+
+.root[data-open] .chevronHover {
+  opacity: 1;
+  transform: rotate(180deg);
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
 }
 
 @media (hover: hover) {
   .row:hover .iconIdle {
     opacity: 0;
+    transform: scale(0.86);
   }
 
   .row:hover .chevronHover {
@@ -108,8 +125,33 @@ button.leading {
   color: inherit;
 }
 
+.body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  opacity: 1;
+  translate: 0 0;
+  transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out), translate var(--dsh-motion-normal) var(--dsh-ease-out);
+}
+
+@starting-style {
+  .body {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .row {
+    transition: none;
+  }
+
+  .iconIdle,
+  .chevronHover {
+    transition: opacity var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .body {
     transition: none;
   }
 }

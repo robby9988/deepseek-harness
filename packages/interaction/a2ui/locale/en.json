@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "A2UI surfaces",
+    "description": "Let the running agent render, update, and read back declarative user interfaces."
+  }
+}

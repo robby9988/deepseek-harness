@@ -80,6 +80,7 @@
   margin-inline-start: auto;
   color: var(--dsw-alias-label-caption);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -262,5 +263,26 @@
 
 @media (hover: hover) {
   .path:hover { text-decoration: underline; }
+
+  .unchanged summary,
+  .group > summary,
+  .path {
+    transition: color var(--dsh-motion-fast) var(--dsh-ease-out), background-color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+}
+
+.unchanged summary svg,
+.group > summary svg {
+  transition: transform var(--dsh-motion-normal) var(--dsh-ease-in-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unchanged summary,
+  .group > summary,
+  .path,
+  .unchanged summary svg,
+  .group > summary svg {
+    transition: none;
+  }
 }
 .path:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 3px; }

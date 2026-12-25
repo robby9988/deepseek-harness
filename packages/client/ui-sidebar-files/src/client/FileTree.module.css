@@ -21,6 +21,7 @@
   width: 100%;
   min-width: 0;
   border-radius: var(--dsw-radius-md);
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 .action {
@@ -39,6 +40,7 @@
   border: 0;
   border-radius: var(--dsw-radius-md);
   cursor: pointer;
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
 }
 
 /* Local Components can render nothing; empty wrappers must not take row space. */
@@ -67,6 +69,8 @@
 /* The caller's current file; hovering keeps its fill. */
 .current {
   background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
 }
 
 /* The folder glyph rides the tertiary ink, as the workspace tree's does (ui-workspace Rows `.slot`). */
@@ -111,6 +115,7 @@
   padding: 3px 10px;
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The occurrences of the highlighted text in a name. */

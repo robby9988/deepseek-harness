@@ -60,6 +60,9 @@
       "path": "../../interaction/user-questions"
     },
     {
+      "path": "../../interaction/a2ui"
+    },
+    {
       "path": "../session-controller/tsconfig.host.json"
     },
     {

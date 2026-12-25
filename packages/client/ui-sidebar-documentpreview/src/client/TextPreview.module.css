@@ -104,6 +104,7 @@
   padding: 6px 10px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   background: var(--dsw-alias-bg-layer-2);
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
@@ -124,7 +125,8 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   color: var(--dsw-alias-label-primary);
   font-size: var(--dsh-content-font-size-secondary, 13px);
-  font-family: var(--dsw-font-mono, ui-monospace, monospace);
+  font-family: var(--ds-font-family-code);
+  font-variant-ligatures: none;
   line-height: 1.6;
   white-space: pre;
 }
@@ -272,6 +274,7 @@
   padding: 6px 10px;
   color: var(--dsw-alias-label-secondary);
   font-size: var(--dsh-content-font-size-secondary, 13px);
+  font-variant-numeric: tabular-nums;
   line-height: 1.6;
   white-space: normal;
 }
@@ -370,6 +373,39 @@
 .tool[data-textpreview-tool='auto-refresh'][aria-pressed='true'] {
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* Every preview control answers on the same interruptible ladder: a hover tint
+   and a press scale that a new gesture restarts from the current value. */
+.tool,
+.retry,
+.action,
+.more {
+  transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out), transform var(--dsh-motion-instant) var(--dsh-ease-out);
+}
+
+.tool:active,
+.retry:active,
+.action:active,
+.more:active {
+  transform: scale(0.95);
+}
+
+/* Reduced motion keeps the tint change and drops the press scale. */
+@media (prefers-reduced-motion: reduce) {
+  .tool,
+  .retry,
+  .action,
+  .more {
+    transition: background-color var(--dsh-motion-fast) var(--dsh-ease-out), color var(--dsh-motion-fast) var(--dsh-ease-out);
+  }
+
+  .tool:active,
+  .retry:active,
+  .action:active,
+  .more:active {
+    transform: none;
+  }
 }
 .viewerTool {
   flex: none;
