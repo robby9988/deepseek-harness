@@ -1042,6 +1042,22 @@ const SERVICE_ROLES: ServiceRole[] = [
     mode: 'service',
     note: 'Publishes the owner share-management operations as one Typert Remote namespace that the owner client face calls; every method delegates to the same operations the same-origin routes used.',
   },
+  {
+    key: 'sessionInsights',
+    pkg: 'session-insights',
+    title: 'Session usage, cost, and context insights',
+    mode: 'service',
+    consumers: ['api-insights-controller'],
+    note: 'Registers the sessionUsageLedger projection, maintains a disposable derived SQLite read index over cached checkpoints and live sessions, prices buckets through the three-tier pricing engine, and exposes on-demand context inspection, fleet lineage, and a contributor seam.',
+  },
+  {
+    key: 'insightsController',
+    pkg: 'api-insights-controller',
+    title: 'Session insights Remote controller',
+    mode: 'service',
+    consumers: ['api-remotes'],
+    note: 'Exposes the read-only insights Typert Remote namespace over optional ctx.sessionInsights with wire validation, session/global access-control resources, and typed error mapping.',
+  },
 ]
 
 function generatedHeader(title: string): string[] {

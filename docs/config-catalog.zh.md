@@ -3835,6 +3835,72 @@ export interface RuntimeProcessEvents {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-sdk-jsonrpc-server -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-insights -->
+<a id="deepseek-aidsh-session-insights"></a>
+
+## `@deepseek-ai/dsh-session-insights`
+
+- `inject`: `sessions` · `sessionProjections` · `sessionQuery`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/session-query/session-insights/src/index.ts:80`](../packages/session-query/session-insights/src/index.ts)
+
+```ts config-catalog
+/**
+ * Validated service configuration. `staleAfterDays` and `pricingOverrides`
+ * are volatile: Settings edits update the same references in place, and every
+ * cost is evaluated against them when it is read.
+ */
+export interface InsightsServiceConfig {
+  /** File path of the disposable derived index; `:memory:` keeps it in process. */
+  path: string
+  /** When the derived index opens. Defaults to `'startup'`. */
+  openAt: InsightsOpenAt
+  /** Journal mode of the derived index. Defaults to `'wal'`. */
+  journalMode: InsightsJournalMode
+  /** Age in days after which a `verifiedAt` catalog date counts as stale. Defaults to 30. */
+  staleAfterDays: Volatile<number>
+  /** User price overrides, applied before every catalog tier. Defaults to none. */
+  pricingOverrides: Volatile<readonly UserPricingOverride[]>
+}
+
+/** When the derived SQLite index opens: at service start, at the first aggregate query, or never. */
+export type InsightsOpenAt = 'first-query' | 'startup' | 'never'
+
+/** SQLite journal mode of the derived index. */
+export type InsightsJournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
+
+/** A user-authored price for one route; `key` is `${provider}:${model}` or a bare `model`. */
+export interface UserPricingOverride {
+  /** `${provider}:${model}` wins over a bare `model` key for the same route. */
+  key: string
+  /** Base rates: the peak price when `offPeakRates` is set, otherwise the only price. */
+  rates: TokenRates
+  /** Off-peak price; presence alone enables the peak schedule for the route. */
+  offPeakRates?: TokenRates | undefined
+  /** The route is genuinely free, so zero rates evaluate to `$0.00` rather than unpriced. */
+  knownFree?: boolean
+  /** Free-text reason shown beside the override in Settings. */
+  note?: string
+  /** UTC day `YYYY-MM-DD` the override was last written. */
+  updatedAt?: string
+}
+
+/** USD list price per one million tokens. */
+export interface TokenRates {
+  /** Uncached input tokens. */
+  input: number
+  /** Output tokens. */
+  output: number
+  /** Cache-read (cache hit) input tokens. */
+  cacheRead: number
+  /** Cache-write input tokens at the provider's standard retention lifetime. */
+  cacheWrite: number
+  /** Cache writes at a long retention lifetime (12 hours for OpenAI, 1 hour for Anthropic); defaults to `cacheWrite`. */
+  cacheWriteLong?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-insights -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-log-export -->
 <a id="deepseek-aidsh-session-log-export"></a>
 
@@ -6117,6 +6183,7 @@ export interface Config {
 | `package` | `inject` | `source` |
 | --- | --- | --- |
 | `@deepseek-ai/dsh-agent` | `sessionProjections` | [`packages/core/agent/src/index.ts`](../packages/core/agent/src/index.ts) |
+| `@deepseek-ai/dsh-api-insights-controller` | — | [`packages/api/insights-controller/src/index.ts`](../packages/api/insights-controller/src/index.ts) |
 | `@deepseek-ai/dsh-api-remote-access` | — | [`packages/api/remote-access/src/index.ts`](../packages/api/remote-access/src/index.ts) |
 | `@deepseek-ai/dsh-api-remotes` | `typertGateway` | [`packages/api/remotes/src/index.ts`](../packages/api/remotes/src/index.ts) |
 | `@deepseek-ai/dsh-authorization` | `credentials` | [`packages/credentials/authorization/src/index.ts`](../packages/credentials/authorization/src/index.ts) |

@@ -1,5 +1,5 @@
 /**
- * The three-tier provenance pricing engine. A route's price comes from the
+ * The three-tier source-tracked pricing engine. A route's price comes from the
  * first tier that knows it: a user override, a primary-source verified row,
  * or the pi-ai catalog. Rates are those in effect on the evaluation day, so
  * a dated change flips the price on its `effectiveFrom` day.
@@ -17,6 +17,7 @@ import type {
   BucketCostEvaluation,
   ModelCostSummary,
   ModelPricingEntry,
+  PricingCatalogListingOptions,
   PricingEvaluationOptions,
   PricingFreshness,
   PromptTierRates,
@@ -48,19 +49,11 @@ const CATALOG_BY_KEY: ReadonlyMap<string, ModelPricingEntry> = new Map(
   PI_AI_CATALOG_PRICING.map(row => [row.key, row]),
 )
 
-/** Options of a catalog listing. */
-export interface PricingCatalogListingOptions {
-  /** User overrides, listed first and removing the lower-tier rows they cover. */
-  overrides?: readonly UserPricingOverride[]
-  /** Append the pi-ai catalog rows; the verified catalog alone is listed when omitted. */
-  includeCatalogFallback?: boolean
-}
-
 /**
  * The catalog row of a user override. A bare `model` key lists with an
  * empty `provider`.
  * @param override - the override to project.
- * @returns the row carrying the override's rates and provenance.
+ * @returns the row carrying the override's rates and source metadata.
  */
 function overrideRow(override: UserPricingOverride): ModelPricingEntry {
   const separator = override.key.indexOf(':')
@@ -149,7 +142,7 @@ function freshnessOf(
  * @param provider - provider route.
  * @param model - model id.
  * @param options - evaluation day, clock, staleness age, and user overrides.
- * @returns the effective rates with their provenance; `rates` is `null` for an unpriced route.
+ * @returns the effective rates with their source metadata; `rates` is `null` for an unpriced route.
  */
 export function resolveModelPricing(
   provider: string,
@@ -211,20 +204,20 @@ function tierRatesFor(tiers: readonly PromptTierRates[], promptTokens: number): 
  * `cacheWriteLong`, or at `cacheWrite` when the route has no long rate.
  * @param bucket - one ledger cell.
  * @param options - evaluation day, clock, staleness age, and user overrides.
- * @returns the cost with the price's provenance; `costUsd` is `null` for an unpriced route.
+ * @returns the cost with the price's source metadata; `costUsd` is `null` for an unpriced route.
  */
 export function evaluateBucketCost(
   bucket: UsageLedgerBucket,
   options: PricingEvaluationOptions,
 ): BucketCostEvaluation {
   const resolved = resolveModelPricing(bucket.provider, bucket.model, options)
-  const provenance = {
+  const sourceMetadata = {
     sourceKind: resolved.sourceKind,
     freshness: resolved.freshness,
     ...(resolved.sourceUrl === undefined ? {} : { sourceUrl: resolved.sourceUrl }),
     ...(resolved.verifiedAt === undefined ? {} : { verifiedAt: resolved.verifiedAt }),
   }
-  if (resolved.rates === null) return { ...provenance, costUsd: null }
+  if (resolved.rates === null) return { ...sourceMetadata, costUsd: null }
   const offPeak = resolved.offPeakRates
   const base = offPeak !== undefined && bucket.timeSlot === 'offpeak' ? offPeak : resolved.rates
   const rates = tierRatesFor(resolved.tiers, PROMPT_BAND_FLOOR[bucket.promptBand]) ?? base
@@ -236,7 +229,7 @@ export function evaluateBucketCost(
     + bucket.cacheWriteTokens * rates.cacheWrite
     + (bucket.cacheWriteLongTokens ?? 0) * cacheWriteLongRate
   ) / MILLION
-  return { ...provenance, costUsd }
+  return { ...sourceMetadata, costUsd }
 }
 
 /**

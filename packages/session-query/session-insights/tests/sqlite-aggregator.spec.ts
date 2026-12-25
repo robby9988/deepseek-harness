@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { updateVolatile } from '@deepseek-ai/cosmokit'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { SessionHeader } from '@deepseek-ai/dsh-session'
+import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import SessionInsightsService, {
   InsightsError,
@@ -177,9 +177,9 @@ describe('openAt', () => {
     await expect(ctx.sessionInsights.getDaySessions({ day: '2026-01-05', nowMs: NOW })).rejects.toMatchObject(
       failure('INSIGHTS_SQLITE_DISABLED'),
     )
-    const inspected = await ctx.sessionInsights.inspectContext(brandString('cold'))
+    const inspected = await ctx.sessionInsights.inspectContext(brandString<SessionId>('cold'))
     expect(inspected.sessionId).toBe('cold')
-    const fleet = await ctx.sessionInsights.getFleet(brandString('cold'))
+    const fleet = await ctx.sessionInsights.getFleet(brandString<SessionId>('cold'))
     expect(fleet.rollup.agentCount).toBe(1)
     expect(ctx.sessionInsights.listPricingCatalog().length).toBeGreaterThan(0)
     expect(existsSync(path)).toBe(false)
@@ -219,7 +219,7 @@ describe('reconciliation', () => {
     expect(updated.kpis.uncachedInputTokens).toBe(100)
     expect(updated.topSessions[0]?.title).toBeNull()
 
-    persistence.entries.delete(brandString('cold-1'))
+    persistence.entries.delete(brandString<SessionId>('cold-1'))
     const removed = await ctx.sessionInsights.getOverview({ nowMs: NOW })
     expect(removed.kpis.sessionCount).toBe(0)
     expect(removed.topSessions).toEqual([])
@@ -345,7 +345,7 @@ describe('overview', () => {
     return { ctx, persistence }
   }
 
-  it('reports every session of the window with token-weighted cache hit rates and per-route provenance', async () => {
+  it('reports every session of the window with token-weighted cache hit rates and per-route pricing source', async () => {
     const { ctx } = await corpus()
     const overview = await ctx.sessionInsights.getOverview({ nowMs: NOW })
     expect(overview.fromDay).toBe('2025-12-09')
@@ -479,7 +479,7 @@ describe('overview', () => {
 
     const config = ctx.sessionInsights.config
     const overrides = (pricingOverrides: readonly UserPricingOverride[]) =>
-      SessionInsightsService.Config({ path: ':memory:', pricingOverrides }).pricingOverrides
+      SessionInsightsService.Config({ path: ':memory:', pricingOverrides: [...pricingOverrides] }).pricingOverrides
     updateVolatile(config.pricingOverrides, overrides([
       override(`${DEEPSEEK.provider}:${DEEPSEEK.model}`, { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 0.5 }),
     ]))
@@ -576,12 +576,13 @@ describe('pure aggregation', () => {
   })
   const pricing: PricingContext = { nowMs: NOW, staleAfterDays: 30, overrides: [] }
   const window = resolveRange('7d', NOW)
+  const noFilter = { cwd: undefined, provider: undefined, model: undefined }
 
   it('derives the KPI averages, long cache writes, null hit rates, and a compaction-only day and session', () => {
     const quiet = { turns: 0, steps: 0, ttftMs: 0, ttftSteps: 0, decodeMs: 0, decodeTokens: 0 }
     const overview = buildOverview({
       window,
-      filter: {},
+      filter: noFilter,
       pricing,
       sessions: [session('a', '/a'), session('quiet', '/a', quiet)],
       buckets: [bucket('a', DEEPSEEK.provider, DEEPSEEK.model, { uncached: 0, output: 10, write: 4, long: 1 }, '2026-01-05')],
@@ -597,7 +598,7 @@ describe('pure aggregation', () => {
     expect(overview.topSessions.map(row => row.sessionId)).toEqual(['a'])
     const outputOnly = buildOverview({
       window,
-      filter: {},
+      filter: noFilter,
       pricing,
       sessions: [session('a', '/a')],
       buckets: [bucket('a', DEEPSEEK.provider, DEEPSEEK.model, { uncached: 0, output: 10 })],
@@ -609,7 +610,7 @@ describe('pure aggregation', () => {
   it('ranks routes and workspaces by tokens with ties in index order, and reports an upcoming price change', () => {
     const overview = buildOverview({
       window,
-      filter: {},
+      filter: noFilter,
       pricing,
       sessions: [session('g', null), session('h', '/b'), session('i', '/a'), session('gem', '/a')],
       buckets: [
@@ -632,7 +633,7 @@ describe('pure aggregation', () => {
     expect(gemini?.verifiedAt).toBeDefined()
     const nextYear = buildOverview({
       window: resolveRange({ fromDay: '2027-01-05', toDay: '2027-01-05' }, Date.UTC(2027, 0, 6)),
-      filter: {},
+      filter: noFilter,
       pricing: { nowMs: Date.UTC(2027, 0, 6), staleAfterDays: 30, overrides: [] },
       sessions: [session('gem', '/a')],
       buckets: [bucket('gem', 'google', 'gemini-3.8-flash', { uncached: 1000, output: 10 }, '2027-01-05')],
@@ -644,7 +645,7 @@ describe('pure aggregation', () => {
 
   it('ranks day sessions most tokens first and applies the provider filter', () => {
     const rows = buildDaySessions({
-      filter: { provider: DEEPSEEK.provider },
+      filter: { cwd: undefined, provider: DEEPSEEK.provider, model: undefined },
       pricing,
       sessions: [session('a', '/a'), session('b', '/b')],
       buckets: [

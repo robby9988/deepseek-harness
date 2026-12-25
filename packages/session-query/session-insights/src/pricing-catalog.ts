@@ -72,7 +72,7 @@ function rates(...list: PriceList): TokenRates {
 }
 
 const DEEPSEEK_PRICING_URL = 'https://api-docs.deepseek.com/quick_start/pricing/'
-const OPENAI_PRICING_URL = 'https://developers.openai.com/api/docs/pricing.md'
+const OPENAI_PRICING_URL = 'https://developers.openai.com/api/docs/pricing'
 const ANTHROPIC_PRICING_URL = 'https://platform.claude.com/docs/en/about-claude/pricing'
 const GEMINI_PRICING_URL = 'https://aistudio.google.com/docs/pricing'
 const GEMINI_CACHING_URL = 'https://aistudio.google.com/docs/caching'

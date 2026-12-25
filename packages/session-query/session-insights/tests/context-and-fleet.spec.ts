@@ -18,7 +18,7 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import { estimateMessage } from '@deepseek-ai/dsh-token-meter/estimate'
 import SessionInsightsService from '@deepseek-ai/dsh-session-insights'
@@ -39,6 +39,10 @@ import {
 /** A matcher for a typed failure whose code is `code`. */
 function failure(code: InsightsErrorCode | 'SESSION_QUERY_CORRUPT_SESSION'): Error {
   return expect.objectContaining({ code }) as Error
+}
+
+function sid(id: string): SessionId {
+  return brandString<SessionId>(id)
 }
 
 const TOOLS: readonly ToolSchema[] = [
@@ -94,7 +98,7 @@ describe('inspectContext', () => {
   it('itemizes the surface, the system sections, the tool schemas, and the compactions of a cold session', async () => {
     const { ctx, persistence } = await mount({ tokenMeter: false })
     persistence.store('cold', inspectableLog(), { cwd: ALPHA_CWD })
-    const result = await ctx.sessionInsights.inspectContext(brandString('cold'))
+    const result = await ctx.sessionInsights.inspectContext(sid('cold'))
     expect(result).toMatchObject({
       sessionId: 'cold',
       provider: DEEPSEEK.provider,
@@ -131,7 +135,7 @@ describe('inspectContext', () => {
       seq: 6, turn: 1, step: 1, callId: 'call-1', kind: 'tool-result', role: 'tool', label: 'read_file', chars: README.length,
     }
     const toolResultMessage = createToolResultMessage({
-      callId: brandString('call-1'), content: [{ type: 'text', text: README }], isError: false,
+      callId: brandString<ToolCallId>('call-1'), content: [{ type: 'text', text: README }], isError: false,
     })
     expect(result.largestItems[0]).toMatchObject({
       ...toolResult, estimatedTokens: estimateMessage(toolResultMessage), preview: README.slice(0, 120) + '…',
@@ -153,7 +157,7 @@ describe('inspectContext', () => {
       .reduce((tokens, item) => tokens + item.estimatedTokens, 0)
     expect(result.breakdown.messageTokens).toBe(messageTokens)
     expect(messageTokens).toBeGreaterThan(0)
-    const limited = await ctx.sessionInsights.inspectContext(brandString('cold'), { topItemsLimit: 2 })
+    const limited = await ctx.sessionInsights.inspectContext(sid('cold'), { topItemsLimit: 2 })
     expect(limited.largestItems.map(item => item.seq)).toEqual([6, 3])
     await ctx.fiber.dispose()
   })
@@ -162,7 +166,7 @@ describe('inspectContext', () => {
     const { ctx, persistence } = await mount({ tokenMeter: false })
     const sections: readonly (readonly [string, string])[] = [['core', 'You are terse.'], ['skills', 'Use the dsh skills when relevant.']]
     persistence.store('sections', new LogBuilder().header(MONDAY).sectionedSystem(MONDAY + 1, sections))
-    const result = await ctx.sessionInsights.inspectContext(brandString('sections'))
+    const result = await ctx.sessionInsights.inspectContext(sid('sections'))
     expect(result.systemSections).toEqual([
       { seq: 1, source: 'core', chars: 14, estimatedTokens: Math.ceil(14 / 4) + 4, preview: 'You are terse.' },
       { seq: 1, source: 'skills', chars: 33, estimatedTokens: Math.ceil(33 / 4) + 4, preview: 'Use the dsh skills when relevant.' },
@@ -179,14 +183,14 @@ describe('inspectContext', () => {
     const { ctx } = await mount()
     const log = inspectableLog().header(MONDAY, UNPRICED, TOOLS).context(MONDAY + 100, UNPRICED, 64_000)
     liveSession(ctx, 'live', log, { cwd: ALPHA_CWD })
-    const result = await ctx.sessionInsights.inspectContext(brandString('live'))
+    const result = await ctx.sessionInsights.inspectContext(sid('live'))
     expect(result).toMatchObject({
       provider: UNPRICED.provider, model: UNPRICED.model, pressure: { pressureTokens: 1700, contextWindow: 64_000 },
     })
     expect(result.pressure.projectedTokens).toBeTypeOf('number')
     expect(result.breakdown.systemTokens).toBe(11)
     const readSession = vi.spyOn(ctx.sessionQuery, 'readSession')
-    await ctx.sessionInsights.inspectContext(brandString('live'))
+    await ctx.sessionInsights.inspectContext(sid('live'))
     expect(readSession).toHaveBeenCalledTimes(1)
     await ctx.fiber.dispose()
   })
@@ -194,7 +198,7 @@ describe('inspectContext', () => {
   it('falls back to the heuristic estimator when no token meter is mounted', async () => {
     const { ctx } = await mount({ tokenMeter: false })
     liveSession(ctx, 'live', new LogBuilder().header(MONDAY).system(MONDAY + 1, 'You are terse.'))
-    const result = await ctx.sessionInsights.inspectContext(brandString('live'))
+    const result = await ctx.sessionInsights.inspectContext(sid('live'))
     expect(result.breakdown.systemTokens).toBe(8)
     expect(result.pressure).toEqual({ pressureTokens: null, projectedTokens: null, contextWindow: null, occupancyPercent: null })
     await ctx.fiber.dispose()
@@ -202,8 +206,8 @@ describe('inspectContext', () => {
 
   it('rejects an unknown session with the insights not-found code', async () => {
     const { ctx } = await mount()
-    await expect(ctx.sessionInsights.inspectContext(brandString('missing'))).rejects.toMatchObject(failure('INSIGHTS_SESSION_NOT_FOUND'))
-    await expect(ctx.sessionInsights.getFleet(brandString('missing'))).rejects.toMatchObject(failure('INSIGHTS_SESSION_NOT_FOUND'))
+    await expect(ctx.sessionInsights.inspectContext(sid('missing'))).rejects.toMatchObject(failure('INSIGHTS_SESSION_NOT_FOUND'))
+    await expect(ctx.sessionInsights.getFleet(sid('missing'))).rejects.toMatchObject(failure('INSIGHTS_SESSION_NOT_FOUND'))
     await ctx.fiber.dispose()
   })
 
@@ -218,7 +222,7 @@ describe('inspectContext', () => {
       .orphanToolResult(MONDAY + 5, 1, 1)
       .emptyAssistant(MONDAY + 6, 1, 1)
       .richAssistant(MONDAY + 7, 1, 1, RICH_CONTENT), { cwd: ALPHA_CWD })
-    const result = await ctx.sessionInsights.inspectContext(brandString('edge'))
+    const result = await ctx.sessionInsights.inspectContext(sid('edge'))
     expect(result.systemSections).toEqual([])
     expect(result.breakdown.systemTokens).toBe(0)
     expect(result.largestItems.map(item => [item.seq, item.kind, item.role, item.callId, item.label, item.turn, item.step])).toEqual([
@@ -248,8 +252,8 @@ describe('inspectContext', () => {
     const { ctx, persistence } = await mount({ tokenMeter: false })
     persistence.store('streamed', new LogBuilder().header(MONDAY).streamUsage(MONDAY + 1, 1, 1, usage(9, 1, 2, 3)))
     persistence.store('silent', new LogBuilder().header(MONDAY).richAssistant(MONDAY + 1, 1, 1, RICH_CONTENT))
-    expect((await ctx.sessionInsights.inspectContext(brandString('streamed'))).pressure.pressureTokens).toBe(14)
-    expect((await ctx.sessionInsights.inspectContext(brandString('silent'))).pressure.pressureTokens).toBeNull()
+    expect((await ctx.sessionInsights.inspectContext(sid('streamed'))).pressure.pressureTokens).toBe(14)
+    expect((await ctx.sessionInsights.inspectContext(sid('silent'))).pressure.pressureTokens).toBeNull()
     await ctx.fiber.dispose()
   })
 
@@ -261,7 +265,7 @@ describe('inspectContext', () => {
       source: { kind: 'system-prompt', sections: [{ name: 'core', state: 'active', order: 0, contentIndex: 0, noticeIndex: [1] }] },
     })
     persistence.store('noticed', new LogBuilder().header(MONDAY).systemMessage(MONDAY + 1, withNotice))
-    const result = await ctx.sessionInsights.inspectContext(brandString('noticed'))
+    const result = await ctx.sessionInsights.inspectContext(sid('noticed'))
     expect(result.systemSections).toEqual([{
       seq: 1, source: 'core', chars: 18, estimatedTokens: Math.ceil(18 / 4) + 4, preview: 'Core instructions.',
     }])
@@ -271,7 +275,7 @@ describe('inspectContext', () => {
       source: { kind: 'system-prompt', sections: [{ name: 'old', state: 'retired' }] },
     })
     persistence.store('quiet', new LogBuilder().header(MONDAY).systemMessage(MONDAY + 1, retired))
-    expect((await ctx.sessionInsights.inspectContext(brandString('quiet'))).systemSections).toEqual([
+    expect((await ctx.sessionInsights.inspectContext(sid('quiet'))).systemSections).toEqual([
       { seq: 1, source: null, chars: 6, estimatedTokens: 6, preview: 'legacy' },
     ])
     await ctx.fiber.dispose()
@@ -282,7 +286,7 @@ describe('inspectContext', () => {
     persistence.store('cold', new LogBuilder().turn(MONDAY, 1, usage(1, 1)))
     const corrupt = new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION')
     vi.spyOn(ctx.sessionQuery, 'readSession').mockRejectedValueOnce(corrupt)
-    await expect(ctx.sessionInsights.inspectContext(brandString('cold'))).rejects.toMatchObject(failure('SESSION_QUERY_CORRUPT_SESSION'))
+    await expect(ctx.sessionInsights.inspectContext(sid('cold'))).rejects.toMatchObject(failure('SESSION_QUERY_CORRUPT_SESSION'))
     await ctx.fiber.dispose()
   })
 })
@@ -299,7 +303,7 @@ describe('getFleet', () => {
     const grandStats = { turns: 1, steps: 1, llmMs: 1, toolMs: 1, ttftMs: 1, ttftSteps: 1, decodeMs: 1, decodeTokens: 1 }
     const { ctx, persistence } = await mount({
       cache: (meta) => {
-        if (meta.id !== brandString('grand')) return undefined
+        if (meta.id !== sid('grand')) return undefined
         return {
           asOfSeq: 3,
           values: {
@@ -317,9 +321,9 @@ describe('getFleet', () => {
     liveSession(ctx, 'child', childLog, { parentSession: 'root', createdAt: MONDAY + 1 })
     const readSession = vi.spyOn(ctx.sessionQuery, 'readSession')
 
-    const fleet = await ctx.sessionInsights.getFleet(brandString('child'))
+    const fleet = await ctx.sessionInsights.getFleet(sid('child'))
     expect(readSession).toHaveBeenCalledTimes(1)
-    expect(readSession).toHaveBeenCalledWith(brandString('root'))
+    expect(readSession).toHaveBeenCalledWith(sid('root'))
     expect(fleet.targetSessionId).toBe('child')
     expect(fleet.root).toMatchObject({
       sessionId: 'root',
@@ -386,7 +390,7 @@ describe('getFleet', () => {
     const { ctx, persistence } = await mount({ tokenMeter: false })
     persistence.store('orphan', new LogBuilder().turn(MONDAY, 1, usage(3, 1)), { parentSession: 'vanished', createdAt: MONDAY })
     persistence.store('leaf', new LogBuilder().turn(MONDAY, 1, usage(1, 1)), { parentSession: 'orphan', createdAt: MONDAY + 1 })
-    const fleet = await ctx.sessionInsights.getFleet(brandString('orphan'))
+    const fleet = await ctx.sessionInsights.getFleet(sid('orphan'))
     expect(fleet.root).toMatchObject({ sessionId: 'orphan', parentSessionId: 'vanished', isTarget: true })
     expect(fleet.root.children.map(node => node.sessionId)).toEqual(['leaf'])
     expect(fleet.rollup).toMatchObject({ agentCount: 2, liveCount: 0, estimatedCostUsd: null, unpricedRequests: 2 })
@@ -398,7 +402,7 @@ describe('getFleet', () => {
     const log = new LogBuilder().header(MONDAY).context(MONDAY, DEEPSEEK, 10_000).turn(MONDAY, 1, usage(7, 3))
     liveSession(ctx, 'live', log, { cwd: ALPHA_CWD })
     const readSession = vi.spyOn(ctx.sessionQuery, 'readSession')
-    const fleet = await ctx.sessionInsights.getFleet(brandString('live'))
+    const fleet = await ctx.sessionInsights.getFleet(sid('live'))
     expect(readSession).toHaveBeenCalledTimes(1)
     expect(fleet.root).toMatchObject({
       sessionId: 'live',
@@ -416,7 +420,7 @@ describe('getFleet', () => {
   it('folds a live node wholly from its log when the stats and title units are not mounted', async () => {
     const { ctx } = await mount({ tokenMeter: false, stats: false })
     liveSession(ctx, 'live', new LogBuilder().title(MONDAY, 'Folded').turn(MONDAY, 1, usage(7, 3)))
-    const fleet = await ctx.sessionInsights.getFleet(brandString('live'))
+    const fleet = await ctx.sessionInsights.getFleet(sid('live'))
     expect(fleet.root).toMatchObject({ title: 'Folded', stats: { turns: 1, steps: 1 }, contextPressure: { pressureTokens: 7 } })
     await ctx.fiber.dispose()
   })
@@ -425,7 +429,7 @@ describe('getFleet', () => {
     const { ctx } = await mount({ stats: false })
     const log = new LogBuilder().header(MONDAY).context(MONDAY, DEEPSEEK, 40_000).turn(MONDAY, 1, usage(7, 3))
     liveSession(ctx, 'live', log)
-    const fleet = await ctx.sessionInsights.getFleet(brandString('live'))
+    const fleet = await ctx.sessionInsights.getFleet(sid('live'))
     expect(fleet.root).toMatchObject({
       title: null, stats: { turns: 1, steps: 1 }, contextPressure: { pressureTokens: 7, contextWindow: 40_000 },
     })
@@ -442,11 +446,11 @@ describe('getFleet', () => {
       compactions: [],
     }
     const { ctx, persistence } = await mount({
-      cache: meta => (meta.id === brandString('cold') ? { asOfSeq: 1, values: { sessionUsageLedger: ledger } } : undefined),
+      cache: meta => (meta.id === sid('cold') ? { asOfSeq: 1, values: { sessionUsageLedger: ledger } } : undefined),
     })
     persistence.store('cold', new LogBuilder().turn(MONDAY, 1, usage(999, 9)))
     const readSession = vi.spyOn(ctx.sessionQuery, 'readSession')
-    const fleet = await ctx.sessionInsights.getFleet(brandString('cold'))
+    const fleet = await ctx.sessionInsights.getFleet(sid('cold'))
     expect(readSession).not.toHaveBeenCalled()
     expect(fleet.root.contextPressure).toEqual({
       pressureTokens: null, projectedTokens: null, contextWindow: null, occupancyPercent: null,
@@ -459,7 +463,7 @@ describe('getFleet', () => {
     const { ctx } = await mount()
     const corrupt = new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION')
     vi.spyOn(ctx.sessionQuery, 'traceSession').mockRejectedValueOnce(corrupt)
-    await expect(ctx.sessionInsights.getFleet(brandString('live'))).rejects.toMatchObject(failure('SESSION_QUERY_CORRUPT_SESSION'))
+    await expect(ctx.sessionInsights.getFleet(sid('live'))).rejects.toMatchObject(failure('SESSION_QUERY_CORRUPT_SESSION'))
     await ctx.fiber.dispose()
   })
 })
@@ -496,11 +500,11 @@ describe('contributors', () => {
     expect(overview.extensions).toEqual([{ ...section('slow', '1'), metrics: [{ key: 'range', label: 'Range', value: '"7d"' }] }])
     expect(warn).toHaveBeenCalledTimes(1)
     expect(warn.mock.calls[0]?.[0]).toContain('overview contributor "broken" failed')
-    const inspected = await ctx.sessionInsights.inspectContext(brandString('live'))
+    const inspected = await ctx.sessionInsights.inspectContext(sid('live'))
     expect(inspected.extensions).toEqual([section('slow-context', 'x'), section('ctx', 'y')])
     disposeSlow()
     disposeSlow()
-    const after = await ctx.sessionInsights.inspectContext(brandString('live'))
+    const after = await ctx.sessionInsights.inspectContext(sid('live'))
     expect(after.extensions).toEqual([section('ctx', 'y')])
     const duplicate = () => ctx.sessionInsights.registerContributor({ id: 'context-only', context: () => [] })
     expect(duplicate).toThrow(failure('INSIGHTS_DUPLICATE_CONTRIBUTOR'))
@@ -518,7 +522,7 @@ describe('contributors', () => {
         throw new Error('nope')
       },
     })
-    const inspected = await ctx.sessionInsights.inspectContext(brandString('cold'))
+    const inspected = await ctx.sessionInsights.inspectContext(sid('cold'))
     expect(inspected.extensions).toEqual([])
     expect(warn.mock.calls[0]?.[0]).toContain('context contributor "bad-context" failed')
     await ctx.fiber.dispose()
@@ -531,7 +535,7 @@ describe('contributors', () => {
     disposeFirst()
     ctx.sessionInsights.registerContributor({ id: 'shared', context: () => [section('second', '2')] })
     disposeFirst()
-    const inspected = await ctx.sessionInsights.inspectContext(brandString('cold'))
+    const inspected = await ctx.sessionInsights.inspectContext(sid('cold'))
     expect(inspected.extensions).toEqual([section('second', '2')])
     await ctx.fiber.dispose()
   })
@@ -548,7 +552,7 @@ describe('service lifecycle', () => {
 
   it('registers the ledger unit with the service, removes it on disposal, and closes the derived index', async () => {
     const ctx = await bare()
-    const session = ctx.sessions.create(brandString('ledgered'))
+    const session = ctx.sessions.create(sid('ledgered'))
     expect('sessionUsageLedger' in ctx.sessionProjections.snapshot(session).values).toBe(false)
     const fiber = await ctx.plugin(SessionInsightsService, { path: ':memory:' })
     session.append('request/context', { provider: 'mock', model: 'mock-model' })

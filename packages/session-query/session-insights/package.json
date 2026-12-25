@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-session-insights",
-  "description": "Session insights Host service: derived SQLite usage and cost overviews, context inspection, fleet lineage, and the three-tier provenance pricing engine for the DeepSeek Harness",
+  "description": "Session insights Host service: derived SQLite usage and cost overviews, context inspection, fleet lineage, and the three-tier source-tracked pricing engine for the DeepSeek Harness",
   "version": "0.2.3-alpha.3",
   "publishConfig": {
     "access": "public"
@@ -27,9 +27,11 @@
       "default": "./lib/types/client.js"
     },
     "./src/*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
+    "locale/*.json",
     "lib/index.js",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts",

@@ -113,7 +113,7 @@ export class LogBuilder {
       data,
       ...(surface ? { surfaceOp: 'append' } : {}),
     } as SessionEvent<K>
-    this.events.push(event)
+    this.events.push(event as never)
     return event
   }
 
@@ -463,11 +463,13 @@ export async function mount(options: MountOptions = {}): Promise<Mounted> {
   }
   let service: Fiber | undefined
   if (options.service !== false) {
+    const cfg = options.config ?? {}
     service = await ctx.plugin(SessionInsightsService, {
-      path: ':memory:',
-      openAt: 'startup',
-      journalMode: 'wal',
-      ...(options.config ?? {}),
+      path: cfg.path ?? ':memory:',
+      openAt: cfg.openAt ?? 'startup',
+      journalMode: cfg.journalMode ?? 'wal',
+      ...(cfg.staleAfterDays === undefined ? {} : { staleAfterDays: cfg.staleAfterDays }),
+      ...(cfg.pricingOverrides === undefined ? {} : { pricingOverrides: [...cfg.pricingOverrides] }),
     })
   }
   return { ctx, persistence, service }

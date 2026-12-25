@@ -508,10 +508,10 @@ export function buildOverview(input: OverviewInput): InsightsOverviewResult {
     })
   }
 
-  const provenanceDay = window.toDay ?? utcDay(pricing.nowMs)
+  const pricingDay = window.toDay ?? utcDay(pricing.nowMs)
   const byModel: InsightsModelBreakdown[] = [...perModel.values()]
     .map((model) => {
-      const resolved = resolveModelPricing(model.provider, model.model, pricingOptions(pricing, provenanceDay))
+      const resolved = resolveModelPricing(model.provider, model.model, pricingOptions(pricing, pricingDay))
       return {
         provider: model.provider,
         model: model.model,

@@ -95,6 +95,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   credentials: 'credentials.md',
   credentialsController: 'credentials.md',
   settingsController: 'settings.md',
+  insightsController: 'session-query.md',
   directoryPicker: 'workspace.md',
   deepseekLlmApiExtensions: 'llm-streaming.md',
   dynamicCordisRunner: 'extensions.md',
@@ -121,6 +122,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   sessionPersistence: 'persistence.md',
   deepseekChatImport: 'persistence.md',
   sessionQuery: 'session-query.md',
+  sessionInsights: 'session-query.md',
   sessionFileReferences: 'session-reference.md',
   sessionReferenceResolver: 'session-reference.md',
   sessionProjectionCache: 'session-projection.md',
@@ -1339,6 +1341,16 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   AgentTerminalRequest: 'Agent terminal allocation fields are owned by packages/api/terminal-controller/README.md',
   TerminalScreenRequest: 'Browser terminal screen reads are owned by packages/api/terminal-controller/README.md',
   TerminalScreenPage: 'Browser terminal screen reads are owned by packages/api/terminal-controller/README.md',
+  InsightsOverviewRequest: 'Session Insights overview query fields are owned by packages/session-query/session-insights/README.md',
+  InsightsOverviewResult: 'Session Insights overview result is owned by packages/session-query/session-insights/README.md',
+  InsightsDaySessionsRequest: 'Session Insights day-listing query fields are owned by packages/session-query/session-insights/README.md',
+  InsightsDaySessionsResult: 'Session Insights day-listing result is owned by packages/session-query/session-insights/README.md',
+  InspectContextOptions: 'Session Insights context inspection options are owned by packages/session-query/session-insights/README.md',
+  ContextInspectionResult: 'Session Insights context composition result is owned by packages/session-query/session-insights/README.md',
+  FleetLineageResult: 'Session Insights fleet lineage result is owned by packages/session-query/session-insights/README.md',
+  ModelPricingEntry: 'Session Insights pricing catalog rows are owned by packages/session-query/session-insights/README.md',
+  PricingCatalogListingOptions: 'Session Insights pricing catalog listing options are owned by packages/session-query/session-insights/README.md',
+  InsightsContributor: 'Session Insights contributor registration is owned by packages/session-query/session-insights/README.md',
 }
 
 /** Repository data policy consumed by the Cordis catalog projector. */

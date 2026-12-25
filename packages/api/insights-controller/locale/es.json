@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "description": "Permite al cliente leer el uso, el coste, el contexto y la genealogía de las sesiones.",
+    "title": "Interfaz de información"
+  }
+}

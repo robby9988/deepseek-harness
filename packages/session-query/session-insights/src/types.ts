@@ -1,7 +1,7 @@
 /**
  * Pure types of the session-insights domain: the `sessionUsageLedger`
  * projection-key declaration, the usage ledger value types, the pricing
- * provenance vocabulary shared by the catalog, the engine, and Settings UI,
+ * source-tracking vocabulary shared by the catalog, the engine, and Settings UI,
  * and the client-safe DTOs of the `ctx.sessionInsights` service. Free of
  * value imports so `./client` re-exports it to client aggregates.
  *
@@ -182,13 +182,21 @@ export interface UserPricingOverride {
   /** Base rates: the peak price when `offPeakRates` is set, otherwise the only price. */
   rates: TokenRates
   /** Off-peak price; presence alone enables the peak schedule for the route. */
-  offPeakRates?: TokenRates
+  offPeakRates?: TokenRates | undefined
   /** The route is genuinely free, so zero rates evaluate to `$0.00` rather than unpriced. */
   knownFree?: boolean
   /** Free-text reason shown beside the override in Settings. */
   note?: string
   /** UTC day `YYYY-MM-DD` the override was last written. */
   updatedAt?: string
+}
+
+/** Options of a catalog listing. */
+export interface PricingCatalogListingOptions {
+  /** User overrides, listed first and removing the lower-tier rows they cover. */
+  overrides?: readonly UserPricingOverride[]
+  /** Append the pi-ai catalog rows; the verified catalog alone is listed when omitted. */
+  includeCatalogFallback?: boolean
 }
 
 /** The effective price of one route on the evaluation day. `rates` is `null` for an unpriced route. */

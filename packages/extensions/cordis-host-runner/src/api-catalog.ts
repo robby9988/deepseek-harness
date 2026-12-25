@@ -2420,6 +2420,48 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'insightsController',
+    summary: 'Host service backing the generated `ctx.remote.insights` namespace.',
+    description: 'Host service backing the generated `ctx.remote.insights` namespace. The namespace stays registered while `ctx.sessionInsights` is absent, so a profile without the session-insights plugin answers `insights/unavailable` instead of an unknown endpoint. Every request is validated against its wire schema before the provider runs, and an aborted call never reaches the provider. The two Session-addressed reads declare the `session` resource so `remoteAccess` decides them per Session; the other three touch `global`.',
+    methods: [
+      {
+        signature: '@Remote async getOverview(request?: InsightsOverviewRequest, signal?: AbortSignal): Promise<InsightsOverviewResult>',
+        description: 'The usage and cost overview of one reporting window over the derived index.',
+        parameters: [{ name: 'request', description: 'the window, the session and route filters, and the clock; omitted reports the trailing 30 days.' }, { name: 'signal', description: 'caller lifetime; an aborted call returns no overview.' }],
+        returns: 'the overview with every contributor\'s sections appended.',
+        throws: ['RemoteError when the request is invalid, no provider is active, the index is disabled or fails, or the call aborts.'],
+      },
+      {
+        signature: '@Remote async getDaySessions(request: InsightsDaySessionsRequest, signal?: AbortSignal): Promise<InsightsDaySessionsResult>',
+        description: 'The sessions with a request on one UTC day.',
+        parameters: [{ name: 'request', description: 'the day, the session and route filters, and the clock.' }, { name: 'signal', description: 'caller lifetime; an aborted call returns no listing.' }],
+        returns: 'the day listing.',
+        throws: ['RemoteError when the day is malformed, no provider is active, the index is disabled or fails, or the call aborts.'],
+      },
+      {
+        signature: '@Remote({ resources: { session: sessionId => sessionId } }) async inspectContext(sessionId: SessionId, options?: InspectContextOptions, signal?: AbortSignal): Promise<ContextInspectionResult>',
+        description: 'Inspect the current context of one session.',
+        parameters: [{ name: 'sessionId', description: 'the live or persisted session to inspect.' }, { name: 'options', description: 'the largest-items limit; omitted applies the service default.' }, { name: 'signal', description: 'caller lifetime; an aborted call returns no inspection.' }],
+        returns: 'the inspection with every contributor\'s sections appended.',
+        throws: ['RemoteError when the id or options are invalid, the session is unknown, no provider is active, or the call aborts.'],
+      },
+      {
+        signature: '@Remote({ resources: { session: sessionId => sessionId } }) async getFleet(sessionId: SessionId, signal?: AbortSignal): Promise<FleetLineageResult>',
+        description: 'The fleet lineage of one session: the tree from its outermost known ancestor and its rollup.',
+        parameters: [{ name: 'sessionId', description: 'the session the tree is rooted around.' }, { name: 'signal', description: 'caller lifetime; an aborted call returns no lineage.' }],
+        returns: 'the lineage tree and rollup.',
+        throws: ['RemoteError when the id is invalid, the session is unknown, no provider is active, or the call aborts.'],
+      },
+      {
+        signature: '@Remote listPricingCatalog(options?: PricingCatalogListingOptions): readonly ModelPricingEntry[]',
+        description: 'The effective pricing catalog: the live user overrides first, then the verified rows, then optionally the catalog fallback rows.',
+        parameters: [{ name: 'options', description: 'extra overrides listed before the configured ones, and whether to append the catalog fallback rows.' }],
+        returns: 'the merged rows in precedence order.',
+        throws: ['RemoteError when the options are invalid or no provider is active.'],
+      },
+    ],
+  },
+  {
     key: 'inspector',
     summary: 'Shared Host/Client service façade over the realm\'s source publisher.',
     description: 'Shared Host/Client service façade over the realm\'s source publisher.',
@@ -3777,6 +3819,54 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'List file and directory candidates for one Agent\'s working directory.',
         parameters: [{ name: 'agent', description: 'target Agent resolved from the Session identity on the wire.' }, { name: 'query', description: 'path text following `@` or `@"`.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'deterministic path-only candidates from the composed provider.',
+      },
+    ],
+  },
+  {
+    key: 'sessionInsights',
+    summary: 'The `ctx.sessionInsights` service.',
+    description: 'The `ctx.sessionInsights` service.',
+    methods: [
+      {
+        signature: 'async getOverview(request: InsightsOverviewRequest = {}): Promise<InsightsOverviewResult>',
+        description: 'The overview of one reporting window over the reconciled derived index.',
+        parameters: [{ name: 'request', description: 'the range, the session and route filters, and the clock; defaults to the trailing 30 days.' }],
+        returns: 'the overview with every contributor\'s sections appended.',
+        throws: ['{InsightsError} `INSIGHTS_SQLITE_DISABLED` under `openAt: \'never\'`; `INSIGHTS_INVALID_REQUEST` for a malformed range; `INSIGHTS_DATABASE_FAILED` when SQLite fails.'],
+      },
+      {
+        signature: 'async getDaySessions(request: InsightsDaySessionsRequest): Promise<InsightsDaySessionsResult>',
+        description: 'The sessions with a request on one UTC day.',
+        parameters: [{ name: 'request', description: 'the day, the session and route filters, and the clock.' }],
+        returns: 'the day listing.',
+        throws: ['{InsightsError} `INSIGHTS_SQLITE_DISABLED` under `openAt: \'never\'`; `INSIGHTS_INVALID_REQUEST` for a malformed day; `INSIGHTS_DATABASE_FAILED` when SQLite fails.'],
+      },
+      {
+        signature: 'async inspectContext(sessionId: SessionId, options?: InspectContextOptions): Promise<ContextInspectionResult>',
+        description: 'Inspect the context of one session.',
+        parameters: [{ name: 'sessionId', description: 'the live or persisted session to inspect.' }, { name: 'options', description: 'the largest-items limit.' }],
+        returns: 'the inspection with every contributor\'s sections appended.',
+        throws: ['{InsightsError} `INSIGHTS_SESSION_NOT_FOUND` when the session is not in the logical corpus.'],
+      },
+      {
+        signature: 'async getFleet(sessionId: SessionId): Promise<FleetLineageResult>',
+        description: 'The fleet lineage of one session.',
+        parameters: [{ name: 'sessionId', description: 'the session the tree is rooted around.' }],
+        returns: 'the tree from the outermost known ancestor and its rollup.',
+        throws: ['{InsightsError} `INSIGHTS_SESSION_NOT_FOUND` when the session is not in the logical corpus.'],
+      },
+      {
+        signature: 'listPricingCatalog(options: PricingCatalogListingOptions = {}): readonly ModelPricingEntry[]',
+        description: 'The effective pricing catalog: the configured overrides first, then the verified rows, then optionally the pi-ai rows.',
+        parameters: [{ name: 'options', description: 'extra overrides listed before the configured ones, and whether to append the catalog fallback.' }],
+        returns: 'the merged rows in precedence order.',
+      },
+      {
+        signature: 'registerContributor(contributor: InsightsContributor): () => void',
+        description: 'Register a contributor whose sections every overview and inspection appends. The registration is an effect on the calling fiber, so disposing that fiber removes the contributor; the returned disposer removes it earlier.',
+        parameters: [{ name: 'contributor', description: 'the contributor to register.' }],
+        returns: 'an idempotent disposer.',
+        throws: ['{InsightsError} `INSIGHTS_DUPLICATE_CONTRIBUTOR` when the id is already registered.'],
       },
     ],
   },
@@ -7469,8 +7559,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ContentBlockType = keyof ContentBlockMap;',
   },
   {
+    name: 'ContextCompactionItem',
+    declaration: 'export interface ContextCompactionItem {\n    seq: number;\n    time: number;\n    kind: \'summary\' | \'prune\';\n    shadowedTokens: number;\n    summaryChars: number | null;\n    provider: string | null;\n    model: string | null;\n}',
+  },
+  {
+    name: 'ContextInspectionResult',
+    declaration: 'export interface ContextInspectionResult {\n    sessionId: string;\n    provider: string | null;\n    model: string | null;\n    pressure: ContextPressure;\n    breakdown: {\n        systemTokens: number;\n        toolsTokens: number;\n        messageTokens: number;\n        heuristic: true;\n    };\n    systemSections: readonly ContextSystemSectionItem[];\n    tools: readonly ContextToolSchemaItem[];\n    largestItems: readonly ContextSurfaceItem[];\n    compactions: readonly ContextCompactionItem[];\n    extensions: readonly InsightsExtensionSection[];\n}',
+  },
+  {
+    name: 'ContextPressure',
+    declaration: 'export interface ContextPressure {\n    pressureTokens: number | null;\n    projectedTokens: number | null;\n    contextWindow: number | null;\n    occupancyPercent: number | null;\n}',
+  },
+  {
     name: 'ContextPressureProjection',
     declaration: 'export interface ContextPressureProjection {\n    pressureTokens?: number;\n    projectedTokens?: number;\n    contextWindow?: number;\n}',
+  },
+  {
+    name: 'ContextSurfaceItem',
+    declaration: 'export interface ContextSurfaceItem {\n    seq: number;\n    turn: number | null;\n    step: number | null;\n    callId: string | null;\n    kind: \'system\' | \'user\' | \'assistant\' | \'tool-result\' | \'other\';\n    role: string;\n    label: string | null;\n    chars: number;\n    estimatedTokens: number;\n    preview: string;\n}',
+  },
+  {
+    name: 'ContextSystemSectionItem',
+    declaration: 'export interface ContextSystemSectionItem {\n    seq: number;\n    source: string | null;\n    chars: number;\n    estimatedTokens: number;\n    preview: string;\n}',
+  },
+  {
+    name: 'ContextToolSchemaItem',
+    declaration: 'export interface ContextToolSchemaItem {\n    name: string;\n    estimatedTokens: number;\n}',
   },
   {
     name: 'ContinuableCreateRequest',
@@ -7971,6 +8085,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'FinishReasonMap',
     declaration: 'export interface FinishReasonMap {\n    \'stop\': {\n        kind: \'stop\';\n    };\n    \'tool-calls\': {\n        kind: \'tool-calls\';\n    };\n    \'max-tokens\': {\n        kind: \'max-tokens\';\n    };\n    \'aborted\': {\n        kind: \'aborted\';\n        failure: LlmFailure;\n    };\n    \'error\': {\n        kind: \'error\';\n        failure: LlmFailure;\n    };\n}',
+  },
+  {
+    name: 'FleetAgentNode',
+    declaration: 'export interface FleetAgentNode {\n    sessionId: string;\n    parentSessionId: string | null;\n    title: string | null;\n    createdAt: number;\n    cwd: string | null;\n    live: boolean;\n    isTarget: boolean;\n    tokenUsage: {\n        uncachedInputTokens: number;\n        outputTokens: number;\n        cacheReadTokens: number;\n        cacheWriteTokens: number;\n    };\n    cacheHitRate: number | null;\n    contextPressure: ContextPressure;\n    stats: {\n        turns: number;\n        steps: number;\n        llmMs: number;\n        toolMs: number;\n    };\n    costSummary: SessionCostSummary;\n    children: readonly FleetAgentNode[];\n}',
+  },
+  {
+    name: 'FleetLineageResult',
+    declaration: 'export interface FleetLineageResult {\n    targetSessionId: string;\n    root: FleetAgentNode;\n    rollup: {\n        agentCount: number;\n        liveCount: number;\n        tokens: InsightsTokenTotals;\n        estimatedCostUsd: number | null;\n        unpricedRequests: number;\n        turns: number;\n        steps: number;\n    };\n}',
   },
   {
     name: 'ForgeActionFailure',
@@ -8789,6 +8911,82 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type IndexInjectionPlacement = \'head\' | \'body\';',
   },
   {
+    name: 'InsightsContextContribution',
+    declaration: 'export interface InsightsContextContribution {\n    readonly sessionId: SessionId;\n    readonly breakdown: ContextInspectionResult[\'breakdown\'];\n}',
+  },
+  {
+    name: 'InsightsContributor',
+    declaration: 'export interface InsightsContributor {\n    readonly id: string;\n    overview?(input: InsightsOverviewContribution): InsightsMaybePromise<readonly InsightsExtensionSection[]>;\n    context?(input: InsightsContextContribution): InsightsMaybePromise<readonly InsightsExtensionSection[]>;\n}',
+  },
+  {
+    name: 'InsightsDailyPoint',
+    declaration: 'export interface InsightsDailyPoint extends InsightsTokenTotals {\n    day: string;\n    costUsd: number | null;\n    requests: number;\n    compactionCount: number;\n    shadowedTokens: number;\n}',
+  },
+  {
+    name: 'InsightsDateRange',
+    declaration: 'export type InsightsDateRange = \'7d\' | \'30d\' | \'90d\' | \'365d\' | \'all\' | {\n    readonly fromDay: string;\n    readonly toDay: string;\n};',
+  },
+  {
+    name: 'InsightsDaySessionsRequest',
+    declaration: 'export interface InsightsDaySessionsRequest {\n    day: string;\n    cwd?: string | null;\n    provider?: string;\n    model?: string;\n    nowMs?: number;\n}',
+  },
+  {
+    name: 'InsightsDaySessionsResult',
+    declaration: 'export interface InsightsDaySessionsResult {\n    day: string;\n    sessions: readonly InsightsSessionSummaryRow[];\n}',
+  },
+  {
+    name: 'InsightsExtensionMetric',
+    declaration: 'export interface InsightsExtensionMetric {\n    key: string;\n    label: string;\n    value: string;\n    detail?: string;\n    tone?: \'neutral\' | \'positive\' | \'warning\';\n}',
+  },
+  {
+    name: 'InsightsExtensionSection',
+    declaration: 'export interface InsightsExtensionSection {\n    id: string;\n    title: string;\n    metrics: readonly InsightsExtensionMetric[];\n}',
+  },
+  {
+    name: 'InsightsHeatmapPoint',
+    declaration: 'export interface InsightsHeatmapPoint {\n    day: string;\n    totalTokens: number;\n    costUsd: number | null;\n    sessionCount: number;\n    requestCount: number;\n}',
+  },
+  {
+    name: 'InsightsMaybePromise',
+    declaration: 'export type InsightsMaybePromise<T> = T | Promise<T>;',
+  },
+  {
+    name: 'InsightsModelBreakdown',
+    declaration: 'export interface InsightsModelBreakdown extends InsightsTokenTotals {\n    provider: string;\n    model: string;\n    requests: number;\n    costUsd: number | null;\n    sourceKind: PricingSourceKind;\n    freshness: PricingFreshness;\n    sourceUrl?: string;\n    verifiedAt?: string;\n    upcomingChange?: ScheduledPriceChange;\n}',
+  },
+  {
+    name: 'InsightsOverviewContribution',
+    declaration: 'export interface InsightsOverviewContribution {\n    readonly request: InsightsOverviewRequest;\n    readonly kpis: InsightsOverviewKpis;\n}',
+  },
+  {
+    name: 'InsightsOverviewKpis',
+    declaration: 'export interface InsightsOverviewKpis extends InsightsTokenTotals {\n    estimatedCostUsd: number | null;\n    pricedRequests: number;\n    unpricedRequests: number;\n    unpricedModels: readonly string[];\n    activeDays: number;\n    currentStreak: number;\n    longestStreak: number;\n    sessionCount: number;\n    requestCount: number;\n    turns: number;\n    steps: number;\n    avgTtftMs: number | null;\n    avgTps: number | null;\n    compactionCount: number;\n    pruneCount: number;\n    shadowedTokens: number;\n}',
+  },
+  {
+    name: 'InsightsOverviewRequest',
+    declaration: 'export interface InsightsOverviewRequest {\n    range?: InsightsDateRange;\n    cwd?: string | null;\n    provider?: string;\n    model?: string;\n    nowMs?: number;\n}',
+  },
+  {
+    name: 'InsightsOverviewResult',
+    declaration: 'export interface InsightsOverviewResult {\n    fromDay: string | null;\n    toDay: string | null;\n    kpis: InsightsOverviewKpis;\n    heatmap: readonly InsightsHeatmapPoint[];\n    dailySeries: readonly InsightsDailyPoint[];\n    byModel: readonly InsightsModelBreakdown[];\n    byWorkspace: readonly InsightsWorkspaceBreakdown[];\n    topSessions: readonly InsightsSessionSummaryRow[];\n    extensions: readonly InsightsExtensionSection[];\n}',
+  },
+  {
+    name: 'InsightsSessionSummaryRow',
+    declaration: 'export interface InsightsSessionSummaryRow extends InsightsTokenTotals {\n    sessionId: string;\n    title: string | null;\n    cwd: string | null;\n    createdAt: number;\n    live: boolean;\n    requests: number;\n    turns: number;\n    steps: number;\n    costUsd: number | null;\n}',
+  },
+  {
+    name: 'InsightsTokenTotals',
+    declaration: 'export interface InsightsTokenTotals {\n    uncachedInputTokens: number;\n    outputTokens: number;\n    cacheReadTokens: number;\n    cacheWriteTokens: number;\n    cacheWriteLongTokens: number;\n    totalPromptTokens: number;\n    totalTokens: number;\n    cacheHitRate: number | null;\n}',
+  },
+  {
+    name: 'InsightsWorkspaceBreakdown',
+    declaration: 'export interface InsightsWorkspaceBreakdown extends InsightsTokenTotals {\n    cwd: string | null;\n    sessionCount: number;\n    requests: number;\n    costUsd: number | null;\n}',
+  },
+  {
+    name: 'InspectContextOptions',
+    declaration: 'export interface InspectContextOptions {\n    topItemsLimit?: number;\n}',
+  },
+  {
     name: 'InspectOptions',
     declaration: 'export interface InspectOptions {\n    readonly registry?: Registry;\n}',
   },
@@ -9453,6 +9651,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
   },
   {
+    name: 'ModelCostSummary',
+    declaration: 'export interface ModelCostSummary {\n    provider: string;\n    model: string;\n    costUsd: number | null;\n    requests: number;\n    sourceKind: PricingSourceKind;\n    freshness: PricingFreshness;\n}',
+  },
+  {
     name: 'ModelMessageSource',
     declaration: 'export interface ModelMessageSource extends AssistantProviderMetadata {\n    kind: \'model\';\n}',
   },
@@ -9463,6 +9665,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ModelModalityMap',
     declaration: 'export interface ModelModalityMap {\n    text: \'text\';\n    image: \'image\';\n}',
+  },
+  {
+    name: 'ModelPricingEntry',
+    declaration: 'export interface ModelPricingEntry {\n    key: string;\n    provider: string;\n    model: string;\n    displayName?: string;\n    sourceKind: PricingSourceKind;\n    sourceUrl?: string;\n    verifiedAt?: string;\n    rates: TokenRates;\n    offPeakRates?: TokenRates;\n    peakSchedule?: PeakWindowRule[\'kind\'];\n    tiers?: readonly PromptTierRates[];\n    scheduledChanges?: readonly ScheduledPriceChange[];\n    knownFree?: boolean;\n    notes?: string;\n    updatedAt?: string;\n}',
   },
   {
     name: 'ModelProviderGroup',
@@ -9663,6 +9869,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PatchHunk',
     declaration: 'export interface PatchHunk {\n    lineNumber: number;\n    context?: string;\n    oldLines: string[];\n    newLines: string[];\n    isEndOfFile: boolean;\n}',
+  },
+  {
+    name: 'PeakWindowRule',
+    declaration: 'export interface PeakWindowRule {\n    kind: \'deepseek-utc-weekday\';\n    offPeakRates: TokenRates;\n    note: string;\n}',
   },
   {
     name: 'PeerAdmission',
@@ -9905,6 +10115,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PreToolDecision = {\n    kind: \'allow\';\n} | {\n    kind: \'deny\';\n    reason: string;\n    info?: ToolErrorInfo;\n} | {\n    kind: \'cancel\';\n} | {\n    kind: \'ask\';\n    reason?: string;\n    displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n};',
   },
   {
+    name: 'PricingCatalogListingOptions',
+    declaration: 'export interface PricingCatalogListingOptions {\n    overrides?: readonly UserPricingOverride[];\n    includeCatalogFallback?: boolean;\n}',
+  },
+  {
+    name: 'PricingFreshness',
+    declaration: 'export type PricingFreshness = \'fresh\' | \'upcoming-change\' | \'stale\' | \'user-override\' | \'catalog-fallback\' | \'unpriced\';',
+  },
+  {
+    name: 'PricingSourceKind',
+    declaration: 'export type PricingSourceKind = \'user-override\' | \'official-verified\' | \'pi-ai-catalog\' | \'unpriced\';',
+  },
+  {
     name: 'Principal',
     declaration: 'export type Principal = PrincipalMap[keyof PrincipalMap];',
   },
@@ -9995,6 +10217,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PromptSubmitResult',
     declaration: 'export type PromptSubmitResult = {\n    text: string;\n    context?: readonly string[];\n    drop?: undefined;\n} | {\n    drop: string;\n    text?: undefined;\n    context?: undefined;\n};',
+  },
+  {
+    name: 'PromptTierRates',
+    declaration: 'export interface PromptTierRates {\n    inputTokensAbove: number;\n    rates: TokenRates;\n}',
   },
   {
     name: 'ProviderRequestId',
@@ -10421,6 +10647,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ScheduleDeliveryRecord extends ScheduleDeliveryReceipt {\n    readonly prompt?: string;\n}',
   },
   {
+    name: 'ScheduledPriceChange',
+    declaration: 'export interface ScheduledPriceChange {\n    effectiveFrom: string;\n    rates?: Partial<TokenRates>;\n    cacheWriteInputMultiplier?: number;\n    note: string;\n}',
+  },
+  {
     name: 'ScheduleEditRequest',
     declaration: 'export type ScheduleEditRequest = {\n    readonly id: ScheduleId;\n    readonly action: \'update\';\n    readonly patch: SchedulePatch;\n    readonly expectedUpdatedAt?: string | null;\n} | {\n    readonly id: ScheduleId;\n    readonly action: \'delete\';\n    readonly expectedUpdatedAt?: string | null;\n};',
   },
@@ -10615,6 +10845,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionControlFrame',
     declaration: 'export type SessionControlFrame = {\n    readonly type: \'baseline\';\n    readonly value: SessionControlBaseline;\n} | ({\n    readonly type: \'projection\';\n} & SessionProjectionUpdate);',
+  },
+  {
+    name: 'SessionCostSummary',
+    declaration: 'export interface SessionCostSummary {\n    totalUsd: number | null;\n    unpricedRequests: number;\n    byModel: readonly ModelCostSummary[];\n}',
   },
   {
     name: 'SessionCreateRequest',
@@ -11981,6 +12215,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type TokenMeasurementBaseline = {\n    readonly kind: \'none\';\n    readonly tokens: 0;\n} | {\n    readonly kind: \'estimated\';\n    readonly tokens: number;\n} | {\n    readonly kind: \'usage\';\n    readonly tokens: number;\n    readonly usage: Readonly<TokenUsage>;\n};',
   },
   {
+    name: 'TokenRates',
+    declaration: 'export interface TokenRates {\n    input: number;\n    output: number;\n    cacheRead: number;\n    cacheWrite: number;\n    cacheWriteLong?: number;\n}',
+  },
+  {
     name: 'TokenSurfaceNode',
     declaration: 'export interface TokenSurfaceNode {\n    readonly seq: SessionSeq;\n    readonly tokens: number;\n    readonly heuristicTokens: number;\n}',
   },
@@ -12383,6 +12621,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'UserMessage',
     declaration: 'export interface UserMessage extends MessageBase {\n    readonly role: \'user\';\n}',
+  },
+  {
+    name: 'UserPricingOverride',
+    declaration: 'export interface UserPricingOverride {\n    key: string;\n    rates: TokenRates;\n    offPeakRates?: TokenRates | undefined;\n    knownFree?: boolean;\n    note?: string;\n    updatedAt?: string;\n}',
   },
   {
     name: 'VerifiedWebhookDelivery',

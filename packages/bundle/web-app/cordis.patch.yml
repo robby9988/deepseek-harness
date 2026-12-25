@@ -82,6 +82,17 @@
     - id: session-stats
       name: '@deepseek-ai/dsh-session-stats'
 
+    # Session insights: usage and cost overviews, context inspection, and
+    # fleet lineage over the sessionUsageLedger projection. The derived index
+    # is a disposable SQLite file under the shared storages root; it opens on
+    # the first overview or day query, so startup imports no SQLite and the
+    # ledger projection keeps recording meanwhile.
+    - id: session-insights
+      name: '@deepseek-ai/dsh-session-insights'
+      config:
+        path: !!js dshHomePath('storages', 'session-insights.db')
+        openAt: first-query
+
     # Whole-log turn outline for the chat turn rail (the turnOutline
     # projection key): every turn stays navigable before its events page in.
     - id: session-turn-outline
@@ -135,6 +146,14 @@
 
     - id: settings-controller
       name: '@deepseek-ai/dsh-api-settings-controller'
+
+    # Usage and cost overviews, day listings, context inspection, fleet
+    # lineage, and the pricing catalog over Typert Remote. The namespace stays
+    # registered while session-insights is inactive and then reports
+    # `insights/unavailable`; its pricing overrides are the `session-insights`
+    # entry's volatile fields, edited through the settings namespace above.
+    - id: insights-controller
+      name: '@deepseek-ai/dsh-api-insights-controller'
 
     # One shared MCP server fleet: Settings-configured servers plus servers
     # that installed plugins register, with status and recovery over Remote.
