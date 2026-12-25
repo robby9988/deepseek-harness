@@ -21,6 +21,31 @@ function toolCallEvent(seq: number, time: number, name: string, rawArgs: string)
   }
 }
 
+function toolResultEvent(
+  seq: number,
+  time: number,
+  callId: string,
+  isError = false,
+): SessionEvent<'tool/result'> {
+  return {
+    seq: SessionSeq(seq),
+    time,
+    type: 'tool/result',
+    surfaceOp: 'append',
+    data: {
+      turn: 1,
+      step: 1,
+      message: {
+        role: 'tool',
+        id: `tr-${seq}` as MessageId,
+        content: [{ type: 'text', text: isError ? 'failed' : 'ok' }],
+        source: { kind: 'tool', callId: callId as CallId, name: 'skill' },
+        ...isError ? { isError: true } : {},
+      },
+    },
+  }
+}
+
 function userMessageEvent(
   seq: number,
   time: number,
@@ -54,6 +79,14 @@ describe('skillUsageProjectionDefinition', () => {
     expect(skillUsageProjectionStateSchema.parse({
       skills: { alpha: { modelCount: 2, manualCount: 1, lastUsedAt: 100 } },
     })).toEqual({ skills: { alpha: { modelCount: 2, manualCount: 1, lastUsedAt: 100 } } })
+
+    expect(skillUsageProjectionStateSchema.parse({
+      skills: { alpha: { modelCount: 2, manualCount: 1, lastUsedAt: 100 } },
+      pendingCalls: { 'c-1': 'alpha' },
+    })).toEqual({
+      skills: { alpha: { modelCount: 2, manualCount: 1, lastUsedAt: 100 } },
+      pendingCalls: { 'c-1': 'alpha' },
+    })
 
     for (const invalid of [
       { skills: {}, extra: true },
@@ -94,8 +127,19 @@ describe('skillUsageProjectionDefinition', () => {
       kind: 'skill-invocation', name: 'alpha', form: 'instructions',
     }))
     state = skillUsageProjectionDefinition.apply(state, toolCallEvent(11, 400, 'skill', '{"name":"alpha"}'))
-    state = skillUsageProjectionDefinition.apply(state, toolCallEvent(12, 800, 'skill', '{"name":"beta"}'))
-    state = skillUsageProjectionDefinition.apply(state, userMessageEvent(13, 900, {
+    state = skillUsageProjectionDefinition.apply(state, toolResultEvent(12, 450, 'call-11'))
+    state = skillUsageProjectionDefinition.apply(state, toolCallEvent(13, 700, 'skill', '{"name":"beta"}'))
+    state = skillUsageProjectionDefinition.apply(state, toolResultEvent(14, 800, 'call-13'))
+    // Failed tool/result clears pending call without incrementing modelCount.
+    state = skillUsageProjectionDefinition.apply(state, toolCallEvent(15, 810, 'skill', '{"name":"gamma"}'))
+    state = skillUsageProjectionDefinition.apply(state, toolResultEvent(16, 820, 'call-15', true))
+    // Unknown tool/result is ignored both with and without pending calls.
+    const unchanged = skillUsageProjectionDefinition.apply(state, toolResultEvent(17, 830, 'missing'))
+    expect(Object.is(unchanged, state)).toBe(true)
+    const pendingState = skillUsageProjectionDefinition.apply(state, toolCallEvent(18, 840, 'skill', '{"name":"delta"}'))
+    const unmatchedWithPending = skillUsageProjectionDefinition.apply(pendingState, toolResultEvent(19, 850, 'other'))
+    expect(Object.is(unmatchedWithPending, pendingState)).toBe(true)
+    state = skillUsageProjectionDefinition.apply(state, userMessageEvent(20, 900, {
       kind: 'skill-invocation', name: 'alpha', form: 'instructions',
     }))
     expect(state).toEqual({
@@ -104,6 +148,33 @@ describe('skillUsageProjectionDefinition', () => {
         beta: { modelCount: 1, manualCount: 0, lastUsedAt: 800 },
       },
     })
+  })
+
+  it('bounds pendingCalls at 64 and evicts the oldest skill (tie-breaking by name) above 256 skills', () => {
+    const header: SessionHeader = { version: 4, id: 's-cap' as SessionId, createdAt: 0, isSeeded: false }
+    let state: SkillUsageProjectionState = skillUsageProjectionDefinition.init(header, SessionLogOffset(0))
+    for (let i = 0; i < 70; i += 1) {
+      state = skillUsageProjectionDefinition.apply(state, toolCallEvent(i, i + 1, 'skill', `{"name":"skill-${i}"}`))
+    }
+    expect(Object.keys(state.pendingCalls ?? {})).toHaveLength(64)
+    expect(state.pendingCalls?.['call-0']).toBeUndefined()
+    expect(state.pendingCalls?.['call-69']).toBe('skill-69')
+
+    state = skillUsageProjectionDefinition.init(header, SessionLogOffset(0))
+    for (let i = 0; i < 256; i += 1) {
+      state = skillUsageProjectionDefinition.apply(state, userMessageEvent(i, 100, {
+        kind: 'skill-invocation', name: `z-${String(i).padStart(3, '0')}`, form: 'instructions',
+      }))
+    }
+    state = skillUsageProjectionDefinition.apply(state, userMessageEvent(300, 100, {
+      kind: 'skill-invocation', name: 'a-oldest', form: 'instructions',
+    }))
+    state = skillUsageProjectionDefinition.apply(state, userMessageEvent(301, 200, {
+      kind: 'skill-invocation', name: 'newer-skill', form: 'instructions',
+    }))
+    expect(Object.keys(state.skills)).toHaveLength(256)
+    expect(state.skills['a-oldest']).toBeUndefined()
+    expect(state.skills['newer-skill']).toBeDefined()
   })
 
   it('stays host-only in snapshots and satisfies usable, missing, and incompatible checkpoint replay', async () => {
@@ -120,6 +191,16 @@ describe('skillUsageProjectionDefinition', () => {
     session.append('tool/call', {
       turn: 1, step: 1, callId: 'c1' as CallId, name: 'skill', arguments: '{"name":"beta"}',
     })
+    session.append('tool/result', {
+      turn: 1,
+      step: 1,
+      message: {
+        role: 'tool',
+        id: 'tr1' as MessageId,
+        content: [{ type: 'text', text: 'ok' }],
+        source: { kind: 'tool', callId: 'c1' as CallId, name: 'skill' },
+      },
+    }, { surfaceOp: 'append' })
 
     // Host-only: omitted from client wire snapshot values.
     expect(projections.snapshot(session).values).toEqual({})
@@ -130,6 +211,16 @@ describe('skillUsageProjectionDefinition', () => {
     session.append('tool/call', {
       turn: 1, step: 2, callId: 'c2' as CallId, name: 'skill', arguments: '{"name":"alpha"}',
     })
+    session.append('tool/result', {
+      turn: 1,
+      step: 2,
+      message: {
+        role: 'tool',
+        id: 'tr2' as MessageId,
+        content: [{ type: 'text', text: 'ok' }],
+        source: { kind: 'tool', callId: 'c2' as CallId, name: 'skill' },
+      },
+    }, { surfaceOp: 'append' })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 
     const fullEvents = session.snapshotEvents()

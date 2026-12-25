@@ -31,7 +31,7 @@ import {
   detectDescriptionOverlaps, pruneSessionUsage, type GovernanceSkillCandidate,
 } from './governance.ts'
 import {
-  readSkillManagerState, skillStateKey, stringifySkillManagerState,
+  externalPolicyKey, readSkillManagerState, skillStateKey, stringifySkillManagerState,
   type ExternalSkillPolicyRecord, type ManagedSkillRecord, type SkillManagerState,
 } from './state.ts'
 import {
@@ -98,6 +98,26 @@ export interface Config {
   readonly overlapThreshold: number
   /** Maximum number of per-session usage rollups persisted in `state.json`. */
   readonly maxTrackedSessions: number
+  /** Optional allowlist of absolute workspace roots accepted by `workspace` scope operations. */
+  readonly allowedWorkspaceRoots?: readonly string[]
+}
+
+/** In-memory policy override for one session-scoped skill. */
+interface SessionPolicy {
+  readonly enabled: boolean
+  readonly modelInvocable: boolean
+}
+
+/** Minimal structural surface of an optional `workspaceRegistry` service. */
+interface WorkspaceRegistryLike {
+  list(): readonly { readonly path: string }[]
+}
+
+/** Normalize an absolute directory path for cross-platform equality checks. */
+function normalizeWorkspaceRoot(path: string): string {
+  const resolved = resolve(path)
+  /* v8 ignore next -- platform-specific path case folding */
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
 }
 
 /** One session-scoped skill that never touches disk. */
@@ -232,7 +252,6 @@ function pruneSnapshots(snapshots: readonly SkillSnapshotSummary[], limit: numbe
  * @returns whether the record's policy applies to that skill.
  */
 function policyApplies(record: ManagedSkillRecord, skill: SkillSummary): boolean {
-  if (record.scope === 'session') return skill.provider === SESSION_PROVIDER
   const directory = record.path
   if (directory === undefined || skill.path === undefined) return false
   const inside = relative(directory, skill.path)
@@ -421,6 +440,44 @@ async function listPackGuides(dir: string, limit: number): Promise<string[]> {
   return detectSkillPackGuides(collected)
 }
 
+/** Pre-check file count and total size of a skill directory before loading file contents into memory. */
+async function assertDirectoryBounds(dir: string, limits: SkillTreeLimits): Promise<void> {
+  const excludedDirs = new Set(['.git', '__pycache__', '__pypackages__'])
+  let fileCount = 0
+  let totalBytes = 0
+  async function walk(current: string, isRoot: boolean): Promise<void> {
+    const names = (await readdir(current)).sort(compareNames)
+    for (const name of names) {
+      if (isRoot && name === 'metadata.json') continue
+      const full = join(current, name)
+      const stats = await lstat(full)
+      if (stats.isSymbolicLink()) continue
+      if (stats.isDirectory()) {
+        if (!excludedDirs.has(name)) await walk(full, false)
+        continue
+      }
+      if (!stats.isFile()) continue
+      fileCount += 1
+      totalBytes += stats.size
+      if (fileCount > limits.maxFiles) {
+        throw new RemoteError(
+          'skill-manager/limit-exceeded',
+          `skill exceeds maxFiles (${String(fileCount)} > ${String(limits.maxFiles)})`,
+          { kind: 'files', actual: fileCount, limit: limits.maxFiles },
+        )
+      }
+      if (totalBytes > limits.maxSkillBytes) {
+        throw new RemoteError(
+          'skill-manager/limit-exceeded',
+          `skill exceeds maxSkillBytes (${String(totalBytes)} > ${String(limits.maxSkillBytes)})`,
+          { kind: 'bytes', actual: totalBytes, limit: limits.maxSkillBytes },
+        )
+      }
+    }
+  }
+  await walk(dir, true)
+}
+
 /** Reject a file tree that exceeds configured count or byte limits. */
 function assertTreeBounds(files: Readonly<Record<string, Uint8Array>>, limits: SkillTreeLimits): void {
   const entries = Object.values(files)
@@ -468,12 +525,15 @@ export default class SkillManager extends TypertRemoteService {
     staleAfterDays: z.natural().min(1).default(30),
     overlapThreshold: z.number().min(0.1).max(1).default(0.45),
     maxTrackedSessions: z.natural().min(10).default(500),
+    allowedWorkspaceRoots: z.union([z.array(z.string()), z.const(undefined)]),
   })
 
   private readonly dshHome: string
   private readonly stateDir: string
   private readonly stateFile: string
   private readonly session = new Map<string, SessionSkill>()
+  private readonly sessionPolicies = new Map<string, SessionPolicy>()
+  private readonly lastPersistedUsage = new Map<string, string>()
   private state: SkillManagerState
   private usageHandle: ProjectionHandle<SkillUsageProjectionState> | undefined
   private usageSessions: SessionStore | undefined
@@ -501,11 +561,16 @@ export default class SkillManager extends TypertRemoteService {
   async list(request: ManagedSkillListRequest): Promise<InstalledSkillEntry[]> {
     const workspace = request.workspacePath === undefined ? undefined : resolve(request.workspacePath)
     const records = Object.values(this.state.skills)
-      .filter(record => record.scope !== 'workspace' || record.workspacePath === workspace)
+      .filter(record => record.scope !== 'session' && (record.scope !== 'workspace' || record.workspacePath === workspace))
     for (const name of this.session.keys()) {
-      if (this.state.skills[skillStateKey('session', undefined, name)] === undefined) {
-        records.push({ name, scope: 'session', enabled: true, snapshots: [] })
-      }
+      const policy = this.sessionPolicies.get(name)
+      records.push({
+        name,
+        scope: 'session',
+        enabled: policy?.enabled ?? true,
+        ...policy === undefined ? {} : { modelInvocable: policy.modelInvocable },
+        snapshots: [],
+      })
     }
     const entries: InstalledSkillEntry[] = []
     for (const record of records) {
@@ -629,23 +694,35 @@ export default class SkillManager extends TypertRemoteService {
       })
     }
     await mkdir(disk.root, { recursive: true, mode: DIRECTORY_MODE })
-    return await withFileLock(disk.lockFile, async () => {
+    const result = await withFileLock(disk.lockFile, async () => {
       const lock = await this.readLock(disk.root)
+      const previousLockExists = await pathExists(disk.lockFile)
       const restoredFiles = await this.readSnapshot(disk, restored)
       const report = auditSkillTree(treeInput(restoredFiles))
+      if (report.digest !== restored.digest) {
+        throw operationFailed('snapshot-integrity-mismatch')
+      }
+      assertAdmitted(request.name, report, report.digest)
       const existing = lock.skills[request.name]
       const restoredLock = existing === undefined ? undefined : { ...existing, computedHash: report.digest }
       const staging = join(disk.root, `${STAGING_PREFIX}${request.name}-${randomBytes(6).toString('hex')}`)
       await writeSkillTree(staging, restoredFiles)
       await swapSkillDirectory(disk.target, staging, {
         commit: async () => {
-          await this.mutateState((draft) => {
-            const stored = draft.skills[location.stateKey]
-            if (stored !== undefined) stored.lastAudit = summarizeAudit(report)
-          })
           if (restoredLock !== undefined) {
             const skills = { ...lock.skills, [request.name]: restoredLock }
             await this.writeLock(disk.root, { version: 2, skills })
+          }
+          try {
+            await this.mutateState((draft) => {
+              const stored = draft.skills[location.stateKey]
+              if (stored !== undefined) stored.lastAudit = summarizeAudit(report)
+            })
+          } catch (error) {
+            if (restoredLock !== undefined) {
+              await this.restoreLock(disk.root, lock, previousLockExists)
+            }
+            throw error
           }
         },
         onStaleBackup: (backup, error) => {
@@ -656,10 +733,13 @@ export default class SkillManager extends TypertRemoteService {
       const updated = { ...record, lastAudit: summarizeAudit(report) }
       return { entry: entryOf(updated, this.readDocument(record, files), files, restoredLock), restored }
     })
+    this.announce()
+    return result
   }
 
   /**
    * Persist the visibility and model-invocation override of one managed skill.
+   * Session-scoped overrides remain in memory only.
    * @param request - Location of the skill and the overrides to persist.
    * @returns The entry as it reads after the override.
    */
@@ -667,13 +747,19 @@ export default class SkillManager extends TypertRemoteService {
   async setPolicy(request: SkillPolicyRequest): Promise<InstalledSkillEntry> {
     const location = this.locate(request.scope, request.workspacePath, request.name)
     this.requireRecord(location, request.name, request.scope)
+    if (request.scope === 'session') {
+      this.sessionPolicies.set(request.name, { enabled: request.enabled, modelInvocable: request.modelInvocable })
+      this.announce()
+      return await this.describe(this.requireRecord(location, request.name, request.scope))
+    }
     if (location.disk !== undefined && !await pathExists(location.disk.target)) {
       throw notFound(request.name, request.scope)
     }
     await this.mutateState((draft) => {
       const stored = draft.skills[location.stateKey]
+      if (stored === undefined) throw notFound(request.name, request.scope)
       draft.skills[location.stateKey] = {
-        ...stored ?? { name: request.name, scope: request.scope, snapshots: [] },
+        ...stored,
         enabled: request.enabled,
         modelInvocable: request.modelInvocable,
       }
@@ -690,12 +776,13 @@ export default class SkillManager extends TypertRemoteService {
   @Remote
   async listInventory(request: ManagedSkillListRequest): Promise<SkillInventorySnapshot> {
     const managed = await this.list(request)
+    const workspace = request.workspacePath === undefined ? undefined : resolve(request.workspacePath)
     const discovered = await this.listExternalDiscovered(request.workspacePath)
     const external: ExternalSkillEntry[] = []
     const seen = new Set<string>()
     for (const skill of discovered) {
       seen.add(skill.name)
-      const policy = this.state.externalPolicies?.[skill.name]
+      const policy = this.lookupExternalPolicy(skill.name, workspace)
       const packGuides = skill.resourceBase?.kind === 'directory'
         ? await listPackGuides(skill.resourceBase.path, this.config.maxFiles)
         : []
@@ -714,7 +801,9 @@ export default class SkillManager extends TypertRemoteService {
       })
     }
     for (const policy of Object.values(this.state.externalPolicies ?? {})) {
+      if (policy.workspacePath !== undefined && policy.workspacePath !== workspace) continue
       if (seen.has(policy.name) || policy.enabled) continue
+      seen.add(policy.name)
       external.push(externalEntryOf(policy))
     }
     return {
@@ -798,16 +887,21 @@ export default class SkillManager extends TypertRemoteService {
     if (!isSkillName(request.name)) {
       throw invalidRequest('name', `${JSON.stringify(request.name)} is not a kebab-case skill name`)
     }
+    const workspace = request.workspacePath === undefined ? undefined : resolve(request.workspacePath)
     const discovered = await this.listExternalDiscovered(request.workspacePath)
     const live = discovered.find(skill => skill.name === request.name)
-    const cached = this.state.externalPolicies?.[request.name]
+    const isWorkspaceSkill = live?.source.startsWith('workspace') === true
+    const cached = this.lookupExternalPolicy(request.name, workspace)
     const meta = externalMetadata(live, cached)
     if (meta === undefined) throw notFound(request.name, 'user')
+    const scopedWorkspace = isWorkspaceSkill ? workspace : cached?.workspacePath
+    const key = externalPolicyKey(request.name, scopedWorkspace)
     const packGuides = live?.resourceBase?.kind === 'directory'
       ? await listPackGuides(live.resourceBase.path, this.config.maxFiles)
       : [...cached?.packGuides ?? []]
     const record: ExternalSkillPolicyRecord = {
       name: request.name,
+      ...scopedWorkspace === undefined ? {} : { workspacePath: scopedWorkspace },
       enabled: request.enabled,
       modelInvocable: request.modelInvocable,
       description: meta.description,
@@ -819,7 +913,7 @@ export default class SkillManager extends TypertRemoteService {
       ...cached?.lastAudit === undefined ? {} : { lastAudit: cached.lastAudit },
     }
     await this.mutateState((draft) => {
-      draft.externalPolicies = { ...draft.externalPolicies, [request.name]: record }
+      draft.externalPolicies = { ...draft.externalPolicies, [key]: record }
     })
     this.announce()
     return externalEntryOf(record)
@@ -835,26 +929,34 @@ export default class SkillManager extends TypertRemoteService {
     if (!isSkillName(request.name)) {
       throw invalidRequest('name', `${JSON.stringify(request.name)} is not a kebab-case skill name`)
     }
+    const workspace = request.workspacePath === undefined ? undefined : resolve(request.workspacePath)
     const discovered = await this.listExternalDiscovered(request.workspacePath)
     const live = discovered.find(skill => skill.name === request.name)
-    const cached = this.state.externalPolicies?.[request.name]
+    const cached = this.lookupExternalPolicy(request.name, workspace)
     const meta = externalMetadata(live, cached)
-    if (meta === undefined) throw notFound(request.name, 'user')
+    const scope: SkillScope = meta?.source.startsWith('workspace') === true ? 'workspace' : 'user'
+    if (meta === undefined) throw notFound(request.name, scope)
     const target = resolveExternalDirectory(live, cached)
     if (target === undefined) throw operationFailed('no-local-directory')
+    const limits = this.limits()
     let rawFiles: Record<string, Uint8Array>
     try {
+      await assertDirectoryBounds(target.directory, limits)
       rawFiles = await readSkillDirectory(target.directory)
     } catch (error) {
+      if (error instanceof RemoteError) throw error
       throw operationFailed(`skill-unreadable: ${messageOf(error)}`)
     }
-    assertTreeBounds(rawFiles, this.limits())
+    assertTreeBounds(rawFiles, limits)
     const report = auditSkillTree(rawFiles)
     const summary = summarizeAudit(report)
     if (cached === undefined || !sameAuditSummary(cached.lastAudit, summary)) {
+      const policyScopeWorkspace = scope === 'workspace' ? workspace : undefined
+      const key = externalPolicyKey(request.name, policyScopeWorkspace)
       const packGuides = detectSkillPackGuides(Object.keys(rawFiles))
       const record: ExternalSkillPolicyRecord = {
         name: request.name,
+        ...policyScopeWorkspace === undefined ? {} : { workspacePath: policyScopeWorkspace },
         enabled: cached?.enabled ?? true,
         ...cached?.modelInvocable === undefined ? {} : { modelInvocable: cached.modelInvocable },
         description: meta.description,
@@ -866,11 +968,11 @@ export default class SkillManager extends TypertRemoteService {
         lastAudit: summary,
       }
       await this.mutateState((draft) => {
-        draft.externalPolicies = { ...draft.externalPolicies, [request.name]: record }
+        draft.externalPolicies = { ...draft.externalPolicies, [key]: record }
       })
       this.ctx.emit('skill-manager/changed')
     }
-    return { name: request.name, scope: 'user', report, tampered: false }
+    return { name: request.name, scope, report, tampered: false }
   }
 
   /**
@@ -886,6 +988,7 @@ export default class SkillManager extends TypertRemoteService {
       if (session === undefined) throw notFound(request.name, request.scope)
       session.dispose()
       this.session.delete(request.name)
+      this.sessionPolicies.delete(request.name)
     } else {
       await mkdir(disk.root, { recursive: true, mode: DIRECTORY_MODE })
       await withFileLock(disk.lockFile, async () => {
@@ -897,11 +1000,11 @@ export default class SkillManager extends TypertRemoteService {
           const skills = Object.fromEntries(Object.entries(lock.skills).filter(([key]) => key !== request.name))
           await this.writeLock(disk.root, { version: 2, skills })
         }
+        await this.mutateState((draft) => {
+          draft.skills = Object.fromEntries(Object.entries(draft.skills).filter(([key]) => key !== location.stateKey))
+        })
       })
     }
-    await this.mutateState((draft) => {
-      draft.skills = Object.fromEntries(Object.entries(draft.skills).filter(([key]) => key !== location.stateKey))
-    })
     this.announce()
   }
 
@@ -918,6 +1021,7 @@ export default class SkillManager extends TypertRemoteService {
         throw invalidRequest('workspacePath', 'the workspace scope requires a workspace path')
       }
       const resolved = resolve(workspacePath)
+      this.assertAllowedWorkspace(resolved)
       return {
         stateKey: skillStateKey(scope, resolved, name),
         workspacePath: resolved,
@@ -947,13 +1051,63 @@ export default class SkillManager extends TypertRemoteService {
     }
   }
 
-  /** Durable record of one managed skill, or a session default that is not persisted. */
+  /** Reject caller-supplied workspace paths outside configured roots or registered workspaces. */
+  private assertAllowedWorkspace(resolved: string): void {
+    const normalized = normalizeWorkspaceRoot(resolved)
+    const configuredRoots = this.config.allowedWorkspaceRoots
+    if (configuredRoots !== undefined) {
+      if (!configuredRoots.some(root => normalizeWorkspaceRoot(root) === normalized)) {
+        throw invalidRequest('workspacePath', 'workspace path is not in allowedWorkspaceRoots')
+      }
+      return
+    }
+    const registry = (this.ctx as { get(name: string): unknown }).get('workspaceRegistry') as WorkspaceRegistryLike | undefined
+    if (registry !== undefined && typeof registry.list === 'function') {
+      const allowed = registry.list().some(workspace => normalizeWorkspaceRoot(workspace.path) === normalized)
+      if (!allowed) {
+        throw invalidRequest('workspacePath', 'workspace path is not a registered workspace')
+      }
+    }
+  }
+
+  /** Restore a lock file to its pre-commit state after a failed state mutation. */
+  private async restoreLock(root: string, previous: SkillsLockFile, existed: boolean): Promise<void> {
+    try {
+      if (existed) {
+        await this.writeLock(root, previous)
+      } else {
+        await rm(join(root, LOCK_FILE_NAME), { force: true })
+      }
+    } catch (restoreError) {
+      this.ctx.logger.warn(`skill-manager: failed to restore ${LOCK_FILE_NAME}: ${messageOf(restoreError)}`)
+    }
+  }
+
+  /** Look up a workspace-scoped external policy before falling back to a global policy by skill name. */
+  private lookupExternalPolicy(name: string, workspacePath?: string): ExternalSkillPolicyRecord | undefined {
+    const policies = this.state.externalPolicies
+    if (policies === undefined) return undefined
+    if (workspacePath !== undefined) {
+      const scoped = policies[externalPolicyKey(name, workspacePath)]
+      if (scoped !== undefined) return scoped
+    }
+    return policies[name]
+  }
+
+  /** Durable record of one managed skill, or an in-memory session record. */
   private requireRecord(location: ManagedLocation, name: string, scope: SkillScope): ManagedSkillRecord {
-    const stored = this.state.skills[location.stateKey]
     if (scope === 'session') {
       if (!this.session.has(name)) throw notFound(name, scope)
-      return stored ?? { name, scope, enabled: true, snapshots: [] }
+      const policy = this.sessionPolicies.get(name)
+      return {
+        name,
+        scope,
+        enabled: policy?.enabled ?? true,
+        ...policy === undefined ? {} : { modelInvocable: policy.modelInvocable },
+        snapshots: [],
+      }
     }
+    const stored = this.state.skills[location.stateKey]
     if (stored === undefined) throw notFound(name, scope)
     return stored
   }
@@ -961,9 +1115,7 @@ export default class SkillManager extends TypertRemoteService {
   /** Installed files of one record. */
   private async loadFiles(record: ManagedSkillRecord): Promise<ReadonlyMap<string, Uint8Array>> {
     if (record.scope === 'session') {
-      const session = this.session.get(record.name)
-      if (session === undefined) throw notFound(record.name, record.scope)
-      return session.files
+      return (this.session.get(record.name) as SessionSkill).files
     }
     const directory = requireDirectory(record)
     try {
@@ -1086,39 +1238,50 @@ export default class SkillManager extends TypertRemoteService {
     await mkdir(disk.root, { recursive: true, mode: DIRECTORY_MODE })
     return await withFileLock(disk.lockFile, async () => {
       const lock = await this.readLock(disk.root)
+      const previousLockExists = await pathExists(disk.lockFile)
       const snapshot = await this.snapshot(disk, lock.skills[request.name])
-      const previous = this.state.skills[location.stateKey]
-      const pruned = pruneSnapshots(
-        [...previous?.snapshots ?? [], ...snapshot === undefined ? [] : [snapshot]],
-        this.config.maxSnapshotsPerSkill,
-      )
-      const modelInvocable = request.modelInvocable ?? previous?.modelInvocable
-      const record: ManagedSkillRecord = {
-        name: request.name,
-        scope: request.scope,
-        ...location.workspacePath === undefined ? {} : { workspacePath: location.workspacePath },
-        path: disk.target,
-        enabled: previous?.enabled ?? true,
-        ...modelInvocable === undefined ? {} : { modelInvocable },
-        snapshots: pruned.retained,
-        lastAudit: summarizeAudit(report),
-        installedAt: Date.now(),
-      }
       const entry: SkillLockEntry = { ...request.lock, computedHash: report.digest, installMode: 'copy' }
       const staging = join(disk.root, `${STAGING_PREFIX}${request.name}-${randomBytes(6).toString('hex')}`)
       await writeSkillTree(staging, decoded.files)
+      let committedRecord: ManagedSkillRecord | undefined
+      let droppedSnapshots: readonly SkillSnapshotSummary[] = []
       await swapSkillDirectory(disk.target, staging, {
         commit: async () => {
-          await this.mutateState((draft) => {
-            draft.skills[location.stateKey] = record
-          })
           await this.writeLock(disk.root, { version: 2, skills: { ...lock.skills, [request.name]: entry } })
+          try {
+            await this.mutateState((draft) => {
+              const fresh = draft.skills[location.stateKey]
+              const pruned = pruneSnapshots(
+                [...fresh?.snapshots ?? [], ...snapshot === undefined ? [] : [snapshot]],
+                this.config.maxSnapshotsPerSkill,
+              )
+              droppedSnapshots = pruned.dropped
+              const modelInvocable = request.modelInvocable ?? fresh?.modelInvocable
+              const next: ManagedSkillRecord = {
+                name: request.name,
+                scope: request.scope,
+                ...location.workspacePath === undefined ? {} : { workspacePath: location.workspacePath },
+                path: disk.target,
+                enabled: fresh?.enabled ?? true,
+                ...modelInvocable === undefined ? {} : { modelInvocable },
+                snapshots: pruned.retained,
+                lastAudit: summarizeAudit(report),
+                installedAt: Date.now(),
+              }
+              draft.skills[location.stateKey] = next
+              committedRecord = next
+            })
+          } catch (error) {
+            await this.restoreLock(disk.root, lock, previousLockExists)
+            throw error
+          }
         },
         onStaleBackup: (backup, error) => {
           this.ctx.logger.warn(`skill-manager: stale backup ${backup}: ${messageOf(error)}`)
         },
       })
-      await this.dropSnapshots(disk, pruned.dropped)
+      await this.dropSnapshots(disk, droppedSnapshots)
+      const record = committedRecord as ManagedSkillRecord
       return {
         entry: entryOf(record, document, decoded.files, entry),
         report,
@@ -1136,25 +1299,48 @@ export default class SkillManager extends TypertRemoteService {
   ): SkillInstallResult {
     const skills = this.ctx.get('skills')
     if (skills === undefined) throw operationFailed('skills-unavailable')
-    this.session.get(request.name)?.dispose()
-    const dispose = skills.register({
-      name: document.name,
-      description: document.description,
-      ...document.whenToUse === undefined ? {} : { whenToUse: document.whenToUse },
-      invocation: {
-        modelInvocable: request.modelInvocable ?? document.invocation.modelInvocable,
-        userInvocable: document.invocation.userInvocable,
-      },
+    const previous = this.session.get(request.name)
+    const previousPolicy = this.sessionPolicies.get(request.name)
+    const effectiveModelInvocable = request.modelInvocable ?? previousPolicy?.modelInvocable ?? document.invocation.modelInvocable
+    const buildRegistration = (doc: SkillDocument, modelInvocable: boolean) => ({
+      name: doc.name,
+      description: doc.description,
+      ...doc.whenToUse === undefined ? {} : { whenToUse: doc.whenToUse },
+      invocation: { modelInvocable, userInvocable: doc.invocation.userInvocable },
       source: SESSION_SOURCE,
       provider: SESSION_PROVIDER,
-      content: document.body,
+      content: doc.body,
     })
+    previous?.dispose()
+    let dispose: () => void
+    try {
+      dispose = skills.register(buildRegistration(document, effectiveModelInvocable))
+    } catch (error) {
+      if (previous !== undefined) {
+        try {
+          const restoredDispose = skills.register(buildRegistration(
+            previous.document,
+            previousPolicy?.modelInvocable ?? previous.document.invocation.modelInvocable,
+          ))
+          this.session.set(request.name, { ...previous, dispose: restoredDispose })
+        } catch (restoreError) {
+          this.ctx.logger.warn(`skill-manager: failed to restore session skill "${request.name}": ${messageOf(restoreError)}`)
+        }
+      }
+      throw error
+    }
     this.session.set(request.name, { files: decoded.files, document, dispose })
+    if (request.modelInvocable !== undefined || previousPolicy !== undefined) {
+      this.sessionPolicies.set(request.name, {
+        enabled: previousPolicy?.enabled ?? true,
+        modelInvocable: effectiveModelInvocable,
+      })
+    }
     const record: ManagedSkillRecord = {
       name: request.name,
       scope: 'session',
-      enabled: true,
-      ...request.modelInvocable === undefined ? {} : { modelInvocable: request.modelInvocable },
+      enabled: previousPolicy?.enabled ?? true,
+      ...request.modelInvocable === undefined && previousPolicy === undefined ? {} : { modelInvocable: effectiveModelInvocable },
       snapshots: [],
       lastAudit: summarizeAudit(report),
     }
@@ -1179,6 +1365,12 @@ export default class SkillManager extends TypertRemoteService {
 
   /** Policy decision this service contributes for one resolved skill. */
   private evaluatePolicy(skill: SkillSummary): SkillPolicyDecision | undefined {
+    if (skill.provider === SESSION_PROVIDER) {
+      const sessionPolicy = this.sessionPolicies.get(skill.name)
+      return sessionPolicy === undefined
+        ? undefined
+        : { enabled: sessionPolicy.enabled, modelInvocable: sessionPolicy.modelInvocable }
+    }
     for (const record of Object.values(this.state.skills)) {
       if (record.name !== skill.name || !policyApplies(record, skill)) continue
       return {
@@ -1186,7 +1378,10 @@ export default class SkillManager extends TypertRemoteService {
         ...record.modelInvocable === undefined ? {} : { modelInvocable: record.modelInvocable },
       }
     }
-    const external = this.state.externalPolicies?.[skill.name]
+    const externalWorkspace = skill.source.startsWith('workspace') && skill.path !== undefined
+      ? resolve(dirname(skill.path), '..', '..', '..')
+      : undefined
+    const external = this.lookupExternalPolicy(skill.name, externalWorkspace)
     if (external === undefined) return undefined
     return {
       enabled: external.enabled,
@@ -1260,13 +1455,17 @@ export default class SkillManager extends TypertRemoteService {
     }, 'skill-manager: skillUsage projection')
   }
 
-  /** Replace one session's usage rollup in durable state and enforce `maxTrackedSessions`. */
+  /** Replace one session's usage rollup in durable state when changed, enforcing `maxTrackedSessions`. */
   private async persistSessionUsage(sessionId: string, snapshot: SkillUsageProjectionState): Promise<void> {
+    const persistedSnapshot: SkillUsageProjectionState = { skills: snapshot.skills }
+    const serialized = JSON.stringify(persistedSnapshot)
+    if (this.lastPersistedUsage.get(sessionId) === serialized) return
     await this.mutateState((draft) => {
       draft.sessionUsage = pruneSessionUsage(
-        { ...draft.sessionUsage, [sessionId]: snapshot },
+        { ...draft.sessionUsage, [sessionId]: persistedSnapshot },
         this.config.maxTrackedSessions,
       )
     })
+    this.lastPersistedUsage.set(sessionId, serialized)
   }
 }

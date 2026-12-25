@@ -81,6 +81,12 @@ it.each([
   ['https://github.com/o/r/issues'],
   ['https://github.com/o/r/tree'],
   ['https://github.com/o/r/tree/main/C:/evil'],
+  ['https://github.com/o/r/tree/..'],
+  ['https://github.com/o/r/tree/main?x=1'],
+  ['https://github.com/o/r/tree/%E0%A4%A'],
+  ['https://github.com/o/r/tree/a%20b'],
+  ['https://github.com/o/r/tree/a%2f..%2fb'],
+  ['https://github.com/o/r/tree/%2Fmain'],
 ])('refuses the GitHub address %s', (address) => {
   expect(parseGitHubAddress(address)).toBeNull()
 })
@@ -209,7 +215,7 @@ it('lists the entries a skills.sh search returns', async () => {
     }),
   }))
   const listing = await adapterOf('skills-sh').list(source('skills-sh', 'https://skills.sh'), options())
-  expect(fetch).toHaveBeenCalledWith('https://skills.sh/api/search?q=&limit=100', expect.objectContaining({ redirect: 'follow' }))
+  expect(fetch).toHaveBeenCalledWith('https://skills.sh/api/search?q=&limit=100', expect.objectContaining({ redirect: 'manual' }))
   expect(listing.entries).toEqual([
     {
       id: 'owner/repo/skills/alpha', name: 'alpha', description: 'Alpha', tags: [],
@@ -333,6 +339,71 @@ it('lists the entries a dsh index declares', async () => {
   const listing = await adapterOf('dsh-index').list(source('dsh-index', 'https://index.example/skills.json'), options())
   expect(listing.entries.map(entry => entry.id)).toEqual(['alpha'])
   expect(listing.warnings).toEqual(['beta: no tarball URL', 'gamma: no tarball URL'])
+})
+
+it('warns and filters index items pointing to blocked or private hosts', async () => {
+  serve(routes({
+    'https://index.example/skills.json': json({
+      skills: [
+        { name: 'ok', url: 'https://cdn.example/ok.tar.gz' },
+        { name: 'blocked', url: 'https://blocked.example/b.tar.gz' },
+        { name: 'ssrf', url: 'http://127.0.0.1/internal.tar.gz' },
+      ],
+    }),
+  }))
+  const listing = await adapterOf('dsh-index').list(
+    source('dsh-index', 'https://index.example/skills.json'),
+    options({ blockedHosts: ['blocked.example'] }),
+  )
+  expect(listing.entries.map(entry => entry.id)).toEqual(['ok'])
+  expect(listing.warnings).toEqual([
+    'blocked: blocked.example is a blocked skill host',
+    'ssrf: 127.0.0.1 is a blocked skill host',
+  ])
+
+  serve(routes({
+    'https://index.example/skills.json': json({
+      skills: [
+        { name: 'ok', url: 'https://cdn.example/ok.tar.gz' },
+        { name: 'blocked', url: 'https://blocked.example/b.tar.gz' },
+        { name: 'ssrf', url: 'http://127.0.0.1/internal.tar.gz' },
+      ],
+    }),
+  }))
+  const allowed = await adapterOf('dsh-index').list(
+    source('dsh-index', 'https://index.example/skills.json'),
+    options({ blockedHosts: ['blocked.example'], allowPrivateHosts: true }),
+  )
+  expect(allowed.entries.map(entry => entry.id)).toEqual(['ok', 'ssrf'])
+})
+
+it('refuses an index fetch whose tarball host is blocked or private', async () => {
+  serve(routes({
+    'https://index.example/skills.json': json({
+      skills: [{ name: 'ssrf', url: 'http://169.254.169.254/latest/meta-data' }],
+    }),
+  }))
+  const error = await failure(
+    adapterOf('dsh-index').fetch(source('dsh-index', 'https://index.example/skills.json'), 'ssrf', options()),
+  )
+  expect(error).toMatchObject({ code: 'skill-market/blocked-host', details: { host: '169.254.169.254' } })
+})
+
+it('encodes GitHub refs containing slashes when calling codeload and API endpoints', async () => {
+  const fetch = serve(routes({
+    'https://codeload.github.com/owner/repo/tar.gz/release%2Fv1': bytes(REPOSITORY),
+    'https://api.github.com/repos/owner/repo/commits/release%2Fv1': json({ sha: COMMIT }),
+  }))
+  const tree = await adapterOf('github').fetch(
+    source('github', 'https://github.com/owner/repo/tree/release%2Fv1/skills/alpha'),
+    'skills/alpha',
+    options(),
+  )
+  expect(tree.entry.commit).toBe(COMMIT)
+  expect(fetch).toHaveBeenCalledWith(
+    'https://codeload.github.com/owner/repo/tar.gz/release%2Fv1',
+    expect.objectContaining({ redirect: 'manual' }),
+  )
 })
 
 it('refuses an index document of another shape', async () => {

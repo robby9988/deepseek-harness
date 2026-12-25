@@ -52,7 +52,13 @@ export function normalizeSkillRelativePath(relativePath: string): string {
   const unsafe = normalized.startsWith('/')
     || /^[A-Za-z]:/u.test(normalized)
     || normalized.includes('\0')
-    || normalized.split('/').some(segment => segment === '' || segment === '..' || isWindowsReservedDeviceName(segment))
+    || normalized.split('/').some(segment =>
+      segment === ''
+      || segment === '..'
+      || segment.includes(':')
+      || segment.endsWith('.')
+      || segment.endsWith(' ')
+      || isWindowsReservedDeviceName(segment))
   if (unsafe) throw new SkillAuditError(`unsafe skill relative path: ${relativePath}`, 'SKILL_AUDIT_INVALID_PATH')
   return normalized
 }
@@ -76,7 +82,7 @@ export function detectSkillPackGuides(paths: readonly string[]): string[] {
     }
     const lower = normalized.toLowerCase()
     const basename = lower.slice(lower.lastIndexOf('/') + 1)
-    if (normalized.startsWith('guides/') && lower.endsWith('.md') && basename !== 'skill.md') {
+    if (lower.startsWith('guides/') && lower.endsWith('.md') && basename !== 'skill.md') {
       guides.add(normalized)
     }
   }
@@ -219,6 +225,9 @@ async function collectSkillFiles(
       if (!EXCLUDED_DIRECTORIES.has(name)) await collectSkillFiles(absolute, relativePath, rootPrefix, visited, files)
       continue
     }
+    if (!stats.isFile()) {
+      throw new SkillAuditError(`unsupported non-regular file in skill directory: ${relativePath}`, 'SKILL_AUDIT_INVALID_PATH')
+    }
     if (!isExcludedSkillPath(relativePath)) files[relativePath] = await readFile(absolute)
   }
   for (const name of symlinks) {
@@ -248,7 +257,11 @@ async function collectSkillLink(
     throw new SkillAuditError(`skill symlink enters .git: ${relativePath}`, 'SKILL_AUDIT_SYMLINK_ESCAPE')
   }
   if (EXCLUDED_DIRECTORIES.has(name)) return
-  if (!(await stat(target)).isDirectory()) {
+  const targetStats = await stat(target)
+  if (!targetStats.isDirectory()) {
+    if (!targetStats.isFile()) {
+      throw new SkillAuditError(`unsupported non-regular file in skill directory: ${relativePath}`, 'SKILL_AUDIT_INVALID_PATH')
+    }
     if (!isExcludedSkillPath(relativePath)) files[relativePath] = await readFile(target)
     return
   }

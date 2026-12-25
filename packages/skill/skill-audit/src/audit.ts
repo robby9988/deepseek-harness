@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-skill-audit/audit
  */
 
+import { SkillAuditError } from './error.ts'
 import { computeSkillTreeHash, isBinaryBytes, isWindowsReservedDeviceName, normalizeSkillRelativePath, readSkillDirectory } from './hash.ts'
 import type { SkillAuditFinding, SkillAuditReport, SkillAuditRiskLevel, SkillAuditSeverity, SkillTreeInput } from './types.ts'
 
@@ -19,6 +20,18 @@ const BLOCKED_BINARY_EXTENSIONS: ReadonlySet<string> = new Set([
 const COMPANION_SCRIPT_EXTENSIONS: ReadonlySet<string> = new Set([
   '.ps1', '.bat', '.cmd', '.sh', '.bash', '.zsh', '.py', '.js', '.mjs', '.cjs', '.ts', '.vbs', '.rb',
 ])
+
+/** File extensions treated as text or script even when they contain embedded NUL bytes. */
+const TEXT_OR_SCRIPT_EXTENSIONS: ReadonlySet<string> = new Set([
+  '.md', '.txt', '.sh', '.bash', '.zsh', '.ps1', '.bat', '.cmd',
+  '.py', '.js', '.mjs', '.cjs', '.ts', '.vbs', '.rb', '.json', '.yml', '.yaml',
+])
+
+/** Rules evaluated only on single physical lines, never on joined multi-line windows. */
+const LINE_LOCAL_RULES: ReadonlySet<string> = new Set(['bidi-trojan-source', 'zero-width-obfuscation'])
+
+/** Longest sliding window of physical lines checked together for split directives. */
+const MULTILINE_WINDOW_LINES = 3
 
 /** Risk ordering used to derive the report's risk level from its findings. */
 const SEVERITY_RANK: Readonly<Record<SkillAuditRiskLevel, number>> = { clean: 0, info: 1, warn: 2, high: 3, blocked: 4 }
@@ -70,7 +83,7 @@ const TEXT_RULES: readonly TextRule[] = [
     patterns: [
       /\b(?:curl|wget)\b[^\n]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|pwsh|powershell)\b/iu,
       /\b(?:irm|iwr|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]*\|\s*(?:iex|Invoke-Expression)\b/iu,
-      /\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s-(?:enc|encodedcommand)\b/iu,
+      /\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s-(?:e|en|enc|encoded|encodedcommand)\b/iu,
       /(?:DownloadString|DownloadFile)\b[^\n]*(?:\biex\b|Invoke-Expression|Start-Process)/iu,
       /(?:\biex\b|Invoke-Expression|Start-Process)[^\n]*(?:DownloadString|DownloadFile)\b/iu,
       /\bbase64\s+(?:-d|-D|--decode)\b[^\n]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh|pwsh|powershell)\b/iu,
@@ -149,6 +162,7 @@ export function isBlockedSkillHost(url: string, blockedHosts: readonly string[] 
  */
 export function auditSkillTree(files: SkillTreeInput): SkillAuditReport {
   const hashed: Record<string, string | Uint8Array> = {}
+  const seenPaths = new Set<string>()
   const entries: Array<{ readonly path: string; readonly sortKey: Buffer; readonly content: string | Uint8Array }> = []
   const findings: SkillAuditFinding[] = []
   const companionScripts: string[] = []
@@ -159,6 +173,10 @@ export function auditSkillTree(files: SkillTreeInput): SkillAuditReport {
       findings.push(unsafePathFinding(rawPath))
       continue
     }
+    if (seenPaths.has(path)) {
+      throw new SkillAuditError(`duplicate normalized skill relative path: ${path}`, 'SKILL_AUDIT_INVALID_PATH')
+    }
+    seenPaths.add(path)
     hashed[path] = content
     entries.push({ path, sortKey: Buffer.from(path, 'utf8'), content })
   }
@@ -236,24 +254,133 @@ function auditFile(path: string, content: string | Uint8Array): FileAudit {
   if (companionScript) {
     findings.push({ severity: 'warn', ruleId: 'companion-script', file: path, line: 1, excerpt: '', summary: COMPANION_SCRIPT_SUMMARY })
   }
-  if (!isBinaryBytes(bytes)) findings.push(...scanText(path, toBuffer(bytes).toString('utf8')))
+  const decoded = decodeTextForAudit(bytes, extension)
+  if (decoded !== null) {
+    if (decoded.embeddedNul) {
+      findings.push({
+        severity: 'high',
+        ruleId: 'embedded-nul',
+        file: path,
+        line: 1,
+        excerpt: '',
+        summary: 'Text or script file contains embedded NUL bytes.',
+      })
+    }
+    findings.push(...scanText(path, decoded.text))
+  }
   return { findings: findings.sort(byLine), blockedBinary, companionScript }
 }
 
-/** Apply the line-scoped rules and the hidden-comment rule to one text file. */
+/**
+ * Decode bytes into auditable text when they are UTF-8, UTF-16LE/BE (BOM or alternating-NUL heuristic),
+ * or a known text/script file carrying embedded NUL bytes.
+ * @param bytes - raw file content.
+ * @param extension - lowercase extension including the leading dot, or empty string.
+ * @returns decoded text and whether embedded NUL bytes were stripped, or `null` for opaque binary files.
+ */
+function decodeTextForAudit(bytes: Uint8Array, extension: string): { readonly text: string; readonly embeddedNul: boolean } | null {
+  if (bytes.byteLength >= 2) {
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+      return { text: new TextDecoder('utf-16le').decode(bytes.subarray(2)), embeddedNul: false }
+    }
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+      return { text: new TextDecoder('utf-16be').decode(bytes.subarray(2)), embeddedNul: false }
+    }
+  }
+  const detectedUtf16 = detectUtf16Encoding(bytes)
+  if (detectedUtf16 !== null) {
+    return { text: new TextDecoder(detectedUtf16).decode(bytes), embeddedNul: false }
+  }
+  if (!isBinaryBytes(bytes)) {
+    return { text: toBuffer(bytes).toString('utf8'), embeddedNul: false }
+  }
+  if (TEXT_OR_SCRIPT_EXTENSIONS.has(extension)) {
+    return { text: toBuffer(bytes).toString('utf8').replaceAll('\0', ''), embeddedNul: true }
+  }
+  return null
+}
+
+/** Detect BOM-less UTF-16LE/UTF-16BE text via an alternating-NUL byte heuristic. */
+function detectUtf16Encoding(bytes: Uint8Array): 'utf-16le' | 'utf-16be' | null {
+  if (bytes.byteLength < 4) return null
+  const pairs = Math.floor(bytes.byteLength / 2)
+  let evenNuls = 0
+  let oddNuls = 0
+  for (let index = 0; index < pairs * 2; index += 2) {
+    if (bytes[index] === 0) evenNuls += 1
+    if (bytes[index + 1] === 0) oddNuls += 1
+  }
+  if (oddNuls / pairs >= 0.4 && evenNuls / pairs < 0.05) return 'utf-16le'
+  if (evenNuls / pairs >= 0.4 && oddNuls / pairs < 0.05) return 'utf-16be'
+  return null
+}
+
+/** Collapse shell/PowerShell line continuations while preserving the starting physical line number of each segment. */
+function joinContinuationLines(
+  lines: readonly string[],
+): Array<{ readonly startLine: number; readonly endLine: number; readonly text: string }> {
+  const joined: Array<{ readonly startLine: number; readonly endLine: number; readonly text: string }> = []
+  let index = 0
+  while (index < lines.length) {
+    const startLine = index + 1
+    let buffer = lines[index] as string
+    while (index + 1 < lines.length && /(?:\\|`)\r?$/u.test(buffer)) {
+      buffer = `${buffer.replace(/(?:\\|`)\r?$/u, ' ')}${lines[index + 1] as string}`
+      index += 1
+    }
+    joined.push({ startLine, endLine: index + 1, text: buffer })
+    index += 1
+  }
+  return joined
+}
+
+/** Apply single-line, continuation-joined, sliding multi-line window, and hidden-comment rules to one text file. */
 function scanText(path: string, text: string): SkillAuditFinding[] {
   const findings: SkillAuditFinding[] = []
-  for (const [index, line] of text.split('\n').entries()) {
+  const matchedLines = new Set<string>()
+  const lines = text.split('\n')
+  const record = (rule: TextRule, lineNumber: number, content: string): void => {
+    const key = `${rule.ruleId}:${String(lineNumber)}`
+    if (matchedLines.has(key)) return
+    matchedLines.add(key)
+    findings.push({
+      severity: rule.severity,
+      ruleId: rule.ruleId,
+      file: path,
+      line: lineNumber,
+      excerpt: excerptOf(content),
+      summary: rule.summary,
+    })
+  }
+  for (const [index, line] of lines.entries()) {
     for (const rule of TEXT_RULES) {
       if (!rule.patterns.some(pattern => pattern.test(line))) continue
-      findings.push({
-        severity: rule.severity,
-        ruleId: rule.ruleId,
-        file: path,
-        line: index + 1,
-        excerpt: excerptOf(line),
-        summary: rule.summary,
-      })
+      record(rule, index + 1, line)
+    }
+  }
+  const crossLineRules = TEXT_RULES.filter(rule => !LINE_LOCAL_RULES.has(rule.ruleId))
+  for (const logical of joinContinuationLines(lines)) {
+    if (logical.endLine === logical.startLine) continue
+    for (const rule of crossLineRules) {
+      if (!rule.patterns.some(pattern => pattern.test(logical.text))) continue
+      record(rule, logical.startLine, logical.text)
+    }
+  }
+  for (let start = 0; start < lines.length; start += 1) {
+    const end = Math.min(lines.length, start + MULTILINE_WINDOW_LINES)
+    if (end - start < 2) continue
+    const windowText = lines.slice(start, end).map(segment => segment.trim()).join(' ')
+    for (const rule of crossLineRules) {
+      let alreadyMatched = false
+      for (let lineNo = start + 1; lineNo <= end; lineNo += 1) {
+        if (matchedLines.has(`${rule.ruleId}:${String(lineNo)}`)) {
+          alreadyMatched = true
+          break
+        }
+      }
+      if (alreadyMatched) continue
+      if (!rule.patterns.some(pattern => pattern.test(windowText))) continue
+      record(rule, start + 1, windowText)
     }
   }
   for (const match of text.matchAll(HIDDEN_HTML_COMMENT)) {

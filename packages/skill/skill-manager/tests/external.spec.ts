@@ -351,3 +351,106 @@ it('audits external skill directories read-only, enforces limits, and emits only
   expect(unreadable).toMatchObject({ code: 'skill-manager/operation-failed' })
   expect(String(unreadable.details?.reason)).toContain('skill-unreadable')
 })
+
+it('skips excluded paths, symlinks, and non-regular entries in assertDirectoryBounds while still enforcing assertTreeBounds', async () => {
+  const { ctx, manager, home } = await mount({ overrides: { maxFiles: 2, maxSkillBytes: 256 } })
+  const extDir = join(home, 'ext-bounds')
+  await mkdir(join(extDir, '.git'), { recursive: true })
+  await mkdir(join(extDir, 'sub'), { recursive: true })
+  await writeFile(join(extDir, 'SKILL.md'), doc('ext-bounds'), 'utf8')
+  await writeFile(join(extDir, 'metadata.json'), '{}', 'utf8')
+  await writeFile(join(extDir, '.git', 'HEAD'), 'ref: refs/heads/main', 'utf8')
+  await writeFile(join(extDir, 'sub', 'a.md'), 'a', 'utf8')
+  await writeFile(join(extDir, 'sub', 'skip.fifo'), '', 'utf8')
+  await symlink(join(extDir, 'sub', 'a.md'), join(extDir, 'link-1.md'), 'file')
+  await symlink(join(extDir, 'sub', 'a.md'), join(extDir, 'link-2.md'), 'file')
+
+  const fsp = await import('node:fs/promises')
+  vi.mocked(fsp.lstat).mockImplementation(async (target) => {
+    const stats = await actualFs.lstat(target)
+    if (String(target).endsWith('skip.fifo')) {
+      return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, {
+        isSymbolicLink: () => false,
+        isDirectory: () => false,
+        isFile: () => false,
+      })
+    }
+    return stats
+  })
+  ctx.skills.register({
+    name: 'ext-bounds',
+    description: 'Bounds test',
+    content: 'Body',
+    source: 'user-dsh',
+    provider: 'skill-filesystem',
+    resourceBase: { kind: 'directory', path: extDir },
+  })
+  // Non-regular entry is skipped by assertDirectoryBounds and rejected by readSkillDirectory.
+  expect(await rejection(() => manager.auditExternal({ name: 'ext-bounds' })))
+    .toMatchObject({ code: 'skill-manager/operation-failed' })
+  await rm(join(extDir, 'sub', 'skip.fifo'))
+
+  // Symlinks slip past assertDirectoryBounds, then assertTreeBounds rejects total file count > 2.
+  expect(await rejection(() => manager.auditExternal({ name: 'ext-bounds' })))
+    .toMatchObject({ code: 'skill-manager/limit-exceeded', details: { kind: 'files' } })
+
+  // Remove one symlink -> total files is 3 (SKILL.md + sub/a.md + link-1.md) -> still over maxFiles=2.
+  await rm(join(extDir, 'link-2.md'))
+  expect(await rejection(() => manager.auditExternal({ name: 'ext-bounds' })))
+    .toMatchObject({ code: 'skill-manager/limit-exceeded', details: { kind: 'files' } })
+
+  // Make sub/big.md fit within maxSkillBytes alone, while symlink duplication trips assertTreeBounds.
+  await rm(join(extDir, 'link-1.md'))
+  await rm(join(extDir, 'SKILL.md'))
+  await writeFile(join(extDir, 'sub', 'big.md'), 'x'.repeat(160), 'utf8')
+  await symlink(join(extDir, 'sub', 'big.md'), join(extDir, 'link-big.md'), 'file')
+  await rm(join(extDir, 'sub', 'a.md'))
+  expect(await rejection(() => manager.auditExternal({ name: 'ext-bounds' })))
+    .toMatchObject({ code: 'skill-manager/limit-exceeded', details: { kind: 'bytes' } })
+})
+
+it('scopes workspace external policies per workspace and preserves workspace scope in auditExternal', async () => {
+  const { ctx, manager, home } = await mount()
+  const wsA = join(home, 'ws-a')
+  const wsB = join(home, 'ws-b')
+  const dirA = join(wsA, '.agents', 'skills', 'shared-tool')
+  const dirB = join(wsB, '.agents', 'skills', 'shared-tool')
+  await mkdir(dirA, { recursive: true })
+  await mkdir(dirB, { recursive: true })
+  await writeFile(join(dirA, 'SKILL.md'), doc('shared-tool', 'Workspace A'), 'utf8')
+  await writeFile(join(dirB, 'SKILL.md'), doc('shared-tool', 'Workspace B'), 'utf8')
+
+  const disposeA = ctx.skills.register({
+    name: 'shared-tool',
+    description: 'Workspace A',
+    content: 'Body',
+    source: 'workspace-agents',
+    provider: 'skill-filesystem',
+    path: join(dirA, 'SKILL.md'),
+    resourceBase: { kind: 'directory', path: dirA },
+  })
+
+  const offA = await manager.setExternalPolicy({
+    name: 'shared-tool', workspacePath: wsA, enabled: false, modelInvocable: false,
+  })
+  expect(offA.enabled).toBe(false)
+  const auditA = await manager.auditExternal({ name: 'shared-tool', workspacePath: wsA })
+  expect(auditA.scope).toBe('workspace')
+
+  // Workspace A's disabled override must not leak into workspace B.
+  disposeA()
+  const invBEmpty = await manager.listInventory({ workspacePath: wsB })
+  expect(invBEmpty.external.find(item => item.name === 'shared-tool')).toBeUndefined()
+
+  ctx.skills.register({
+    name: 'shared-tool',
+    description: 'Workspace B',
+    content: 'Body',
+    source: 'workspace-agents',
+    provider: 'skill-filesystem',
+    path: join(dirB, 'SKILL.md'),
+    resourceBase: { kind: 'directory', path: dirB },
+  })
+  const invB = await manager.listInventory({ workspacePath: wsB })
+  expect(invB.external.find(item => item.name === 'shared-tool')?.enabled).toBe(true)
+})

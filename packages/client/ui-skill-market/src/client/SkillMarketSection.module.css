@@ -212,7 +212,7 @@
 .noticeTitle {
   margin: 0 0 2px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .noticeText {
@@ -287,7 +287,7 @@
   margin: 0;
   font-size: 16px;
   line-height: 22px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -513,7 +513,7 @@
   margin: 0 0 8px;
   font-size: 13px;
   line-height: 18px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -642,7 +642,7 @@
   margin: 0;
   font-size: 13px;
   line-height: 18px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
   font-variant-numeric: tabular-nums;
 }

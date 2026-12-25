@@ -83,7 +83,7 @@ it.each([
 })
 
 it.each([
-  ['a lower version', '{"version":1,"skills":{}}', /version must be 2, not number/],
+  ['a lower version', '{"version":1,"skills":{}}', /version 1 skills-lock\.json is no longer supported/],
   ['a version string', '{"version":"2","skills":{}}', /version must be 2, not string/],
   ['an object version', '{"version":{},"skills":{}}', /version must be 2, not an object/],
   ['a null version', '{"version":null,"skills":{}}', /version must be 2, not null/],
@@ -197,6 +197,28 @@ it('sorts keys by the order the comparison a < b defines', () => {
 
   const parsed = JSON.parse(stringifySkillsLock(lock)) as { skills: Record<string, unknown> }
   expect(Object.keys(parsed.skills)).toEqual(['B', 'a', 'b', '\u{1D49C}', '\uFF3A'])
+})
+
+it('rejects prototype-pollution keys and empty skill names', () => {
+  for (const key of ['__proto__', 'constructor', 'prototype', '']) {
+    const raw = `{"version":2,"skills":{${JSON.stringify(key)}:{"source":"s","sourceType":"git","computedHash":"h"}}}`
+    expectInvalidLock(raw, /is not allowed/)
+  }
+})
+
+it('skips forbidden prototype keys during canonical serialization', () => {
+  const polluted = Object.assign(Object.create(null) as Record<string, unknown>, {
+    source: 's',
+    sourceType: 'local',
+    computedHash: 'h',
+    constructor: 'evil',
+  })
+  const skills = Object.assign(Object.create(null) as Record<string, SkillsLockFile['skills'][string]>, {
+    alpha: polluted,
+  })
+  const lock: SkillsLockFile = { version: 2, skills }
+  const text = stringifySkillsLock(lock)
+  expect(text).not.toContain('constructor')
 })
 
 it('round-trips a lock file through the canonical form', () => {

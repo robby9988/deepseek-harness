@@ -190,6 +190,37 @@ describe('governance pure helpers', () => {
     expect(recs.find(r => r.kind === 'resolve-overlap')).toMatchObject({
       skillName: 'fresh', relatedSkillName: 'unknown-ext', similarity: 0.6,
     })
+
+    const usageRecs = buildGovernanceRecommendations({
+      candidates,
+      usage: {
+        'fresh': { totalCount: 10, modelCount: 10, manualCount: 0, lastUsedAt: now - DAY_MS, sessionCount: 2 },
+        'unknown-ext': { totalCount: 1, modelCount: 1, manualCount: 0, lastUsedAt: now - DAY_MS, sessionCount: 1 },
+      },
+      overlaps: [{ skillA: 'fresh', skillB: 'unknown-ext', similarity: 0.6, sharedTerms: ['unique'] }],
+      now,
+      staleAfterDays: 30,
+    })
+    expect(usageRecs.find(r => r.kind === 'resolve-overlap')).toMatchObject({
+      id: 'resolve-overlap:unknown-ext:fresh',
+      skillName: 'unknown-ext',
+      relatedSkillName: 'fresh',
+    })
+
+    const tieRecs = buildGovernanceRecommendations({
+      candidates,
+      usage: {
+        'fresh': { totalCount: 2, modelCount: 2, manualCount: 0, lastUsedAt: now - 2 * DAY_MS, sessionCount: 1 },
+        'unknown-ext': { totalCount: 2, modelCount: 2, manualCount: 0, lastUsedAt: now - 10 * DAY_MS, sessionCount: 1 },
+      },
+      overlaps: [{ skillA: 'fresh', skillB: 'unknown-ext', similarity: 0.6, sharedTerms: ['unique'] }],
+      now,
+      staleAfterDays: 30,
+    })
+    expect(tieRecs.find(r => r.kind === 'resolve-overlap')).toMatchObject({
+      skillName: 'unknown-ext',
+      relatedSkillName: 'fresh',
+    })
     expect(recs.find(r => r.kind === 'resolve-shadow' && r.skillName === 'dup')).toMatchObject({
       targetKind: 'external', scopes: ['session', 'workspace', 'external'], suggestedAction: 'disable',
     })
@@ -241,6 +272,16 @@ describe('SkillManager.getGovernance integration', () => {
     session.append('tool/call', {
       turn: 1, step: 1, callId: 'c1' as CallId, name: 'skill', arguments: '{"name":"alpha"}',
     })
+    session.append('tool/result', {
+      turn: 1,
+      step: 1,
+      message: {
+        role: 'tool',
+        id: 'tr1' as MessageId,
+        content: [{ type: 'text', text: 'ok' }],
+        source: { kind: 'tool', callId: 'c1' as CallId, name: 'skill' },
+      },
+    }, { surfaceOp: 'append' })
     session.append('user/message', {
       role: 'user',
       id: 'm1' as MessageId,
@@ -341,6 +382,16 @@ describe('SkillManager.getGovernance integration', () => {
     s.append('tool/call', {
       turn: 1, step: 1, callId: 'c1' as CallId, name: 'skill', arguments: '{"name":"alpha"}',
     })
+    s.append('tool/result', {
+      turn: 1,
+      step: 1,
+      message: {
+        role: 'tool',
+        id: 'tr1' as MessageId,
+        content: [{ type: 'text', text: 'ok' }],
+        source: { kind: 'tool', callId: 'c1' as CallId, name: 'skill' },
+      },
+    }, { surfaceOp: 'append' })
     s.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     await vi.waitFor(() => {
       expect(warn3).toHaveBeenCalledWith(expect.stringContaining('failed to persist usage'))

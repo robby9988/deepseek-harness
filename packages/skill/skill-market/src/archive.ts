@@ -67,46 +67,61 @@ export async function readArchive(url: string, bytes: Uint8Array, limits: Archiv
   const seen = new Set<string>()
   const kept: Promise<void>[] = []
   let root: string | undefined
-  let size = 0
+  let decompressedBytes = 0
+  let totalActualBytes = 0
   let refusal: string | undefined
+  let aborted = false
+  const source = Readable.from([bytes])
+  const gunzip = createGunzip()
+  const abortStreams = (reason: string): void => {
+    refusal = reason
+    aborted = true
+    source.unpipe(gunzip)
+    source.destroy()
+    gunzip.destroy()
+    parser.abort(new Error(reason))
+  }
   const parser = list({
     strict: true,
     onReadEntry: (entry) => {
-      // The first refusal is the one the caller reads; later entries are drained and dropped.
-      if (refusal !== undefined) return
       // Archivers differ on the leading `./`; the tree below one top-level directory is the same either way.
       const raw = entry.path.replace(/^(?:\.\/)+/u, '')
       if (raw === '') return
       const segments = archiveSegments(raw)
       if (segments === null) {
-        refusal = `unsafe entry path ${JSON.stringify(raw)}`
+        abortStreams(`unsafe entry path ${JSON.stringify(raw)}`)
+        entry.resume()
         return
       }
       const [first, ...rest] = segments
       root ??= first
       if (first !== root) {
-        refusal = 'entries span more than one top-level directory'
+        abortStreams('entries span more than one top-level directory')
+        entry.resume()
         return
       }
       if (rest.length === 0 || !FILE_TYPES.has(entry.type)) return
       const path = rest.join('/')
       if (seen.has(path)) {
-        refusal = `entry ${path} appears twice`
+        abortStreams(`entry ${path} appears twice`)
+        entry.resume()
         return
       }
       if (seen.size >= limits.maxFiles) {
-        refusal = `more than ${String(limits.maxFiles)} files`
+        abortStreams(`more than ${String(limits.maxFiles)} files`)
+        entry.resume()
         return
       }
       seen.add(path)
-      size += entry.size
-      if (size > limits.maxBytes) {
-        refusal = `files exceed ${String(limits.maxBytes)} bytes`
-        return
-      }
       const chunks: Buffer[] = []
       kept.push(new Promise<void>((resolve, reject) => {
         entry.on('data', (chunk: Buffer) => {
+          totalActualBytes += chunk.byteLength
+          /* v8 ignore next -- decompressed stream guard rejects first for standard tarballs */
+          if (totalActualBytes > limits.maxBytes) {
+            abortStreams(`files exceed ${String(limits.maxBytes)} bytes`)
+            return
+          }
           chunks.push(chunk)
         })
         entry.on('end', () => {
@@ -118,19 +133,26 @@ export async function readArchive(url: string, bytes: Uint8Array, limits: Archiv
     },
   })
   // node-tar's parser is not a Node stream, so the gunzip output is handed to it by hand.
-  const source = Readable.from([bytes])
-  const gunzip = createGunzip()
   const broken = new Promise<never>((_resolve, reject) => {
     source.on('error', reject)
     gunzip.on('error', reject)
   })
   const parsed = new Promise<void>((resolve, reject) => {
-    parser.on('error', reject)
+    parser.on('error', (error) => {
+      /* v8 ignore next -- stream abort resolves via refusal check below */
+      if (aborted) resolve()
+      else reject(error)
+    })
     parser.on('end', () => {
       resolve()
     })
   })
   gunzip.on('data', (chunk: Buffer) => {
+    decompressedBytes += chunk.byteLength
+    if (decompressedBytes > limits.maxBytes) {
+      abortStreams(`files exceed ${String(limits.maxBytes)} bytes`)
+      return
+    }
     parser.write(chunk)
   })
   gunzip.on('end', () => {
@@ -139,7 +161,7 @@ export async function readArchive(url: string, bytes: Uint8Array, limits: Archiv
   source.pipe(gunzip)
   try {
     await Promise.race([parsed, broken])
-    await Promise.all(kept)
+    if (!aborted) await Promise.all(kept)
   } catch (error) {
     throw invalid(`the archive could not be read: ${messageOf(error)}`, error)
   }

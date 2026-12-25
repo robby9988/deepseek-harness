@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { parseHttpUrl, readJson, readUrl } from '../src/http.ts'
+import { assertSafeRemoteUrl, isPrivateOrReservedHost, parseHttpUrl, readJson, readUrl } from '../src/http.ts'
 import { json, serve } from './support.ts'
 
 const URL_A = 'https://source.example/index.json'
@@ -114,4 +114,85 @@ it('refuses a body that is not JSON', async () => {
   serve(() => new Response('{'))
   const error = await failure(readJson(URL_A, LIMITS, SIGNAL))
   expect(error).toMatchObject({ code: 'skill-market/invalid-index', details: { url: URL_A, reason: 'invalid-json' } })
+})
+
+it.each([
+  ['localhost', true],
+  ['api.localhost', true],
+  ['metadata.google.internal', true],
+  ['metadata.goog', true],
+  ['127.0.0.1', true],
+  ['10.0.0.1', true],
+  ['172.16.0.1', true],
+  ['192.168.1.1', true],
+  ['169.254.169.254', true],
+  ['0.0.0.0', true],
+  ['100.64.0.1', true],
+  ['[::1]', true],
+  ['[::]', true],
+  ['[fc00::1]', true],
+  ['[fd12::1]', true],
+  ['[fe80::1]', true],
+  ['[ff02::1]', true],
+  ['[::ffff:127.0.0.1]', true],
+  ['[::ffff:7f00:1]', true],
+  ['93.184.216.34', false],
+  ['example.com', false],
+  ['[2606:2800:220:1:248:1893:25c8:1946]', false],
+])('classifies %s as private/reserved: %s', (host, expected) => {
+  expect(isPrivateOrReservedHost(host)).toBe(expected)
+})
+
+it('refuses non-http(s) and private URLs by default, allowing private only when opted in', () => {
+  expect(() => assertSafeRemoteUrl('file:///etc/passwd', LIMITS)).toThrow(/not an allowed skill host/)
+  expect(() => assertSafeRemoteUrl('http://127.0.0.1:8080/x', LIMITS)).toThrow(/not an allowed skill host/)
+  expect(assertSafeRemoteUrl('http://127.0.0.1:8080/x', { ...LIMITS, allowPrivateHosts: true }).hostname).toBe('127.0.0.1')
+})
+
+it('follows valid manual redirects and blocks redirects to blocked or private hosts', async () => {
+  const fetch = serve((url) => {
+    if (url === 'https://source.example/start') {
+      return new Response(null, { status: 302, headers: { location: 'https://source.example/final' } })
+    }
+    if (url === 'https://source.example/final') return new Response('ok')
+    if (url === 'https://source.example/to-blocked') {
+      return new Response(null, { status: 302, headers: { location: 'https://blocked.example/secret' } })
+    }
+    if (url === 'https://source.example/to-ssrf') {
+      return new Response(null, { status: 307, headers: { location: 'http://169.254.169.254/latest/meta-data' } })
+    }
+    if (url === 'https://source.example/no-loc') {
+      return new Response(null, { status: 302 })
+    }
+    if (url === 'https://source.example/bad-loc') {
+      return new Response(null, { status: 302, headers: { location: 'http://[invalid' } })
+    }
+    if (url === 'https://source.example/loop') {
+      return new Response(null, { status: 302, headers: { location: 'https://source.example/loop' } })
+    }
+    return undefined
+  })
+
+  expect(new TextDecoder().decode(await readUrl('https://source.example/start', LIMITS, SIGNAL))).toBe('ok')
+  expect(fetch).toHaveBeenCalledWith('https://source.example/start', expect.objectContaining({ redirect: 'manual' }))
+
+  await expect(failure(readUrl('https://source.example/to-blocked', LIMITS, SIGNAL))).resolves.toMatchObject({
+    code: 'skill-market/blocked-host',
+    details: { host: 'blocked.example' },
+  })
+  await expect(failure(readUrl('https://source.example/to-ssrf', LIMITS, SIGNAL))).resolves.toMatchObject({
+    code: 'skill-market/blocked-host',
+    details: { host: '169.254.169.254' },
+  })
+  await expect(failure(readUrl('https://source.example/no-loc', LIMITS, SIGNAL))).resolves.toMatchObject({
+    code: 'skill-market/fetch-failed',
+    details: { reason: 'redirect without Location' },
+  })
+  await expect(failure(readUrl('https://source.example/bad-loc', LIMITS, SIGNAL))).resolves.toMatchObject({
+    code: 'skill-market/fetch-failed',
+  })
+  await expect(failure(readUrl('https://source.example/loop', { ...LIMITS, maxRedirects: 2 }, SIGNAL))).resolves.toMatchObject({
+    code: 'skill-market/fetch-failed',
+    details: { reason: 'too many redirects' },
+  })
 })

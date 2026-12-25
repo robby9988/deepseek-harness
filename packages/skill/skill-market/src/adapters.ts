@@ -6,7 +6,7 @@ import { isBlockedSkillHost } from '@deepseek-ai/dsh-skill-audit'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { isSafeRelativePath, readArchive } from './archive.ts'
 import { parseSkillFrontmatter, type SkillFrontmatter } from './frontmatter.ts'
-import { parseHttpUrl, readJson, readUrl } from './http.ts'
+import { assertSafeRemoteUrl, parseHttpUrl, readJson, readUrl } from './http.ts'
 import type { SkillMarketEntry, SkillMarketOrigin, SkillMarketSourceConfig } from './types.ts'
 
 /** Bounds and context one adapter read obeys. */
@@ -25,6 +25,8 @@ export interface SkillSourceOptions {
   readonly maxArchiveFiles: number
   /** Hosts refused before a request is made. */
   readonly blockedHosts: readonly string[]
+  /** Allow loopback, private, link-local, and metadata addresses; defaults to `false`. */
+  readonly allowPrivateHosts?: boolean
 }
 
 /** One source's entries plus what the source could not describe. */
@@ -142,17 +144,34 @@ export function parseGitHubAddress(address: string): GitHubLocation | null {
   const shorthand = /^([\w.-]+)\/([\w.-]+)$/u.exec(trimmed)
   if (shorthand !== null) return namedLocation(shorthand[1] as string, shorthand[2] as string, undefined, undefined)
   const url = parseHttpUrl(trimmed)
-  if (url === null || url.hostname !== 'github.com') return null
+  if (url === null || url.hostname !== 'github.com' || url.search !== '' || url.hash !== '') return null
+  if (/\/(?:tree|blob)\/(?:[^/]*\/)*\.\.(?:\/|$)/u.test(trimmed)) return null
   const [owner, repo, kind, ...rest] = url.pathname.split('/').filter(segment => segment !== '')
   if (owner === undefined || repo === undefined) return null
   if (kind === undefined) return namedLocation(owner, repo, undefined, undefined)
   if (kind !== 'tree' && kind !== 'blob') return null
-  const [ref, ...pathSegments] = rest
-  if (ref === undefined || ref === '') return null
+  const [rawRef, ...pathSegments] = rest
+  if (rawRef === undefined || rawRef === '') return null
+  let ref: string
+  try {
+    ref = decodeURIComponent(rawRef)
+  } catch (error) {
+    // Reject malformed percent-encoding in GitHub references.
+    void error
+    return null
+  }
   const path = pathSegments.join('/')
   const directory = kind === 'blob' ? path.slice(0, Math.max(0, path.lastIndexOf('/'))) : path
   if (directory !== '' && !isSafeRelativePath(directory)) return null
   return namedLocation(owner, repo, ref, directory === '' ? undefined : directory)
+}
+
+/** Whether a GitHub branch, tag, or commit reference is safe to interpolate into API and tarball URLs. */
+function isSafeGitHubRef(ref: string): boolean {
+  if (ref === '' || ref.startsWith('/') || ref.endsWith('/')) return false
+  if (ref.includes('..') || ref.includes('\\') || ref.includes('?') || ref.includes('#')) return false
+  if (/[\u0000-\u0008\u000e-\u001f\u007f\s]/u.test(ref)) return false
+  return true
 }
 
 /**
@@ -166,6 +185,7 @@ export function parseGitHubAddress(address: string): GitHubLocation | null {
 function namedLocation(owner: string, repo: string, ref: string | undefined, path: string | undefined): GitHubLocation | null {
   const named = (name: string): boolean => REPOSITORY_NAME.test(name) && name !== '.' && name !== '..'
   if (!named(owner) || !named(repo)) return null
+  if (ref !== undefined && !isSafeGitHubRef(ref)) return null
   return { owner, repo, ...ref === undefined ? {} : { ref }, ...path === undefined ? {} : { path } }
 }
 
@@ -176,22 +196,35 @@ function requireLocation(source: SkillMarketSourceConfig): GitHubLocation {
   return location
 }
 
+/** Build bounded HTTP limits from adapter options. */
+function httpLimits(options: SkillSourceOptions, maxBytes: number): {
+  readonly timeoutMs: number
+  readonly maxBytes: number
+  readonly blockedHosts: readonly string[]
+  readonly allowPrivateHosts?: boolean
+} {
+  return {
+    timeoutMs: options.timeoutMs,
+    maxBytes,
+    blockedHosts: options.blockedHosts,
+    ...options.allowPrivateHosts === undefined ? {} : { allowPrivateHosts: options.allowPrivateHosts },
+  }
+}
+
 /** Read one repository's whole tree at the location's reference. */
 async function readRepository(location: GitHubLocation, options: SkillSourceOptions): Promise<Map<string, Uint8Array>> {
-  const url = `https://codeload.github.com/${location.owner}/${location.repo}/tar.gz/${location.ref ?? 'HEAD'}`
-  const bytes = await readUrl(url, {
-    timeoutMs: options.timeoutMs, maxBytes: options.maxArchiveBytes, blockedHosts: options.blockedHosts,
-  }, options.signal)
+  const encodedRef = encodeURIComponent(location.ref ?? 'HEAD')
+  const url = `https://codeload.github.com/${location.owner}/${location.repo}/tar.gz/${encodedRef}`
+  const bytes = await readUrl(url, httpLimits(options, options.maxArchiveBytes), options.signal)
   return await readArchive(url, bytes, { maxFiles: options.maxArchiveFiles, maxBytes: options.maxArchiveBytes })
 }
 
 /** Resolve the commit one reference points at, or `undefined` when the API cannot be read. */
 async function resolveCommit(location: GitHubLocation, options: SkillSourceOptions): Promise<string | undefined> {
-  const url = `https://api.github.com/repos/${location.owner}/${location.repo}/commits/${location.ref ?? 'HEAD'}`
+  const encodedRef = encodeURIComponent(location.ref ?? 'HEAD')
+  const url = `https://api.github.com/repos/${location.owner}/${location.repo}/commits/${encodedRef}`
   try {
-    const { value } = await readJson(url, {
-      timeoutMs: options.timeoutMs, maxBytes: options.maxIndexBytes, blockedHosts: options.blockedHosts,
-    }, options.signal)
+    const { value } = await readJson(url, httpLimits(options, options.maxIndexBytes), options.signal)
     const parsed = COMMIT.safeParse(value)
     return parsed.success ? parsed.data.sha : undefined
   } catch (error) {
@@ -324,9 +357,7 @@ function skillsShAdapter(): SkillSourceAdapter {
       const url = new URL('/api/search', base.origin)
       url.searchParams.set('q', options.text)
       url.searchParams.set('limit', '100')
-      const { value } = await readJson(url.href, {
-        timeoutMs: options.timeoutMs, maxBytes: options.maxIndexBytes, blockedHosts: options.blockedHosts,
-      }, options.signal)
+      const { value } = await readJson(url.href, httpLimits(options, options.maxIndexBytes), options.signal)
       const parsed = SKILLS_SH_SEARCH.safeParse(value)
       if (!parsed.success) throw invalidIndex(url.href, 'unexpected-shape')
       const entries: SkillMarketEntry[] = []
@@ -404,9 +435,7 @@ function indexAdapter(kind: 'well-known' | 'dsh-index'): SkillSourceAdapter {
   const readIndex = async (source: SkillMarketSourceConfig, options: SkillSourceOptions): Promise<IndexDocument> => {
     const url = indexUrl(source)
     if (url === null) throw invalidSource(source, 'not an absolute http(s) URL')
-    const { bytes, value } = await readJson(url.href, {
-      timeoutMs: options.timeoutMs, maxBytes: options.maxIndexBytes, blockedHosts: options.blockedHosts,
-    }, options.signal)
+    const { bytes, value } = await readJson(url.href, httpLimits(options, options.maxIndexBytes), options.signal)
     const parsed = INDEX_DOCUMENT.safeParse(value)
     if (!parsed.success) throw invalidIndex(url.href, 'unexpected-shape')
     return { url, digest: createHash('sha256').update(bytes).digest('hex'), skills: parsed.data.skills }
@@ -428,6 +457,13 @@ function indexAdapter(kind: 'well-known' | 'dsh-index'): SkillSourceAdapter {
           warnings.push(`${item.name}: no tarball URL`)
           continue
         }
+        try {
+          assertSafeRemoteUrl(tarball, httpLimits(options, options.maxArchiveBytes))
+        } catch (error) {
+          const blocked = error as RemoteError<'skill-market/blocked-host'>
+          warnings.push(`${item.name}: ${blocked.details.host} is a blocked skill host`)
+          continue
+        }
         entries.push({
           id: item.name,
           name: item.name,
@@ -446,9 +482,7 @@ function indexAdapter(kind: 'well-known' | 'dsh-index'): SkillSourceAdapter {
       const item = index.skills.find(candidate => candidate.name === entryId)
       const tarball = item === undefined ? null : tarballUrl(item, index.url, kind)
       if (item === undefined || tarball === null) throw unknownEntry(source.id, entryId)
-      const bytes = await readUrl(tarball, {
-        timeoutMs: options.timeoutMs, maxBytes: options.maxArchiveBytes, blockedHosts: options.blockedHosts,
-      }, options.signal)
+      const bytes = await readUrl(tarball, httpLimits(options, options.maxArchiveBytes), options.signal)
       const files = await readArchive(tarball, bytes, { maxFiles: options.maxArchiveFiles, maxBytes: options.maxArchiveBytes })
       const frontmatter = requireFrontmatter(source.id, entryId, files)
       return {

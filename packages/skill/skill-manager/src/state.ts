@@ -9,6 +9,7 @@
  */
 
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { z } from 'zod'
 import type { SkillAuditRiskLevel } from '@deepseek-ai/dsh-skill-audit'
 import type { SkillAuditSummary, SkillScope, SkillSnapshotSummary } from './types.ts'
@@ -47,6 +48,7 @@ const recordSchema = z.object({
 
 const externalPolicySchema = z.object({
   name: z.string(),
+  workspacePath: z.string().optional(),
   enabled: z.boolean(),
   modelInvocable: z.boolean().optional(),
   description: z.string(),
@@ -91,6 +93,8 @@ export interface ManagedSkillRecord {
 export interface ExternalSkillPolicyRecord {
   /** Kebab-case skill name. */
   name: string
+  /** Resolved workspace root when this override is scoped to a workspace. */
+  workspacePath?: string
   /** Whether the skill is visible to discovery and loading. */
   enabled: boolean
   /** Override of the skill's `model-invocable` value. */
@@ -132,6 +136,17 @@ export interface SkillManagerState {
  */
 export function skillStateKey(scope: SkillScope, workspacePath: string | undefined, name: string): string {
   return JSON.stringify([scope, workspacePath ?? null, name])
+}
+
+/**
+ * Key of one external skill policy inside {@link SkillManagerState.externalPolicies}.
+ * Global/user/bundled policies retain the bare skill name; workspace-scoped overrides include the workspace root.
+ * @param name - kebab-case skill name.
+ * @param workspacePath - workspace root when the override is workspace-scoped.
+ * @returns the scoped policy key.
+ */
+export function externalPolicyKey(name: string, workspacePath?: string): string {
+  return workspacePath === undefined ? name : JSON.stringify([resolve(workspacePath), name])
 }
 
 /**

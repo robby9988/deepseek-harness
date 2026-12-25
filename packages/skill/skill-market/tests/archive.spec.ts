@@ -55,6 +55,22 @@ it('rejects files beyond the byte limit', async () => {
   expect(String(error)).toContain('files exceed 32 bytes')
 })
 
+it('aborts a gzip decompression bomb before inflating past the byte limit', async () => {
+  const { gzipSync } = await import('node:zlib')
+  const bomb = new Uint8Array(gzipSync(Buffer.alloc(64 * 1024)))
+  const error = await failure(readArchive(URL, bomb, { maxFiles: 8, maxBytes: 1024 }))
+  expect(error).toMatchObject({ code: 'skill-market/invalid-archive', details: { url: URL } })
+  expect(String(error)).toContain('files exceed 1024 bytes')
+})
+
+it('rejects a tar whose declared size lies below its decompressed stream bytes', async () => {
+  const content = 'x'.repeat(2048)
+  const bytes = tarball([{ path: 'root/big.md', content, size: 1 }])
+  const error = await failure(readArchive(URL, bytes, { maxFiles: 8, maxBytes: 1024 }))
+  expect(error).toMatchObject({ code: 'skill-market/invalid-archive', details: { url: URL } })
+  expect(String(error)).toContain('files exceed 1024 bytes')
+})
+
 it('rejects a stream that is not a gzip tarball', async () => {
   const error = await failure(readArchive(URL, new Uint8Array([1, 2, 3]), LIMITS))
   expect(error).toMatchObject({ code: 'skill-market/invalid-archive', details: { url: URL } })

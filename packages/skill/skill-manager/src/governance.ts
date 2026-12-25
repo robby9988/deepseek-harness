@@ -349,13 +349,22 @@ export function buildGovernanceRecommendations(
   }
 
   for (const pair of overlaps) {
-    const target = winners.get(pair.skillA)
+    const statsA = usage[pair.skillA]
+    const statsB = usage[pair.skillB]
+    const countA = statsA?.totalCount ?? 0
+    const countB = statsB?.totalCount ?? 0
+    const lastA = statsA?.lastUsedAt ?? 0
+    const lastB = statsB?.lastUsedAt ?? 0
+    const demoteB = countB < countA || (countB === countA && lastB < lastA)
+    const demotedName = demoteB ? pair.skillB : pair.skillA
+    const keptName = demoteB ? pair.skillA : pair.skillB
+    const target = winners.get(demotedName)
     if (target === undefined) continue
     recommendations.push({
-      id: `resolve-overlap:${pair.skillA}:${pair.skillB}`,
+      id: `resolve-overlap:${demotedName}:${keptName}`,
       kind: 'resolve-overlap',
-      skillName: pair.skillA,
-      relatedSkillName: pair.skillB,
+      skillName: demotedName,
+      relatedSkillName: keptName,
       ...targetFields(target),
       similarity: pair.similarity,
       sharedTerms: pair.sharedTerms,

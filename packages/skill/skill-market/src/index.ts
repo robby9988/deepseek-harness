@@ -120,8 +120,14 @@ export interface Config {
   maxPreviewFileBytes: number
   /** How long one listing or fetched tree stays usable. */
   cacheTtlMs: number
+  /** Maximum number of source listings retained in memory. */
+  maxCachedListings: number
+  /** Maximum number of fetched skill trees retained in memory. */
+  maxCachedTrees: number
   /** Hosts refused before a request is made. */
   blockedHosts: string[]
+  /** Allow loopback, private, link-local, and metadata addresses; defaults to `false`. */
+  allowPrivateHosts: boolean
 }
 
 /** The `skill-market/invalid-request` failure of one field. */
@@ -147,13 +153,35 @@ function treeInput(files: ReadonlyMap<string, Uint8Array>): SkillTreeInput {
   return input
 }
 
+/** Strict UTF-8 decoder that rejects invalid byte sequences so raw bytes remain intact. */
+const FATAL_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true })
+
+/** Default cap on cached listings retained in memory. */
+const DEFAULT_MAX_CACHED_LISTINGS = 64
+
+/** Default cap on cached trees retained in memory. */
+const DEFAULT_MAX_CACHED_TREES = 64
+
+/** Decode bytes as valid UTF-8 text, or return `undefined` when they are binary or invalid UTF-8. */
+function decodeStrictUtf8(bytes: Uint8Array): string | undefined {
+  if (isBinaryBytes(bytes)) return undefined
+  try {
+    return FATAL_UTF8_DECODER.decode(bytes)
+  } catch (error) {
+    // Non-UTF-8 sequences must stay encoded as base64 bytes so digests match losslessly.
+    void error
+    return undefined
+  }
+}
+
 /** One tree's files as UTF-8 text and base64 binary, as the manager reads them. */
 function encodeTree(files: ReadonlyMap<string, Uint8Array>): EncodedTree {
   const text: Record<string, string> = {}
   const binary: Record<string, string> = {}
   for (const [path, bytes] of files) {
-    if (isBinaryBytes(bytes)) binary[path] = Buffer.from(bytes).toString('base64')
-    else text[path] = new TextDecoder().decode(bytes)
+    const decoded = decodeStrictUtf8(bytes)
+    if (decoded === undefined) binary[path] = Buffer.from(bytes).toString('base64')
+    else text[path] = decoded
   }
   return { files: text, ...Object.keys(binary).length === 0 ? {} : { binaryFiles: binary } }
 }
@@ -186,7 +214,10 @@ export default class SkillMarket extends TypertRemoteService {
     maxFiles: z.natural().min(1).default(200),
     maxPreviewFileBytes: z.natural().min(1).default(256 * 1024),
     cacheTtlMs: z.natural().min(0).default(600_000),
+    maxCachedListings: z.natural().min(1).default(DEFAULT_MAX_CACHED_LISTINGS),
+    maxCachedTrees: z.natural().min(1).default(DEFAULT_MAX_CACHED_TREES),
     blockedHosts: z.array(z.string()).default([...DEFAULT_BLOCKED_SKILL_HOSTS]),
+    allowPrivateHosts: z.boolean().default(false),
   })
 
   private readonly adapters = new Map<string, SkillSourceAdapter>()
@@ -287,7 +318,14 @@ export default class SkillMarket extends TypertRemoteService {
     }
     const { text, offset, limit, refresh, workspacePath } = parsed.data
     const { source, adapter } = this.resolve(sourceId)
-    const listing = await this.cached(this.listings, this.pendingListings, `${source.id}\n${text}`, refresh ?? false, () => adapter.list(source, this.options(text)))
+    const listing = await this.cached(
+      this.listings,
+      this.pendingListings,
+      `${source.id}\n${text}`,
+      refresh ?? false,
+      this.config.maxCachedListings,
+      () => adapter.list(source, this.options(text)),
+    )
     const needle = text.trim().toLowerCase()
     const matched = listing.entries.filter(entry => needle === '' || matches(entry, needle))
     const entries = matched.slice(offset, offset + limit)
@@ -315,7 +353,14 @@ export default class SkillMarket extends TypertRemoteService {
     const parsed = WIRE_INSPECT.safeParse(request)
     if (!parsed.success) throw invalidRequest('request', 'scope must be user, workspace, or session')
     const { source, adapter } = this.resolve(sourceId)
-    const tree = await this.cached(this.trees, this.pendingTrees, `${source.id}\n${entryId}`, parsed.data.refresh ?? false, () => adapter.fetch(source, entryId, this.options('')))
+    const tree = await this.cached(
+      this.trees,
+      this.pendingTrees,
+      `${source.id}\n${entryId}`,
+      parsed.data.refresh ?? false,
+      this.config.maxCachedTrees,
+      () => adapter.fetch(source, entryId, this.options('')),
+    )
     const files = this.bounded(tree)
     const audit = auditSkillTree(treeInput(files))
     const diff = await this.diff(tree.entry.name, parsed.data.scope, parsed.data.workspacePath, files)
@@ -353,7 +398,14 @@ export default class SkillMarket extends TypertRemoteService {
       throw new RemoteError('skill-market/unavailable', 'No skill manager is mounted', { service: 'skillManager', reason: 'not-mounted' })
     }
     const { source, adapter } = this.resolve(sourceId)
-    const tree = await this.cached(this.trees, this.pendingTrees, `${source.id}\n${entryId}`, false, () => adapter.fetch(source, entryId, this.options('')))
+    const tree = await this.cached(
+      this.trees,
+      this.pendingTrees,
+      `${source.id}\n${entryId}`,
+      false,
+      this.config.maxCachedTrees,
+      () => adapter.fetch(source, entryId, this.options('')),
+    )
     const files = this.bounded(tree)
     const report = auditSkillTree(treeInput(files))
     const name = tree.entry.name
@@ -402,6 +454,7 @@ export default class SkillMarket extends TypertRemoteService {
       maxArchiveBytes: this.config.maxArchiveBytes,
       maxArchiveFiles: this.config.maxArchiveFiles,
       blockedHosts: this.config.blockedHosts,
+      allowPrivateHosts: this.config.allowPrivateHosts,
     }
   }
 
@@ -440,16 +493,31 @@ export default class SkillMarket extends TypertRemoteService {
    * @returns the cached or freshly read value.
    */
   private async cached<T>(
-    cache: Map<string, Cached<T>>, pending: Map<string, Promise<T>>, key: string, refresh: boolean, read: () => Promise<T>,
+    cache: Map<string, Cached<T>>,
+    pending: Map<string, Promise<T>>,
+    key: string,
+    refresh: boolean,
+    maxEntries: number,
+    read: () => Promise<T>,
   ): Promise<T> {
     if (!refresh) {
       const cached = cache.get(key)
-      if (cached !== undefined && cached.expiresAt > Date.now()) return cached.value
+      if (cached !== undefined && cached.expiresAt > Date.now()) {
+        // Refresh insertion order to maintain LRU eviction.
+        cache.delete(key)
+        cache.set(key, cached)
+        return cached.value
+      }
     }
     const inFlight = pending.get(key)
     if (inFlight !== undefined) return await inFlight
     const started = read().then((value) => {
+      cache.delete(key)
       cache.set(key, { value, expiresAt: Date.now() + this.config.cacheTtlMs })
+      while (cache.size > maxEntries) {
+        const oldest = cache.keys().next().value as string
+        cache.delete(oldest)
+      }
       return value
     }).finally(() => {
       pending.delete(key)
@@ -471,9 +539,9 @@ export default class SkillMarket extends TypertRemoteService {
   private previews(files: ReadonlyMap<string, Uint8Array>): SkillFilePreview[] {
     const cap = this.config.maxPreviewFileBytes
     return ordered(files).map(([path, bytes]) => {
-      const binary = isBinaryBytes(bytes)
       const truncated = bytes.byteLength > cap
-      const content = binary ? undefined : new TextDecoder().decode(truncated ? bytes.subarray(0, cap) : bytes)
+      const content = decodeStrictUtf8(truncated ? bytes.subarray(0, cap) : bytes)
+      const binary = content === undefined
       return { path, size: bytes.byteLength, binary, truncated, ...content === undefined ? {} : { content } }
     })
   }

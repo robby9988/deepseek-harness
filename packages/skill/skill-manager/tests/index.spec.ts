@@ -688,3 +688,175 @@ it('keeps durable state below the cache directory by default', async () => {
   await ctx.skillManager.installSkill(installRequest('demo'))
   expect(existsSync(join(home, 'cache', 'skill-manager', 'state.json'))).toBe(true)
 })
+
+it('validates workspacePath against allowedWorkspaceRoots and optional workspaceRegistry', async () => {
+  const root = await tempRoot()
+  const allowed = join(root, 'allowed')
+  const denied = join(root, 'denied')
+  await mkdir(allowed, { recursive: true })
+  await mkdir(denied, { recursive: true })
+
+  const restricted = await mount({ overrides: { allowedWorkspaceRoots: [allowed] } })
+  expect(await rejection(() => restricted.manager.installSkill(
+    installRequest('demo', { scope: 'workspace', workspacePath: denied }),
+  ))).toMatchObject({ code: 'skill-manager/invalid-request', details: { field: 'workspacePath' } })
+  await restricted.manager.installSkill(installRequest('demo', { scope: 'workspace', workspacePath: allowed }))
+
+  const ctx = new Context()
+  await ctx.plugin(SkillRegistry)
+  ctx.provide('workspaceRegistry', { list: () => [{ path: allowed }] })
+  await ctx.plugin(SkillManager, {
+    dshHome: join(root, 'home'),
+    stateDir: join(root, 'state'),
+    maxSkillBytes: 4096,
+    maxFiles: 8,
+    maxSnapshotsPerSkill: 2,
+    maxPreviewFileBytes: 4096,
+  })
+  expect(await rejection(() => ctx.skillManager.installSkill(
+    installRequest('demo', { scope: 'workspace', workspacePath: denied }),
+  ))).toMatchObject({ code: 'skill-manager/invalid-request', details: { field: 'workspacePath' } })
+  await ctx.skillManager.installSkill(installRequest('demo', { scope: 'workspace', workspacePath: allowed }))
+  await ctx.fiber.dispose()
+})
+
+it('rejects tampered or blocked snapshots on rollback and announces successful rollbacks', async () => {
+  const { manager, ctx, home } = await mount()
+  const announced: string[] = []
+  ctx.on('skill-manager/changed', () => { announced.push('changed') })
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'first') }))
+  const second = await manager.installSkill(installRequest('demo', { files: variant('demo', 'second') }))
+  announced.length = 0
+
+  const snapDir = join(home, 'skills', 'snapshots', 'demo', retained(second.snapshotCreated).id)
+  const originalContent = await readFile(join(snapDir, 'SKILL.md'), 'utf8')
+  await writeFile(join(snapDir, 'SKILL.md'), skillDocument('demo', { body: 'tampered' }), 'utf8')
+  expect(await rejection(() => manager.rollback({ name: 'demo', scope: 'user' }))).toMatchObject({
+    code: 'skill-manager/operation-failed',
+    details: { reason: 'snapshot-integrity-mismatch' },
+  })
+  expect(announced).toEqual([])
+
+  await writeFile(join(snapDir, 'SKILL.md'), originalContent, 'utf8')
+  await manager.rollback({ name: 'demo', scope: 'user' })
+  expect(announced).toEqual(['changed'])
+})
+
+it('keeps session policy overrides in memory only and restores previous session skill on register failure', async () => {
+  const { manager, ctx, stateDir } = await mount()
+  await manager.installSkill(installRequest('live', { scope: 'session' }))
+  await manager.setPolicy({ name: 'live', scope: 'session', enabled: false, modelInvocable: false })
+  expect(existsSync(join(stateDir, 'state.json'))).toBe(false)
+  expect((await manager.list({})).find(entry => entry.name === 'live')).toMatchObject({
+    enabled: false,
+    modelInvocable: false,
+  })
+
+  const origRegister = ctx.skills.register.bind(ctx.skills)
+  let failedOnce = false
+  ctx.skills.register = (skill) => {
+    if (!failedOnce && skill.name === 'live') {
+      failedOnce = true
+      throw new Error('register boom')
+    }
+    return origRegister(skill)
+  }
+  await expect(manager.installSkill(installRequest('live', { scope: 'session', files: variant('live', 'next') })))
+    .rejects.toThrow('register boom')
+  // Previous session skill remains listed after rollback.
+  expect((await manager.list({})).find(entry => entry.name === 'live')).toBeDefined()
+
+  // Also cover warning when restoring previous session skill also throws.
+  const warnCalls: string[] = []
+  const origWarn = ctx.logger.warn.bind(ctx.logger)
+  ctx.logger.warn = (message: string) => {
+    warnCalls.push(message)
+    origWarn(message)
+  }
+  ctx.skills.register = () => { throw new Error('always fails') }
+  await expect(manager.installSkill(installRequest('live', { scope: 'session', files: variant('live', 'next') })))
+    .rejects.toThrow('always fails')
+  expect(warnCalls.some(msg => msg.includes('failed to restore session skill'))).toBe(true)
+
+  // First install failure with no previous skill skips restoration cleanly.
+  await expect(manager.installSkill(installRequest('brand-new', { scope: 'session' }))).rejects.toThrow('always fails')
+
+  // Restore previous session skill that has no sessionPolicy override.
+  let throwOnce = false
+  ctx.skills.register = (skill) => {
+    if (throwOnce) {
+      throwOnce = false
+      throw new Error('once')
+    }
+    return origRegister(skill)
+  }
+  await manager.installSkill(installRequest('plain-live', { scope: 'session' }))
+  throwOnce = true
+  await expect(manager.installSkill(installRequest('plain-live', { scope: 'session', files: variant('plain-live', 'v2') })))
+    .rejects.toThrow('once')
+  expect((await manager.list({})).find(entry => entry.name === 'plain-live')).toBeDefined()
+})
+
+it('handles missing lock during failed rollback and vanished state record in setPolicy', async () => {
+  const { manager, home, stateDir } = await mount()
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'first') }))
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'second') }))
+  await rm(join(home, 'skills', 'skills-lock.json'))
+  const originalState = await readFile(join(stateDir, 'state.json'), 'utf8')
+  await writeFile(join(stateDir, 'state.json'), '{broken', 'utf8')
+  await expect(manager.rollback({ name: 'demo', scope: 'user' })).rejects.toThrow()
+  expect(existsSync(join(home, 'skills', 'skills-lock.json'))).toBe(false)
+
+  await writeFile(join(stateDir, 'state.json'), originalState, 'utf8')
+  await writeFile(join(stateDir, 'state.json'), JSON.stringify({ version: 1, skills: {} }), 'utf8')
+  expect(await rejection(() => manager.setPolicy({ name: 'demo', scope: 'user', enabled: false, modelInvocable: false })))
+    .toMatchObject({ code: 'skill-manager/not-found' })
+})
+
+it('restores skills-lock.json when state persistence fails during installOnDisk or rollback', async () => {
+  const { manager, home, stateDir } = await mount()
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'first') }))
+  const lockPath = join(home, 'skills', 'skills-lock.json')
+  const statePath = join(stateDir, 'state.json')
+  const originalLock = await readFile(lockPath, 'utf8')
+  const originalState = await readFile(statePath, 'utf8')
+
+  // Corrupt state.json so mutateState throws during commit of installOnDisk.
+  await writeFile(statePath, '{broken', 'utf8')
+  await expect(manager.installSkill(installRequest('demo', { files: variant('demo', 'second') }))).rejects.toThrow()
+  expect(await readFile(lockPath, 'utf8')).toBe(originalLock)
+
+  // Restore valid state, perform a second install, then corrupt state.json before rollback.
+  await writeFile(statePath, originalState, 'utf8')
+  await manager.installSkill(installRequest('demo', { files: variant('demo', 'second') }))
+  const secondLock = await readFile(lockPath, 'utf8')
+  await writeFile(statePath, '{broken', 'utf8')
+  await expect(manager.rollback({ name: 'demo', scope: 'user' })).rejects.toThrow()
+  expect(await readFile(lockPath, 'utf8')).toBe(secondLock)
+
+  // First install where skills-lock.json did not previously exist removes it on state failure.
+  const fresh = await mount()
+  await mkdir(fresh.stateDir, { recursive: true })
+  await writeFile(join(fresh.stateDir, 'state.json'), '{broken', 'utf8')
+  await expect(fresh.manager.installSkill(installRequest('demo'))).rejects.toThrow()
+  expect(existsSync(join(fresh.home, 'skills', 'skills-lock.json'))).toBe(false)
+})
+
+it('logs a warning if restoring skills-lock.json fails during rollback after a commit error', async () => {
+  const { manager, ctx, stateDir } = await mount()
+  await manager.installSkill(installRequest('demo'))
+  const warnCalls: string[] = []
+  ctx.logger.warn = (msg: string) => { warnCalls.push(msg) }
+  // Make the lock file unreadable for rewrite by replacing it with a directory when restoreLock runs?
+  // Simpler: verify the catch path by monkey-patching writeLock via prototype during a forced failure.
+  const origWriteLock = Reflect.get(manager, 'writeLock') as (...args: unknown[]) => Promise<void>
+  let calls = 0
+  Reflect.set(manager, 'writeLock', async (...args: unknown[]) => {
+    calls += 1
+    if (calls >= 2) throw new Error('restore boom')
+    return await origWriteLock.apply(manager, args)
+  })
+  await writeFile(join(stateDir, 'state.json'), '{broken', 'utf8')
+  await expect(manager.installSkill(installRequest('demo', { files: variant('demo', 'second') }))).rejects.toThrow()
+  expect(warnCalls.some(msg => msg.includes('failed to restore skills-lock.json'))).toBe(true)
+})

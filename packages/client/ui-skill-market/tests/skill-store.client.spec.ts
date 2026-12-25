@@ -895,4 +895,137 @@ describe('SkillMarketController', () => {
     await Promise.resolve()
     expect(face.hooks.skillMarket.getSnapshot().busyRecommendationIds).toContain('rec-inflight')
   })
+
+  it('passes active workspacePath from optional workspaces/sessions services and preserves modelInvocable when disabling', async () => {
+    const { ctx, face, skillManager } = createHarness()
+    ctx.provide('workspaces', {
+      list: {
+        getSnapshot: () => ({
+          items: [
+            { path: 'C:\\ws-old', sessionIds: ['s1'] },
+            { path: 'C:\\ws-new', sessionIds: ['s2'] },
+          ],
+        }),
+      },
+    })
+    ctx.provide('sessions', {
+      list: {
+        getSnapshot: () => ({
+          byId: {
+            s1: { updatedAt: 100 },
+            s2: { updatedAt: 500 },
+          },
+        }),
+      },
+    })
+    face.ensure()
+    await vi.waitFor(() => { expect(face.hooks.skillMarket.getSnapshot().installedStatus).toBe('ready') })
+    expect(skillManager.listInventory).toHaveBeenCalledWith({ workspacePath: 'C:\\ws-new' })
+    expect(skillManager.getGovernance).toHaveBeenCalledWith({ workspacePath: 'C:\\ws-new' })
+
+    // Managed disable preserves existing modelInvocable: true.
+    const autoSkill: InstalledSkillEntry = { ...INSTALLED_ALPHA, name: 'auto-skill', modelInvocable: true }
+    skillManager.listInventory.mockResolvedValueOnce({
+      ok: true, value: { managed: [autoSkill], external: [{ ...EXTERNAL_PATHFINDER, modelInvocable: true }] },
+    })
+    face.reload()
+    await vi.waitFor(() => {
+      expect(face.hooks.skillMarket.getSnapshot().installed.some(item => item.name === 'auto-skill')).toBe(true)
+    })
+
+    face.applyRecommendation({
+      id: 'rec-disable-m', kind: 'resolve-shadow', skillName: 'auto-skill', targetKind: 'managed', scope: 'user', suggestedAction: 'disable',
+    }, 'disable')
+    await vi.waitFor(() => {
+      expect(skillManager.setPolicy).toHaveBeenCalledWith({
+        name: 'auto-skill', scope: 'user', enabled: false, modelInvocable: true,
+      })
+    })
+
+    face.applyRecommendation({
+      id: 'rec-disable-e', kind: 'resolve-shadow', skillName: 'pathfinder', targetKind: 'external', suggestedAction: 'disable',
+    }, 'disable')
+    await vi.waitFor(() => {
+      expect(skillManager.setExternalPolicy).toHaveBeenCalledWith({
+        name: 'pathfinder', enabled: false, modelInvocable: true,
+      })
+    })
+
+    // Single workspace + missing sessions fallback + disabling unknown skill defaults modelInvocable to false.
+    const single = createHarness()
+    single.ctx.provide('workspaces', {
+      list: { getSnapshot: () => ({ items: [{ path: 'C:\\only' }] }) },
+    })
+    single.face.ensure()
+    await vi.waitFor(() => { expect(single.skillManager.listInventory).toHaveBeenCalledWith({ workspacePath: 'C:\\only' }) })
+
+    const fallback = createHarness()
+    fallback.ctx.provide('workspaces', {
+      list: { getSnapshot: () => ({ items: [{ path: 'C:\\first' }, { path: 'C:\\second' }] }) },
+    })
+    fallback.face.ensure()
+    await vi.waitFor(() => { expect(fallback.skillManager.listInventory).toHaveBeenCalledWith({ workspacePath: 'C:\\first' }) })
+
+    // Multi-workspace with sessions lacking updatedAt falls back to createdAt / 0 and skips empty sessionIds.
+    const createdOnly = createHarness()
+    createdOnly.ctx.provide('workspaces', {
+      list: {
+        getSnapshot: () => ({
+          items: [
+            { path: 'C:\\empty' },
+            { path: 'C:\\created', sessionIds: ['sc', 'sn'] },
+          ],
+        }),
+      },
+    })
+    createdOnly.ctx.provide('sessions', {
+      list: {
+        getSnapshot: () => ({
+          byId: { sc: { createdAt: 50 } },
+        }),
+      },
+    })
+    createdOnly.face.ensure()
+    await vi.waitFor(() => { expect(createdOnly.skillManager.listInventory).toHaveBeenCalledWith({ workspacePath: 'C:\\created' }) })
+
+    const noMatches = createHarness()
+    noMatches.ctx.provide('workspaces', {
+      list: {
+        getSnapshot: () => ({
+          items: [
+            { path: 'C:\\a', sessionIds: [] },
+            { path: 'C:\\b', sessionIds: [] },
+          ],
+        }),
+      },
+    })
+    noMatches.ctx.provide('sessions', { list: { getSnapshot: () => ({ byId: {} }) } })
+    noMatches.face.ensure()
+    await vi.waitFor(() => { expect(noMatches.skillManager.listInventory).toHaveBeenCalledWith({ workspacePath: 'C:\\a' }) })
+
+    fallback.face.applyRecommendation({
+      id: 'rec-disable-ws', kind: 'resolve-shadow', skillName: 'ws-skill', targetKind: 'managed', scope: 'workspace', workspacePath: 'C:\\proj', suggestedAction: 'disable',
+    }, 'disable')
+    await vi.waitFor(() => {
+      expect(fallback.skillManager.setPolicy).toHaveBeenCalledWith({
+        name: 'ws-skill', scope: 'workspace', workspacePath: 'C:\\proj', enabled: false, modelInvocable: false,
+      })
+    })
+    fallback.face.applyRecommendation({
+      id: 'rec-disable-missing-m', kind: 'resolve-shadow', skillName: 'ghost-m', targetKind: 'managed', suggestedAction: 'disable',
+    }, 'disable')
+    await vi.waitFor(() => {
+      expect(fallback.skillManager.setPolicy).toHaveBeenCalledWith({
+        name: 'ghost-m', scope: 'user', enabled: false, modelInvocable: false,
+      })
+    })
+    fallback.face.applyRecommendation({
+      id: 'rec-disable-missing-e', kind: 'resolve-shadow', skillName: 'ghost-e', targetKind: 'external', suggestedAction: 'disable',
+    }, 'disable')
+    await vi.waitFor(() => {
+      expect(fallback.skillManager.setExternalPolicy).toHaveBeenCalledWith({
+        name: 'ghost-e', enabled: false, modelInvocable: false,
+      })
+    })
+  })
 })

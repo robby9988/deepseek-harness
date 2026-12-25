@@ -14,6 +14,9 @@ const OPTIONAL_STRING_FIELDS = [
   'sourceUrl', 'ref', 'commit', 'skillPath', 'skillName', 'version', 'via', 'wellKnownDigest',
 ] as const
 
+/** Keys rejected in lock files to prevent prototype pollution. */
+const FORBIDDEN_LOCK_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
+
 /** Entry fields this codec writes; any other field of a parsed entry is dropped. */
 type MutableSkillLockEntry = { -readonly [Key in keyof SkillLockEntry]: SkillLockEntry[Key] }
 
@@ -31,11 +34,19 @@ export function parseSkillsLock(raw: string): SkillsLockFile {
     throw new SkillAuditError('skills-lock.json is not valid JSON', 'SKILL_AUDIT_INVALID_LOCK', { cause: error })
   }
   if (!isJsonObject(parsed)) throw invalidLock(`the document must be a JSON object, not ${describe(parsed)}`)
+  if (parsed.version === 1) {
+    throw invalidLock('version 1 skills-lock.json is no longer supported; upgrade to version 2')
+  }
   if (parsed.version !== 2) throw invalidLock(`version must be 2, not ${describe(parsed.version)}`)
   const skillsValue = parsed.skills
   if (!isJsonObject(skillsValue)) throw invalidLock(`skills must be a JSON object, not ${describe(skillsValue)}`)
-  const skills: Record<string, SkillLockEntry> = {}
-  for (const [name, value] of Object.entries(skillsValue)) skills[name] = parseSkillLockEntry(name, value)
+  const skills: Record<string, SkillLockEntry> = Object.create(null) as Record<string, SkillLockEntry>
+  for (const [name, value] of Object.entries(skillsValue)) {
+    if (name === '' || FORBIDDEN_LOCK_KEYS.has(name)) {
+      throw invalidLock(`skills key ${JSON.stringify(name)} is not allowed`)
+    }
+    skills[name] = parseSkillLockEntry(name, value)
+  }
   return { version: 2, skills }
 }
 
@@ -90,8 +101,11 @@ function isSkillLockSourceType(value: unknown): value is SkillLockSourceType {
 /** Recursively order every object's keys by UTF-16 code unit, the order `a < b` defines. */
 function sortKeys(value: unknown): unknown {
   if (!isJsonObject(value)) return value
-  const sorted: Record<string, unknown> = {}
-  for (const key of Object.keys(value).sort()) sorted[key] = sortKeys(value[key])
+  const sorted: Record<string, unknown> = Object.create(null) as Record<string, unknown>
+  for (const key of Object.keys(value).sort()) {
+    if (FORBIDDEN_LOCK_KEYS.has(key)) continue
+    sorted[key] = sortKeys(value[key])
+  }
   return sorted
 }
 

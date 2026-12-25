@@ -37,6 +37,8 @@ type Input = Partial<{
   maxFiles: number
   maxPreviewFileBytes: number
   cacheTtlMs: number
+  maxCachedListings: number
+  maxCachedTrees: number
   blockedHosts: string[]
 }>
 
@@ -559,4 +561,57 @@ it('refuses to install from an unknown source', async () => {
   market.registerAdapter(fakeAdapter())
   const error = await failure(market.installSkill('missing', 'alpha', { scope: 'user' }))
   expect(error).toMatchObject({ code: 'skill-market/unknown-source', details: { sourceId: 'missing' } })
+})
+
+it('preserves non-UTF-8 bytes losslessly as base64 and marks their previews binary', async () => {
+  const invalidUtf8 = new Uint8Array([0xff, 0xfe, 0x80, 0xc3, 0x28])
+  const install = vi.fn(async (request: SkillInstallFilesRequest) => ({
+    entry: installed(request.name, request.scope),
+    report: REPORT,
+  }))
+  const { market } = await mount({ sources: [SOURCE] }, { install })
+  market.registerAdapter(fakeAdapter({
+    fetch: async () => tree({ 'SKILL.md': text(DOCUMENT), 'raw.txt': invalidUtf8 }),
+  }))
+
+  const inspection = await market.inspect('src', 'alpha', {})
+  expect(inspection.files.find(file => file.path === 'raw.txt')).toEqual({
+    path: 'raw.txt',
+    size: invalidUtf8.byteLength,
+    binary: true,
+    truncated: false,
+  })
+
+  await market.installSkill('src', 'alpha', { scope: 'user' })
+  expect(install).toHaveBeenCalledWith(expect.objectContaining({
+    binaryFiles: { 'raw.txt': Buffer.from(invalidUtf8).toString('base64') },
+  }))
+})
+
+it('evicts the least recently used cached listings and trees when cache caps are reached', async () => {
+  const list = vi.fn(async () => ({ entries: [entry('alpha')], warnings: [] }))
+  const fetchTree = vi.fn(async () => tree())
+  const { market } = await mount({ sources: [SOURCE], maxCachedListings: 2, maxCachedTrees: 2 })
+  market.registerAdapter(fakeAdapter({ list, fetch: fetchTree }))
+
+  await market.search('src', { text: 'a', offset: 0, limit: 10 })
+  await market.search('src', { text: 'b', offset: 0, limit: 10 })
+  // Refresh 'a' as MRU so 'b' is evicted when 'c' arrives.
+  await market.search('src', { text: 'a', offset: 0, limit: 10 })
+  await market.search('src', { text: 'c', offset: 0, limit: 10 })
+  expect(list).toHaveBeenCalledTimes(3)
+  await market.search('src', { text: 'a', offset: 0, limit: 10 })
+  expect(list).toHaveBeenCalledTimes(3)
+  await market.search('src', { text: 'b', offset: 0, limit: 10 })
+  expect(list).toHaveBeenCalledTimes(4)
+
+  await market.inspect('src', 'one', {})
+  await market.inspect('src', 'two', {})
+  await market.inspect('src', 'one', {})
+  await market.inspect('src', 'three', {})
+  expect(fetchTree).toHaveBeenCalledTimes(3)
+  await market.inspect('src', 'one', {})
+  expect(fetchTree).toHaveBeenCalledTimes(3)
+  await market.inspect('src', 'two', {})
+  expect(fetchTree).toHaveBeenCalledTimes(4)
 })

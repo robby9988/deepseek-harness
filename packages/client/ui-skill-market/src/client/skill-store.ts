@@ -407,12 +407,52 @@ export class SkillMarketController {
     }
   }
 
+  private activeWorkspacePath(): string | undefined {
+    const context = this.ctx as { get(name: string): unknown }
+    const workspaces = context.get('workspaces') as {
+      readonly list?: {
+        readonly getSnapshot: () => {
+          readonly items?: readonly { readonly path: string; readonly sessionIds?: readonly string[] }[]
+        }
+      }
+    } | undefined
+    const items = workspaces?.list?.getSnapshot().items
+    if (items === undefined || items.length === 0) return undefined
+    if (items.length === 1) return items[0]?.path
+    const sessions = context.get('sessions') as {
+      readonly list?: {
+        readonly getSnapshot: () => {
+          readonly byId?: Readonly<Record<string, { readonly updatedAt?: number; readonly createdAt?: number }>>
+        }
+      }
+    } | undefined
+    const byId = sessions?.list?.getSnapshot().byId
+    if (byId !== undefined) {
+      let bestPath: string | undefined
+      let bestTime = -1
+      for (const item of items) {
+        for (const sessionId of item.sessionIds ?? []) {
+          const summary = byId[sessionId]
+          const time = summary?.updatedAt ?? summary?.createdAt ?? 0
+          if (time > bestTime) {
+            bestTime = time
+            bestPath = item.path
+          }
+        }
+      }
+      if (bestPath !== undefined) return bestPath
+    }
+    return items[0]?.path
+  }
+
   private async loadInstalled(): Promise<void> {
     const seq = ++this.installedSeq
     if (this.state().installedStatus === 'idle') this.patch({ installedStatus: 'loading' })
+    const workspacePath = this.activeWorkspacePath()
+    const request = workspacePath === undefined ? {} : { workspacePath }
     const [answer, governanceAnswer] = await Promise.all([
-      this.ctx.remote.skillManager.listInventory({}),
-      this.ctx.remote.skillManager.getGovernance({}),
+      this.ctx.remote.skillManager.listInventory(request),
+      this.ctx.remote.skillManager.getGovernance(request),
     ])
     if (this.disposed || seq !== this.installedSeq) return
     if (!answer.ok) {
@@ -717,7 +757,20 @@ export class SkillMarketController {
     if (this.state().busyRecommendationIds.includes(rec.id)) return
     this.patch({ busyRecommendationIds: [...this.state().busyRecommendationIds, rec.id], notice: null })
     const enabled = mode === 'demote-to-manual'
-    const modelInvocable = false
+    let modelInvocable = false
+    if (mode === 'disable') {
+      if (rec.targetKind === 'managed') {
+        const current = this.state().installed.find(item => (
+          item.name === rec.skillName
+          && item.scope === (rec.scope ?? 'user')
+          && (rec.workspacePath === undefined || workspacePathOf(item) === rec.workspacePath)
+        ))
+        modelInvocable = current?.modelInvocable ?? false
+      } else {
+        const current = this.state().external.find(item => item.name === rec.skillName)
+        modelInvocable = current?.modelInvocable ?? false
+      }
+    }
     const answer = rec.targetKind === 'managed'
       ? await this.ctx.remote.skillManager.setPolicy({
         name: rec.skillName,

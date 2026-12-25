@@ -3,7 +3,14 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  return { ...actual, lstat: vi.fn(actual.lstat), stat: vi.fn(actual.stat) }
+})
+
+const actualFsp = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
 import { SkillAuditError } from '../src/error.ts'
 import {
   computeSkillFileHash,
@@ -55,6 +62,10 @@ it.each([
   'COM1.log',
   'aux',
   'LPT9',
+  'SKILL.md:ads',
+  'notes/file.',
+  'notes/file ',
+  'notes/./file.md',
 ])('rejects the unsafe relative path %s', (input) => {
   expect(() => normalizeSkillRelativePath(input)).toThrow(SkillAuditError)
   try {
@@ -245,12 +256,48 @@ it.each([
   await expect(computeSkillFolderHash(root)).rejects.toMatchObject({ code: 'SKILL_AUDIT_SYMLINK_ESCAPE' })
 })
 
+it('rejects non-regular files and symlinks pointing to non-regular files', async () => {
+  const fsp = await import('node:fs/promises')
+  write('SKILL.md', '# skill')
+  write('fifo', '')
+  vi.mocked(fsp.lstat).mockImplementation(async (target) => {
+    const stats = await actualFsp.lstat(target)
+    if (String(target).endsWith('fifo')) {
+      return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, {
+        isSymbolicLink: () => false,
+        isDirectory: () => false,
+        isFile: () => false,
+      })
+    }
+    return stats
+  })
+  await expect(readSkillDirectory(root)).rejects.toMatchObject({ code: 'SKILL_AUDIT_INVALID_PATH' })
+  vi.mocked(fsp.lstat).mockImplementation(actualFsp.lstat)
+
+  rmSync(join(root, 'fifo'))
+  write('target-fifo', '')
+  symlinkSync(join(root, 'target-fifo'), join(root, 'link-fifo'), 'file')
+  vi.mocked(fsp.stat).mockImplementation(async (target) => {
+    const stats = await actualFsp.stat(target)
+    if (String(target).endsWith('target-fifo')) {
+      return Object.assign(Object.create(Object.getPrototypeOf(stats)), stats, {
+        isDirectory: () => false,
+        isFile: () => false,
+      })
+    }
+    return stats
+  })
+  await expect(readSkillDirectory(root)).rejects.toMatchObject({ code: 'SKILL_AUDIT_INVALID_PATH' })
+  vi.mocked(fsp.stat).mockImplementation(actualFsp.stat)
+})
+
 it('detects, normalizes, deduplicates, and sorts Skill Pack guides while ignoring unsafe and non-guide paths', () => {
   expect(detectSkillPackGuides([])).toEqual([])
   expect(detectSkillPackGuides([
     'SKILL.md',
     'guides/SKILL.md',
     'guides\\zeta.MD',
+    'GUIDES/Case.md',
     './guides/alpha.md',
     'guides/alpha.md',
     'guides/nested/beta.md',
@@ -259,5 +306,5 @@ it('detects, normalizes, deduplicates, and sorts Skill Pack guides while ignorin
     '../guides/escape.md',
     '/guides/abs.md',
     'guides/CON.md',
-  ])).toEqual(['guides/alpha.md', 'guides/nested/beta.md', 'guides/zeta.MD'])
+  ])).toEqual(['GUIDES/Case.md', 'guides/alpha.md', 'guides/nested/beta.md', 'guides/zeta.MD'])
 })

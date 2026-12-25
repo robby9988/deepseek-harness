@@ -3,6 +3,12 @@
 import { isBlockedSkillHost } from '@deepseek-ai/dsh-skill-audit'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 
+/** Default maximum redirect hops followed when reading one URL. */
+const DEFAULT_MAX_REDIRECTS = 5
+
+/** Hostnames always refused unless `allowPrivateHosts` is explicitly enabled. */
+const PRIVATE_HOSTNAMES: readonly string[] = ['localhost', 'metadata.google.internal', 'metadata.goog']
+
 /** Bounds every source read obeys. */
 export interface HttpLimits {
   /** Longest one request may take. */
@@ -11,6 +17,10 @@ export interface HttpLimits {
   readonly maxBytes: number
   /** Hosts refused before a request is made. */
   readonly blockedHosts: readonly string[]
+  /** Most redirect hops followed manually; defaults to 5. */
+  readonly maxRedirects?: number
+  /** Allow loopback, private, link-local, and metadata addresses; defaults to `false`. */
+  readonly allowPrivateHosts?: boolean
 }
 
 /** One fetched JSON document: the bytes it arrived as and the value they parse to. */
@@ -34,36 +44,122 @@ export function parseHttpUrl(address: string): URL | null {
   return url !== null && (url.protocol === 'http:' || url.protocol === 'https:') ? url : null
 }
 
+/** Whether an IPv4 address falls inside loopback, unspecified, private, CGNAT, or link-local ranges. */
+function isPrivateIpv4(a: number, b: number): boolean {
+  return a === 0
+    || a === 10
+    || a === 127
+    || (a === 100 && b >= 64 && b <= 127)
+    || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31)
+    || (a === 192 && b === 168)
+}
+
+/** Whether a hostname or IP literal resolves to a loopback, private, link-local, or cloud metadata address. */
+export function isPrivateOrReservedHost(rawHostname: string): boolean {
+  const host = rawHostname.toLowerCase().replace(/\.$/u, '').replace(/^\[|\]$/gu, '')
+  if (PRIVATE_HOSTNAMES.some(blocked => host === blocked || host.endsWith(`.${blocked}`))) return true
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(host)
+  if (ipv4 !== null) {
+    return isPrivateIpv4(Number(ipv4[1]), Number(ipv4[2]))
+  }
+  if (!host.includes(':')) return false
+  if (host === '::' || host === '::1') return true
+  if (/^f[cd]/u.test(host) || /^fe[89ab]/u.test(host) || /^ff/u.test(host)) return true
+  const mappedDotted = /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/iu.exec(host)
+  if (mappedDotted !== null) {
+    return isPrivateIpv4(Number(mappedDotted[1]), Number(mappedDotted[2]))
+  }
+  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/iu.exec(host)
+  if (mappedHex !== null) {
+    const high = parseInt(mappedHex[1] as string, 16)
+    return isPrivateIpv4((high >> 8) & 0xff, high & 0xff)
+  }
+  return false
+}
+
 /**
- * Read one absolute http(s) URL within its bounds.
+ * Validate that one URL is an allowed absolute http(s) remote target.
+ * @param address - candidate URL string.
+ * @param limits - blocked-host list and optional private-host opt-in.
+ * @returns the parsed URL when allowed.
+ * @throws {RemoteError} `skill-market/blocked-host` for non-http(s), blocked, or disallowed private/metadata URLs.
+ */
+export function assertSafeRemoteUrl(
+  address: string,
+  limits: Pick<HttpLimits, 'blockedHosts' | 'allowPrivateHosts'>,
+): URL {
+  const parsed = parseHttpUrl(address)
+  if (parsed === null) {
+    throw new RemoteError('skill-market/blocked-host', `${address} is not an allowed skill host`, { url: address, host: address })
+  }
+  const host = parsed.hostname
+  if (isBlockedSkillHost(parsed.href, limits.blockedHosts)) {
+    throw new RemoteError('skill-market/blocked-host', `${host} is not an allowed skill host`, { url: parsed.href, host })
+  }
+  if (limits.allowPrivateHosts !== true && isPrivateOrReservedHost(host)) {
+    throw new RemoteError('skill-market/blocked-host', `${host} is not an allowed skill host`, { url: parsed.href, host })
+  }
+  return parsed
+}
+
+/**
+ * Read one absolute http(s) URL within its bounds, validating every redirect hop before following it.
  * @param url - absolute URL to read.
- * @param limits - timeout, byte bound, and refused hosts.
+ * @param limits - timeout, byte bound, redirect cap, and refused hosts.
  * @param signal - aborts the read with the caller's lifetime.
  * @returns the whole body, at most `limits.maxBytes` long.
- * @throws {RemoteError} `skill-market/blocked-host` for a refused host, `skill-market/fetch-failed` for a network
- *   failure, timeout, or non-2xx status, and `skill-market/too-large` for a body past the byte bound.
+ * @throws {RemoteError} `skill-market/blocked-host` for a refused host or redirect target,
+ *   `skill-market/fetch-failed` for a network failure, timeout, bad redirect, or non-2xx status,
+ *   and `skill-market/too-large` for a body past the byte bound.
  */
 export async function readUrl(url: string, limits: HttpLimits, signal: AbortSignal): Promise<Uint8Array> {
-  if (isBlockedSkillHost(url, limits.blockedHosts)) {
-    // A blocked host parsed, so reading its name back cannot fail.
-    const host = new URL(url).hostname
-    throw new RemoteError('skill-market/blocked-host', `${host} is not an allowed skill host`, { url, host })
-  }
+  let current = assertSafeRemoteUrl(url, limits)
+  const maxRedirects = limits.maxRedirects ?? DEFAULT_MAX_REDIRECTS
   const timed = AbortSignal.any([signal, AbortSignal.timeout(limits.timeoutMs)])
   let response: Response
-  try {
-    response = await fetch(url, { signal: timed, redirect: 'follow' })
-  } catch (error) {
-    const reason = messageOf(error)
-    throw new RemoteError('skill-market/fetch-failed', `Could not fetch ${url}: ${reason}`, { url, reason }, { cause: error })
+  for (let hops = 0;; hops += 1) {
+    try {
+      response = await fetch(current.href, { signal: timed, redirect: 'manual' })
+    } catch (error) {
+      const reason = messageOf(error)
+      throw new RemoteError('skill-market/fetch-failed', `Could not fetch ${current.href}: ${reason}`, { url: current.href, reason }, { cause: error })
+    }
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel()
+      const location = response.headers.get('location')
+      if (location === null || location === '') {
+        throw new RemoteError('skill-market/fetch-failed', `Could not fetch ${current.href}: redirect without Location`, {
+          url: current.href, reason: 'redirect without Location',
+        })
+      }
+      if (hops >= maxRedirects) {
+        throw new RemoteError('skill-market/fetch-failed', `Could not fetch ${current.href}: too many redirects`, {
+          url: current.href, reason: 'too many redirects',
+        })
+      }
+      let nextHref: string
+      try {
+        nextHref = new URL(location, current.href).href
+      } catch (error) {
+        const reason = messageOf(error)
+        throw new RemoteError('skill-market/fetch-failed', `Could not fetch ${current.href}: invalid redirect ${reason}`, {
+          url: current.href, reason: `invalid redirect ${reason}`,
+        }, { cause: error })
+      }
+      current = assertSafeRemoteUrl(nextHref, limits)
+      continue
+    }
+    break
   }
+  const activeUrl = current.href
   const tooLarge = (): RemoteError<'skill-market/too-large'> => new RemoteError(
-    'skill-market/too-large', `${url} exceeds ${String(limits.maxBytes)} bytes`, { url, limit: limits.maxBytes },
+    'skill-market/too-large', `${activeUrl} exceeds ${String(limits.maxBytes)} bytes`, { url: activeUrl, limit: limits.maxBytes },
   )
   if (!response.ok) {
     await response.body?.cancel()
     const reason = `HTTP ${String(response.status)}`
-    throw new RemoteError('skill-market/fetch-failed', `Could not fetch ${url}: ${reason}`, { url, reason })
+    throw new RemoteError('skill-market/fetch-failed', `Could not fetch ${activeUrl}: ${reason}`, { url: activeUrl, reason })
   }
   const declared = Number(response.headers.get('content-length') ?? Number.NaN)
   if (Number.isFinite(declared) && declared > limits.maxBytes) {
@@ -89,7 +185,7 @@ export async function readUrl(url: string, limits: HttpLimits, signal: AbortSign
   } catch (error) {
     if (error instanceof RemoteError) throw error
     const reason = messageOf(error)
-    throw new RemoteError('skill-market/fetch-failed', `Could not fetch ${url}: ${reason}`, { url, reason }, { cause: error })
+    throw new RemoteError('skill-market/fetch-failed', `Could not fetch ${activeUrl}: ${reason}`, { url: activeUrl, reason }, { cause: error })
   }
   const bytes = new Uint8Array(size)
   let offset = 0
