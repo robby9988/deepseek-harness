@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
-  InstalledSkillEntry, SkillMarketEntry, SkillMarketInspection, SkillMarketSourceSummary,
+  ExternalSkillEntry, InstalledSkillEntry, SkillMarketEntry, SkillMarketInspection, SkillMarketSourceSummary,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -100,6 +100,30 @@ const INSTALLED: InstalledSkillEntry = {
   files: ['SKILL.md', 'bin.dat'],
 }
 
+const EXTERNAL_PACK: ExternalSkillEntry = {
+  name: 'pathfinder',
+  description: 'Layered reasoning guides',
+  source: 'bundled',
+  provider: 'dsh-pathfinder',
+  path: 'C:\\pkg\\assets\\pathfinder',
+  enabled: true,
+  modelInvocable: false,
+  userInvocable: true,
+  packGuides: ['guides/engineering-architecture.md', 'guides/debugging-root-cause.md'],
+  lastAudit: { riskLevel: 'clean', digest: '3'.repeat(64), companionScripts: [], findingCount: 0 },
+}
+
+const EXTERNAL_PLAIN: ExternalSkillEntry = {
+  name: 'office',
+  description: 'Office workflows',
+  source: 'bundled',
+  provider: 'dsh-office',
+  enabled: false,
+  modelInvocable: true,
+  userInvocable: true,
+  packGuides: [],
+}
+
 function makeInspection(audit: SkillAuditReport): SkillMarketInspection {
   return {
     entry: ENTRY,
@@ -117,6 +141,7 @@ function makeInspection(audit: SkillAuditReport): SkillMarketInspection {
       { path: 'old.md', status: 'removed', binary: false },
       { path: 'same.md', status: 'unchanged', binary: false },
     ],
+    packGuides: ['guides/overview.md'],
   }
 }
 
@@ -142,7 +167,11 @@ function baseState(patch: Partial<SkillMarketState> = {}): SkillMarketState {
     },
     installedStatus: 'ready',
     installed: [INSTALLED],
+    external: [],
     busyPolicyKeys: [],
+    busyExternalNames: [],
+    auditingExternalNames: [],
+    externalAudits: {},
     inspection: null,
     installedDetail: null,
     editingSources: false,
@@ -190,6 +219,8 @@ function renderSection(initial: SkillMarketState) {
     requestUninstall: vi.fn(),
     confirmUninstall: vi.fn(),
     toggleInstalledPolicy: vi.fn(),
+    toggleExternalPolicy: vi.fn(),
+    auditExternalSkill: vi.fn(),
     toggleSourcesModal: vi.fn(),
     editSourceDraft: vi.fn(),
     addSource: vi.fn(),
@@ -275,8 +306,9 @@ describe('SkillMarketSection', () => {
       },
     }))
 
-    // Notice banner + amber warning + confirm-and-install button.
+    // Notice banner + amber warning + Skill Pack badge + confirm-and-install button.
     expect(screen.getByText('Installed skill alpha.')).toBeTruthy()
+    expect(screen.getByText('Skill Pack · 1 guides')).toBeTruthy()
     expect(screen.getByText(en.installConfirmTitle)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.installNeedsConfirm }))
     expect(actions.installInspected).toHaveBeenCalledWith(true)
@@ -417,10 +449,39 @@ describe('SkillMarketSection', () => {
     expect(actions.addSource).toHaveBeenCalled()
 
     // Empty & error installed states.
-    setState(baseState({ mode: 'installed', installed: [], installedDetail: null }))
+    setState(baseState({ mode: 'installed', installed: [], external: [], installedDetail: null }))
     expect(screen.getByText(en.installedEmpty)).toBeTruthy()
-    setState(baseState({ mode: 'installed', installedStatus: 'error', installed: [] }))
+    setState(baseState({ mode: 'installed', installedStatus: 'error', installed: [], external: [] }))
     expect(screen.getByText(en.installedFailed)).toBeTruthy()
+
+    // Unified Installed view with Skill Pack badge on managed skill, external/bundled section, switches, and inline audit.
+    setState(baseState({
+      mode: 'installed',
+      installed: [{ ...INSTALLED, packGuides: ['guides/a.md', 'guides/b.md'] }],
+      external: [EXTERNAL_PACK, EXTERNAL_PLAIN],
+      auditingExternalNames: ['office'],
+      externalAudits: {
+        pathfinder: { name: 'pathfinder', scope: 'user', report: CLEAN_AUDIT, tampered: false },
+      },
+    }))
+    expect(screen.getByText(en.managedSectionTitle)).toBeTruthy()
+    expect(screen.getByText(en.externalSectionTitle)).toBeTruthy()
+    expect(screen.getAllByText('Skill Pack · 2 guides')).toHaveLength(2)
+    expect(screen.getByText('C:\\pkg\\assets\\pathfinder')).toBeTruthy()
+    expect(screen.getByText('dsh-office')).toBeTruthy()
+    expect(screen.getByText(en.auditingExternal)).toBeTruthy()
+    expect(screen.getByText(en.auditNoFindings)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.auditExternalAction }))
+    expect(actions.auditExternalSkill).toHaveBeenCalledWith(EXTERNAL_PACK)
+    fireEvent.click(screen.getByRole('switch', { name: 'Allow model auto-invoke for pathfinder' }))
+    expect(actions.toggleExternalPolicy).toHaveBeenCalledWith(EXTERNAL_PACK, { modelInvocable: true })
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable skill pathfinder' }))
+    expect(actions.toggleExternalPolicy).toHaveBeenCalledWith(EXTERNAL_PACK, { enabled: false })
+
+    // External-only view hides the managed section cleanly.
+    setState(baseState({ mode: 'installed', installed: [], external: [EXTERNAL_PLAIN] }))
+    expect(screen.queryByText(en.managedSectionTitle)).toBeNull()
+    expect(screen.getByText(en.externalSectionTitle)).toBeTruthy()
   })
 
   it('covers remaining UI branches across discover cards, inspection states, installed detail, and sources modal', () => {
@@ -544,6 +605,7 @@ describe('SkillMarketSection', () => {
           audit: CLEAN_AUDIT,
           totalBytes: 0,
           origin: { source: 'https://github.com/owner/repo', sourceType: 'github', skillName: 'bare' },
+          packGuides: [],
         },
         error: null,
         installing: false,
@@ -573,6 +635,7 @@ describe('SkillMarketSection', () => {
           audit: CLEAN_AUDIT,
           totalBytes: 0,
           origin: { source: 'https://github.com/owner/repo', sourceType: 'github', skillName: 'bare' },
+          packGuides: [],
         },
         error: null,
         installing: true,

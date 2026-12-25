@@ -100,8 +100,13 @@ export const zh = {
   diffModified: '修改',
   diffRemoved: '删除',
   diffEqual: '未变',
-  installedEmpty: '当前还没有受管理的已安装技能',
+  installedEmpty: '当前还没有已安装的技能',
   installedFailed: '无法读取已安装技能列表',
+  managedSectionTitle: '受管技能',
+  externalSectionTitle: '本地与内置技能',
+  skillPackBadge: '技能包 · {count} 个子指南',
+  auditExternalAction: '安全审计',
+  auditingExternal: '正在审计',
   enabledLabel: '启用技能 {name}',
   modelInvokeLabel: '允许模型自动调用 {name}',
   statusEnabled: '已启用',
@@ -234,8 +239,13 @@ export const en = {
   diffModified: 'Modified',
   diffRemoved: 'Removed',
   diffEqual: 'Unchanged',
-  installedEmpty: 'No managed skills installed yet.',
+  installedEmpty: 'No skills installed yet.',
   installedFailed: 'Could not read installed skills.',
+  managedSectionTitle: 'Managed skills',
+  externalSectionTitle: 'Local & built-in skills',
+  skillPackBadge: 'Skill Pack · {count} guides',
+  auditExternalAction: 'Security audit',
+  auditingExternal: 'Auditing',
   enabledLabel: 'Enable skill {name}',
   modelInvokeLabel: 'Allow model auto-invoke for {name}',
   statusEnabled: 'Enabled',
@@ -288,6 +298,11 @@ export const ja = {
   update: '更新',
   rollback: 'ロールバック',
   uninstall: 'アンインストール',
+  managedSectionTitle: '管理済みスキル',
+  externalSectionTitle: 'ローカル・組み込みスキル',
+  skillPackBadge: 'スキルパック · {count} ガイド',
+  auditExternalAction: 'セキュリティ監査',
+  auditingExternal: '監査中',
 } satisfies Record<SkillMarketLocaleKey, string>
 
 /** Spanish copy, checked against the English keys. */
@@ -312,6 +327,11 @@ export const es = {
   update: 'Actualizar skill',
   rollback: 'Revertir',
   uninstall: 'Desinstalar',
+  managedSectionTitle: 'Skills administrados',
+  externalSectionTitle: 'Skills locales e integrados',
+  skillPackBadge: 'Paquete de skills · {count} guías',
+  auditExternalAction: 'Auditoría de seguridad',
+  auditingExternal: 'Auditando',
 } satisfies Record<SkillMarketLocaleKey, string>
 
 /** French copy, checked against the English keys. */
@@ -336,6 +356,11 @@ export const fr = {
   update: 'Mettre à jour',
   rollback: 'Restaurer',
   uninstall: 'Désinstaller',
+  managedSectionTitle: 'Skills gérés',
+  externalSectionTitle: 'Skills locaux et intégrés',
+  skillPackBadge: 'Pack de skills · {count} guides',
+  auditExternalAction: 'Audit de sécurité',
+  auditingExternal: 'Audit en cours',
 } satisfies Record<SkillMarketLocaleKey, string>
 
 /** German copy, checked against the English keys. */
@@ -360,6 +385,11 @@ export const de = {
   update: 'Skill aktualisieren',
   rollback: 'Zurücksetzen',
   uninstall: 'Deinstallieren',
+  managedSectionTitle: 'Verwaltete Skills',
+  externalSectionTitle: 'Lokale & integrierte Skills',
+  skillPackBadge: 'Skill-Paket · {count} Leitfäden',
+  auditExternalAction: 'Sicherheitsprüfung',
+  auditingExternal: 'Prüfung läuft',
 } satisfies Record<SkillMarketLocaleKey, string>
 
 /** Russian copy, checked against the English keys. */
@@ -384,6 +414,11 @@ export const ru = {
   update: 'Обновить навык',
   rollback: 'Откатить',
   uninstall: 'Удалить',
+  managedSectionTitle: 'Управляемые навыки',
+  externalSectionTitle: 'Локальные и встроенные навыки',
+  skillPackBadge: 'Пакет навыков · {count} руководств',
+  auditExternalAction: 'Аудит безопасности',
+  auditingExternal: 'Выполняется аудит',
 } satisfies Record<SkillMarketLocaleKey, string>
 
 /** Portuguese copy, checked against the English keys. */
@@ -408,4 +443,9 @@ export const pt = {
   update: 'Atualizar skill',
   rollback: 'Reverter',
   uninstall: 'Desinstalar',
+  managedSectionTitle: 'Skills gerenciados',
+  externalSectionTitle: 'Skills locais e integrados',
+  skillPackBadge: 'Pacote de skills · {count} guias',
+  auditExternalAction: 'Auditoria de segurança',
+  auditingExternal: 'Auditando',
 } satisfies Record<SkillMarketLocaleKey, string>

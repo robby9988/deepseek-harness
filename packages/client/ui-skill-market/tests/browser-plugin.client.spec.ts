@@ -21,12 +21,15 @@ it('contributes Skills to the Plugins page, follows Host invalidations, and with
   }
   const skillManager = {
     list: vi.fn(() => Promise.resolve({ ok: true as const, value: [] })),
+    listInventory: vi.fn(() => Promise.resolve({ ok: true as const, value: { managed: [], external: [] } })),
     installSkill: vi.fn(),
     previewDiff: vi.fn(),
     previewFile: vi.fn(),
     auditInstalled: vi.fn(),
+    auditExternal: vi.fn(),
     rollback: vi.fn(),
     setPolicy: vi.fn(),
+    setExternalPolicy: vi.fn(),
     uninstall: vi.fn(),
   }
   const remote = new TestRemote(ctx, { skillMarket, skillManager })
@@ -43,21 +46,21 @@ it('contributes Skills to the Plugins page, follows Host invalidations, and with
   remote.emit('skill-manager/changed', [])
   ctx.emit('connection/reset')
   expect(skillMarket.listSources).not.toHaveBeenCalled()
-  expect(skillManager.list).not.toHaveBeenCalled()
+  expect(skillManager.listInventory).not.toHaveBeenCalled()
 
   const injected: object = entry!.inject!()
   const face = injected as SkillMarketFace
   face.ensure()
   await vi.waitFor(() => { expect(face.hooks.skillMarket.getSnapshot().status).toBe('ready') })
   expect(skillMarket.listSources).toHaveBeenCalledTimes(1)
-  expect(skillManager.list).toHaveBeenCalledTimes(1)
+  expect(skillManager.listInventory).toHaveBeenCalledTimes(1)
 
   remote.emit('skill-market/changed', [])
   remote.emit('skill-manager/changed', [])
   ctx.emit('connection/reset')
   await vi.waitFor(() => {
     expect(skillMarket.listSources).toHaveBeenCalledTimes(3)
-    expect(skillManager.list).toHaveBeenCalledTimes(3)
+    expect(skillManager.listInventory).toHaveBeenCalledTimes(3)
   })
 
   await fiber.dispose()

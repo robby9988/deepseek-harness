@@ -3,8 +3,8 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
-  InstalledSkillAuditResult, InstalledSkillEntry, RemoteFailure, SkillFilePreview, SkillMarketEntry,
-  SkillMarketInspection, SkillMarketSearchResult, SkillMarketSourceConfig, SkillMarketSourceKind,
+  ExternalSkillEntry, InstalledSkillAuditResult, InstalledSkillEntry, RemoteFailure, SkillFilePreview,
+  SkillMarketEntry, SkillMarketInspection, SkillMarketSearchResult, SkillMarketSourceConfig, SkillMarketSourceKind,
   SkillMarketSourceSummary, SkillScope,
 } from '@deepseek-ai/dsh-api-remotes/client'
 
@@ -78,7 +78,11 @@ export interface SkillMarketState {
   readonly listing: SkillListingState | null
   readonly installedStatus: 'idle' | 'loading' | 'ready' | 'error'
   readonly installed: readonly InstalledSkillEntry[]
+  readonly external: readonly ExternalSkillEntry[]
   readonly busyPolicyKeys: readonly string[]
+  readonly busyExternalNames: readonly string[]
+  readonly auditingExternalNames: readonly string[]
+  readonly externalAudits: Readonly<Record<string, InstalledSkillAuditResult>>
   readonly inspection: SkillInspectionState | null
   readonly installedDetail: InstalledDetailState | null
   readonly editingSources: boolean
@@ -121,6 +125,11 @@ export interface SkillMarketFace {
     entry: InstalledSkillEntry,
     patch: { readonly enabled?: boolean; readonly modelInvocable?: boolean },
   ) => void
+  readonly toggleExternalPolicy: (
+    entry: ExternalSkillEntry,
+    patch: { readonly enabled?: boolean; readonly modelInvocable?: boolean },
+  ) => void
+  readonly auditExternalSkill: (entry: ExternalSkillEntry) => void
   readonly toggleSourcesModal: () => void
   readonly editSourceDraft: (patch: Partial<SourceDraft>) => void
   readonly addSource: () => void
@@ -141,7 +150,11 @@ const INITIAL_STATE: SkillMarketState = {
   listing: null,
   installedStatus: 'idle',
   installed: [],
+  external: [],
   busyPolicyKeys: [],
+  busyExternalNames: [],
+  auditingExternalNames: [],
+  externalAudits: {},
   inspection: null,
   installedDetail: null,
   editingSources: false,
@@ -319,6 +332,8 @@ export class SkillMarketController {
       },
       confirmUninstall: () => { void this.runUninstall() },
       toggleInstalledPolicy: (entry, patch) => { void this.runPolicyToggle(entry, patch) },
+      toggleExternalPolicy: (entry, patch) => { void this.runExternalPolicyToggle(entry, patch) },
+      auditExternalSkill: (entry) => { void this.runExternalAudit(entry) },
       toggleSourcesModal: () => {
         const editingSources = !this.state().editingSources
         this.patch({ editingSources, sourceFailure: null })
@@ -388,13 +403,13 @@ export class SkillMarketController {
   private async loadInstalled(): Promise<void> {
     const seq = ++this.installedSeq
     if (this.state().installedStatus === 'idle') this.patch({ installedStatus: 'loading' })
-    const answer = await this.ctx.remote.skillManager.list({})
+    const answer = await this.ctx.remote.skillManager.listInventory({})
     if (this.disposed || seq !== this.installedSeq) return
     if (!answer.ok) {
       this.patch({ installedStatus: 'error' })
       return
     }
-    const installed = answer.value
+    const { managed: installed, external } = answer.value
     const currentDetail = this.state().installedDetail
     let nextDetail: InstalledDetailState | null = null
     if (currentDetail !== null) {
@@ -404,6 +419,7 @@ export class SkillMarketController {
     this.patch({
       installedStatus: 'ready',
       installed,
+      external,
       installedDetail: nextDetail,
     })
   }
@@ -632,6 +648,54 @@ export class SkillMarketController {
       busyPolicyKeys,
       installed,
       installedDetail: detail !== null && skillKey(detail.entry) === key ? { ...detail, entry: updated } : detail,
+    })
+  }
+
+  private async runExternalPolicyToggle(
+    entry: ExternalSkillEntry,
+    patch: { readonly enabled?: boolean; readonly modelInvocable?: boolean },
+  ): Promise<void> {
+    if (this.state().busyExternalNames.includes(entry.name)) return
+    this.patch({ busyExternalNames: [...this.state().busyExternalNames, entry.name], notice: null })
+    const answer = await this.ctx.remote.skillManager.setExternalPolicy({
+      name: entry.name,
+      enabled: patch.enabled ?? entry.enabled,
+      modelInvocable: patch.modelInvocable ?? entry.modelInvocable,
+    })
+    if (this.disposed) return
+    const busyExternalNames = this.state().busyExternalNames.filter(item => item !== entry.name)
+    if (!answer.ok) {
+      this.patch({ busyExternalNames, notice: { kind: 'error', reason: answer.error.message } })
+      return
+    }
+    const updated = answer.value
+    this.patch({
+      busyExternalNames,
+      external: this.state().external.map(item => item.name === entry.name ? updated : item),
+    })
+  }
+
+  private async runExternalAudit(entry: ExternalSkillEntry): Promise<void> {
+    if (this.state().auditingExternalNames.includes(entry.name)) return
+    this.patch({ auditingExternalNames: [...this.state().auditingExternalNames, entry.name], notice: null })
+    const answer = await this.ctx.remote.skillManager.auditExternal({ name: entry.name })
+    if (this.disposed) return
+    const auditingExternalNames = this.state().auditingExternalNames.filter(item => item !== entry.name)
+    if (!answer.ok) {
+      this.patch({ auditingExternalNames, notice: { kind: 'error', reason: answer.error.message } })
+      return
+    }
+    const result = answer.value
+    const summary = {
+      riskLevel: result.report.riskLevel,
+      digest: result.report.digest,
+      companionScripts: [...result.report.companionScripts],
+      findingCount: result.report.findings.length,
+    }
+    this.patch({
+      auditingExternalNames,
+      externalAudits: { ...this.state().externalAudits, [entry.name]: result },
+      external: this.state().external.map(item => item.name === entry.name ? { ...item, lastAudit: summary } : item),
     })
   }
 

@@ -247,6 +247,9 @@ function InspectDetailView({ inspection, installed, t, face }: {
           <div className={css.titleRow}>
             <h3 className={css.detailTitle}>{value?.entry.name ?? inspection.entry.name}</h3>
             {audit === undefined ? null : <Tag tone={riskTone(audit.riskLevel)}>{t(riskLabelKey(audit.riskLevel))}</Tag>}
+            {value === null || value.packGuides.length === 0 ? null : (
+              <Tag tone="info">{t('skillPackBadge', { count: String(value.packGuides.length) })}</Tag>
+            )}
             {matchingInstalled === undefined ? null : <Tag tone="info">{t(scopeLabelKey(matchingInstalled.scope))}</Tag>}
           </div>
           {(value?.entry.description ?? inspection.entry.description) === undefined
@@ -750,8 +753,9 @@ export function SkillMarketSection(props: SkillMarketSectionProps): ReactNode {
   }, [searchInput, state.listing?.text, props.search])
 
   const selectedSource = state.sources.find(source => source.id === state.selectedSourceId) ?? null
-  const installedLabel = state.installed.length > 0
-    ? t('installedCountTab', { count: String(state.installed.length) })
+  const installedCount = state.installed.length + state.external.length
+  const installedLabel = installedCount > 0
+    ? t('installedCountTab', { count: String(installedCount) })
     : t('installedTab')
 
   return (
@@ -883,62 +887,140 @@ export function SkillMarketSection(props: SkillMarketSectionProps): ReactNode {
                   <span>{t('installedFailed')}</span>
                   <Button variant="outline" size="sm" onClick={props.reload}>{t('retry')}</Button>
                 </div>
-              ) : state.installed.length === 0 ? (
+              ) : installedCount === 0 ? (
                 <div className={css.empty}>
                   <p className={css.meta}>{t('installedEmpty')}</p>
                 </div>
               ) : (
-                <ul className={css.cards}>
-                  {state.installed.map((entry) => {
-                    const key = skillKey(entry)
-                    const busy = state.busyPolicyKeys.includes(key)
-                    return (
-                      <li key={key} className={css.card} data-installed-skill={entry.name}>
-                        <span className={css.icon} aria-hidden="true"><IconLayersOutlineRegular size={18} /></span>
-                        <div className={css.main}>
-                          <div className={css.titleRow}>
-                            <button
-                              type="button"
-                              className={css.cardOpen}
-                              aria-label={t('openEntry', { name: entry.name })}
-                              onClick={() => { props.openInstalledDetail(entry) }}
-                            >
-                              {entry.name}
-                            </button>
-                            <Tag tone="info">{t(scopeLabelKey(entry.scope))}</Tag>
-                            {entry.lastAudit === undefined ? null : (
-                              <Tag tone={riskTone(entry.lastAudit.riskLevel)}>{t(riskLabelKey(entry.lastAudit.riskLevel))}</Tag>
-                            )}
-                          </div>
-                          <p className={css.description}>{entry.description}</p>
-                          <p className={css.meta}>
-                            {entry.lock?.source ?? entry.path ?? entry.scope}
-                          </p>
-                        </div>
-                        <div className={css.cardEnd}>
-                          <span className={css.switchPair}>
-                            <span>{t(entry.modelInvocable ? 'statusAutoInvoke' : 'statusManualOnly')}</span>
-                            <Switch
-                              checked={entry.modelInvocable}
-                              disabled={busy}
-                              label={t('modelInvokeLabel', { name: entry.name })}
-                              onChange={(modelInvocable) => { props.toggleInstalledPolicy(entry, { modelInvocable }) }}
-                            />
-                          </span>
-                          <span className={css.switchPair}>
-                            <span>{t(entry.enabled ? 'statusEnabled' : 'statusDisabled')}</span>
-                            <Switch
-                              checked={entry.enabled}
-                              disabled={busy}
-                              label={t('enabledLabel', { name: entry.name })}
-                              onChange={(enabled) => { props.toggleInstalledPolicy(entry, { enabled }) }}
-                            />
-                          </span>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
+                <>
+                  {state.installed.length === 0 ? null : (
+                    <section className={css.groupSection} data-managed-skills-section>
+                      <h4 className={css.sectionTitle}>{t('managedSectionTitle')}</h4>
+                      <ul className={css.cards}>
+                        {state.installed.map((entry) => {
+                          const key = skillKey(entry)
+                          const busy = state.busyPolicyKeys.includes(key)
+                          const guideCount = entry.packGuides?.length ?? 0
+                          return (
+                            <li key={key} className={css.card} data-installed-skill={entry.name}>
+                              <span className={css.icon} aria-hidden="true"><IconLayersOutlineRegular size={18} /></span>
+                              <div className={css.main}>
+                                <div className={css.titleRow}>
+                                  <button
+                                    type="button"
+                                    className={css.cardOpen}
+                                    aria-label={t('openEntry', { name: entry.name })}
+                                    onClick={() => { props.openInstalledDetail(entry) }}
+                                  >
+                                    {entry.name}
+                                  </button>
+                                  <Tag tone="info">{t(scopeLabelKey(entry.scope))}</Tag>
+                                  {guideCount === 0 ? null : (
+                                    <Tag tone="info">{t('skillPackBadge', { count: String(guideCount) })}</Tag>
+                                  )}
+                                  {entry.lastAudit === undefined ? null : (
+                                    <Tag tone={riskTone(entry.lastAudit.riskLevel)}>{t(riskLabelKey(entry.lastAudit.riskLevel))}</Tag>
+                                  )}
+                                </div>
+                                <p className={css.description}>{entry.description}</p>
+                                <p className={css.meta}>
+                                  {entry.lock?.source ?? entry.path ?? entry.scope}
+                                </p>
+                              </div>
+                              <div className={css.cardEnd}>
+                                <span className={css.switchPair}>
+                                  <span>{t(entry.modelInvocable ? 'statusAutoInvoke' : 'statusManualOnly')}</span>
+                                  <Switch
+                                    checked={entry.modelInvocable}
+                                    disabled={busy}
+                                    label={t('modelInvokeLabel', { name: entry.name })}
+                                    onChange={(modelInvocable) => { props.toggleInstalledPolicy(entry, { modelInvocable }) }}
+                                  />
+                                </span>
+                                <span className={css.switchPair}>
+                                  <span>{t(entry.enabled ? 'statusEnabled' : 'statusDisabled')}</span>
+                                  <Switch
+                                    checked={entry.enabled}
+                                    disabled={busy}
+                                    label={t('enabledLabel', { name: entry.name })}
+                                    onChange={(enabled) => { props.toggleInstalledPolicy(entry, { enabled }) }}
+                                  />
+                                </span>
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </section>
+                  )}
+
+                  {state.external.length === 0 ? null : (
+                    <section className={css.groupSection} data-external-skills-section>
+                      <h4 className={css.sectionTitle}>{t('externalSectionTitle')}</h4>
+                      <ul className={css.cards}>
+                        {state.external.map((entry) => {
+                          const busy = state.busyExternalNames.includes(entry.name)
+                          const auditing = state.auditingExternalNames.includes(entry.name)
+                          const liveAudit = state.externalAudits[entry.name]
+                          return (
+                            <li key={entry.name} className={css.externalCard} data-external-skill={entry.name}>
+                              <div className={css.externalCardRow}>
+                                <span className={css.icon} aria-hidden="true"><IconLayersOutlineRegular size={18} /></span>
+                                <div className={css.main}>
+                                  <div className={css.titleRow}>
+                                    <span className={css.strong}>{entry.name}</span>
+                                    <Tag tone="neutral">{entry.source}</Tag>
+                                    {entry.packGuides.length === 0 ? null : (
+                                      <Tag tone="info">{t('skillPackBadge', { count: String(entry.packGuides.length) })}</Tag>
+                                    )}
+                                    {entry.lastAudit === undefined ? null : (
+                                      <Tag tone={riskTone(entry.lastAudit.riskLevel)}>{t(riskLabelKey(entry.lastAudit.riskLevel))}</Tag>
+                                    )}
+                                  </div>
+                                  <p className={css.description}>{entry.description}</p>
+                                  <p className={css.meta}>{entry.path ?? entry.provider}</p>
+                                </div>
+                                <div className={css.cardEnd}>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={auditing}
+                                    onClick={() => { props.auditExternalSkill(entry) }}
+                                  >
+                                    {auditing ? t('auditingExternal') : t('auditExternalAction')}
+                                  </Button>
+                                  <span className={css.switchPair}>
+                                    <span>{t(entry.modelInvocable ? 'statusAutoInvoke' : 'statusManualOnly')}</span>
+                                    <Switch
+                                      checked={entry.modelInvocable}
+                                      disabled={busy}
+                                      label={t('modelInvokeLabel', { name: entry.name })}
+                                      onChange={(modelInvocable) => { props.toggleExternalPolicy(entry, { modelInvocable }) }}
+                                    />
+                                  </span>
+                                  <span className={css.switchPair}>
+                                    <span>{t(entry.enabled ? 'statusEnabled' : 'statusDisabled')}</span>
+                                    <Switch
+                                      checked={entry.enabled}
+                                      disabled={busy}
+                                      label={t('enabledLabel', { name: entry.name })}
+                                      onChange={(enabled) => { props.toggleExternalPolicy(entry, { enabled }) }}
+                                    />
+                                  </span>
+                                </div>
+                              </div>
+                              {liveAudit === undefined ? null : (
+                                <div className={css.externalAuditPanel}>
+                                  <AuditFindingsView audit={liveAudit.report} t={t} />
+                                </div>
+                              )}
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </section>
+                  )}
+                </>
               )}
             </div>
           )}

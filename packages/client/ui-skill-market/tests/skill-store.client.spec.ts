@@ -2,7 +2,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
-  InstalledSkillAuditResult, InstalledSkillEntry, RemoteFailure, SkillFilePreview,
+  ExternalSkillEntry, InstalledSkillAuditResult, InstalledSkillEntry, RemoteFailure, SkillFilePreview,
   SkillMarketEntry, SkillMarketInspection, SkillMarketSearchResult, SkillMarketSourceSummary,
 } from '@deepseek-ai/dsh-api-remotes/client'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -93,6 +93,18 @@ const INSTALLED_WORKSPACE: InstalledSkillEntry = {
   files: ['notes.md'],
 }
 
+const EXTERNAL_PATHFINDER: ExternalSkillEntry = {
+  name: 'pathfinder',
+  description: 'Layered reasoning guides',
+  source: 'bundled',
+  provider: 'dsh-pathfinder',
+  path: 'C:\\pkg\\assets\\pathfinder',
+  enabled: true,
+  modelInvocable: false,
+  userInvocable: true,
+  packGuides: ['guides/engineering-architecture.md'],
+}
+
 function makeInspection(audit: SkillAuditReport = CLEAN_AUDIT): SkillMarketInspection {
   return {
     entry: ENTRY_ALPHA,
@@ -104,6 +116,7 @@ function makeInspection(audit: SkillAuditReport = CLEAN_AUDIT): SkillMarketInspe
     totalBytes: 52,
     origin: { source: 'https://github.com/owner/repo', sourceType: 'github', skillName: 'alpha', via: 'skills-sh' },
     diff: [{ path: 'SKILL.md', status: 'modified', binary: false }],
+    packGuides: [],
   }
 }
 
@@ -113,7 +126,7 @@ function fail(code: RemoteFailure['code'], message: string): { readonly ok: fals
 
 function createHarness(overrides: {
   skillMarket?: Partial<Record<'listSources' | 'search' | 'inspect' | 'installSkill' | 'setSources', ReturnType<typeof vi.fn>>>
-  skillManager?: Partial<Record<'list' | 'previewFile' | 'auditInstalled' | 'rollback' | 'setPolicy' | 'uninstall', ReturnType<typeof vi.fn>>>
+  skillManager?: Partial<Record<'listInventory' | 'previewFile' | 'auditInstalled' | 'rollback' | 'setPolicy' | 'setExternalPolicy' | 'auditExternal' | 'uninstall', ReturnType<typeof vi.fn>>>
 } = {}) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
@@ -143,7 +156,10 @@ function createHarness(overrides: {
     ...overrides.skillMarket,
   }
   const skillManager = {
-    list: vi.fn(async () => ({ ok: true as const, value: [INSTALLED_ALPHA, INSTALLED_WORKSPACE] })),
+    listInventory: vi.fn(async () => ({
+      ok: true as const,
+      value: { managed: [INSTALLED_ALPHA, INSTALLED_WORKSPACE], external: [EXTERNAL_PATHFINDER] },
+    })),
     previewFile: vi.fn(async ({ path }: { path: string }): Promise<{ ok: true; value: SkillFilePreview }> => ({
       ok: true,
       value: { path, size: 12, binary: false, truncated: false, content: `content:${path}` },
@@ -159,6 +175,14 @@ function createHarness(overrides: {
     setPolicy: vi.fn(async ({ enabled, modelInvocable }: { enabled: boolean; modelInvocable: boolean }) => ({
       ok: true as const,
       value: { ...INSTALLED_ALPHA, enabled, modelInvocable },
+    })),
+    setExternalPolicy: vi.fn(async ({ name, enabled, modelInvocable }: { name: string; enabled: boolean; modelInvocable: boolean }) => ({
+      ok: true as const,
+      value: { ...EXTERNAL_PATHFINDER, name, enabled, modelInvocable },
+    })),
+    auditExternal: vi.fn(async ({ name }: { name: string }): Promise<{ ok: true; value: InstalledSkillAuditResult }> => ({
+      ok: true,
+      value: { name, scope: 'user', report: WARN_AUDIT, tampered: false },
     })),
     uninstall: vi.fn(async () => ({ ok: true as const, value: { removed: true } })),
     ...overrides.skillManager,
@@ -230,7 +254,7 @@ describe('SkillMarketController', () => {
   it('handles empty source list, listSources error, and installed list error', async () => {
     const { face, skillMarket, skillManager } = createHarness({
       skillMarket: { listSources: vi.fn(async () => fail('skill-market/fetch-failed', 'boom')) },
-      skillManager: { list: vi.fn(async () => fail('skill-manager/operation-failed', 'disk')) },
+      skillManager: { listInventory: vi.fn(async () => fail('skill-manager/operation-failed', 'disk')) },
     })
     face.ensure()
     await vi.waitFor(() => {
@@ -240,7 +264,7 @@ describe('SkillMarketController', () => {
 
     // Empty source list clears selectedSourceId and ignores search/refresh.
     skillMarket.listSources.mockResolvedValueOnce({ ok: true, value: [] })
-    skillManager.list.mockResolvedValueOnce({ ok: true, value: [] })
+    skillManager.listInventory.mockResolvedValueOnce({ ok: true, value: { managed: [], external: [] } })
     face.reload()
     await vi.waitFor(() => { expect(face.hooks.skillMarket.getSnapshot().status).toBe('ready') })
     expect(face.hooks.skillMarket.getSnapshot().selectedSourceId).toBeNull()
@@ -377,10 +401,56 @@ describe('SkillMarketController', () => {
     face.confirmUninstall()
     await vi.waitFor(() => { expect(face.hooks.skillMarket.getSnapshot().notice).toEqual({ kind: 'error', reason: 'locked' }) })
 
-    skillManager.list.mockResolvedValueOnce({ ok: true, value: [INSTALLED_WORKSPACE] })
+    skillManager.listInventory.mockResolvedValueOnce({ ok: true, value: { managed: [INSTALLED_WORKSPACE], external: [] } })
     face.confirmUninstall()
     await vi.waitFor(() => { expect(face.hooks.skillMarket.getSnapshot().notice).toEqual({ kind: 'uninstalled', name: 'alpha' }) })
     expect(face.hooks.skillMarket.getSnapshot().installedDetail).toBeNull()
+
+    // External policy toggle (success, duplicate guard, failure) and external audit (success, duplicate guard, failure).
+    const otherExternal: ExternalSkillEntry = { ...EXTERNAL_PATHFINDER, name: 'office', packGuides: [] }
+    const { controller: extCtrl, face: extFace, skillManager: extMgr } = createHarness({
+      skillManager: {
+        listInventory: vi.fn(async () => ({
+          ok: true as const,
+          value: { managed: [], external: [EXTERNAL_PATHFINDER, otherExternal] },
+        })),
+      },
+    })
+    extFace.ensure()
+    await vi.waitFor(() => { expect(extFace.hooks.skillMarket.getSnapshot().external).toHaveLength(2) })
+    extFace.toggleExternalPolicy(EXTERNAL_PATHFINDER, { enabled: false })
+    extFace.toggleExternalPolicy(EXTERNAL_PATHFINDER, { enabled: true })
+    expect(extMgr.setExternalPolicy).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => {
+      expect(extFace.hooks.skillMarket.getSnapshot().external.find(i => i.name === 'pathfinder')?.enabled).toBe(false)
+    })
+    extMgr.setExternalPolicy.mockResolvedValueOnce(fail('skill-manager/operation-failed', 'ext policy err'))
+    extFace.toggleExternalPolicy(otherExternal, { modelInvocable: true })
+    await vi.waitFor(() => {
+      expect(extFace.hooks.skillMarket.getSnapshot().notice).toEqual({ kind: 'error', reason: 'ext policy err' })
+    })
+    extFace.auditExternalSkill(EXTERNAL_PATHFINDER)
+    extFace.auditExternalSkill(EXTERNAL_PATHFINDER)
+    expect(extMgr.auditExternal).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => {
+      expect(extFace.hooks.skillMarket.getSnapshot().externalAudits.pathfinder?.report.riskLevel).toBe('warn')
+      expect(extFace.hooks.skillMarket.getSnapshot().external.find(i => i.name === 'pathfinder')?.lastAudit?.riskLevel).toBe('warn')
+    })
+    extMgr.auditExternal.mockResolvedValueOnce(fail('skill-manager/operation-failed', 'ext audit err'))
+    extFace.auditExternalSkill(otherExternal)
+    await vi.waitFor(() => {
+      expect(extFace.hooks.skillMarket.getSnapshot().notice).toEqual({ kind: 'error', reason: 'ext audit err' })
+    })
+    let resolveExtPolicy!: (v: { ok: true; value: ExternalSkillEntry }) => void
+    let resolveExtAudit!: (v: { ok: true; value: InstalledSkillAuditResult }) => void
+    extMgr.setExternalPolicy.mockImplementationOnce(() => new Promise((r) => { resolveExtPolicy = r }))
+    extMgr.auditExternal.mockImplementationOnce(() => new Promise((r) => { resolveExtAudit = r }))
+    extFace.toggleExternalPolicy(EXTERNAL_PATHFINDER, { enabled: true })
+    extFace.auditExternalSkill(otherExternal)
+    extCtrl.dispose()
+    resolveExtPolicy({ ok: true, value: EXTERNAL_PATHFINDER })
+    resolveExtAudit({ ok: true, value: { name: 'office', scope: 'user', report: CLEAN_AUDIT, tampered: false } })
+    await Promise.resolve()
 
     // Open workspace skill without SKILL.md (falls back to first file) then close.
     face.openInstalledDetail({ ...INSTALLED_WORKSPACE, files: [] })
@@ -484,7 +554,7 @@ describe('SkillMarketController', () => {
       // Open installedDetail then have loadInstalled return [] so refreshedDetail is undefined.
       face.openInstalledDetail(INSTALLED_ALPHA)
       await vi.waitFor(() => { expect(face.hooks.skillMarket.getSnapshot().installedDetail?.fileLoading).toBe(false) })
-      skillManager.list.mockResolvedValueOnce({ ok: true, value: [] })
+      skillManager.listInventory.mockResolvedValueOnce({ ok: true, value: { managed: [], external: [] } })
       controller.installedChanged()
       await vi.waitFor(() => { expect(face.hooks.skillMarket.getSnapshot().installedDetail).toBeNull() })
 
