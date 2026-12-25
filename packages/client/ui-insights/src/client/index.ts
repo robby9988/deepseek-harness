@@ -13,10 +13,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: the standard Session props the slot component receives.
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-// Type-only: optional Remote, command, layout, and Workspace services.
+// Type-only: optional Remote, access, command, layout, sidebar, and Workspace services.
+import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
-import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import type { LoadOlderResult, StatsSnapshot } from './performance/stats-contract.ts'
@@ -26,10 +28,16 @@ import { EMPTY_STATS_SNAPSHOT, registerStatsConversationView } from './performan
 import type { StatsViewInjected } from './performance/StatsView.tsx'
 import { InsightsView, type InsightsViewInjected } from './InsightsView.tsx'
 import { ContextAction, type ContextActionInjected } from './ContextAction.tsx'
+import { InsightsPanelIcon } from './dashboard/InsightsPanelIcon.tsx'
+import { UsageDashboardPage, type UsageDashboardInjected } from './dashboard/UsageDashboardPage.tsx'
+import { serializeOverrides } from './dashboard/chart-math.ts'
 import { unwrapRemoteResult } from './use-insights-resource.ts'
 
 export type { StatsKey } from './locales.ts'
 export type { StatsCall, StatsSnapshot, StatsStepMetrics, StatsTurnMetrics } from './performance/stats-contract.ts'
+
+/** The id shared by the sidebar Usage Insights entry and the main panel it opens. */
+export const PANEL_ID = 'insights' as MainPanelId
 
 /** Required services: the conversation slot and view registries, Session paging, and the locale service. */
 export const inject = ['slots', 'sessions', 'uiConversation', 'locale']
@@ -178,5 +186,43 @@ export function apply(ctx: Context): void {
         },
       },
     }), 'ui-insights: /context command')
+  })
+
+  ctx.inject(['remote', 'remoteAccess', 'layout'], (scope) => {
+    const translate = scope.locale.bind(NS)
+    scope.remoteAccess.whenAccess('insights/getOverview', function* () {
+      yield scope.slots.inject('main', () => scope.slots.register({
+        name: 'main',
+        key: PANEL_ID,
+        locale: NS,
+        inject: (): UsageDashboardInjected => {
+          const insights = scope.remote.insights
+          const settings = scope.remote.settings
+          const workspace = scope.get('uiWorkspace')
+          return {
+            loadOverview: (request, signal) => unwrapRemoteResult(insights.getOverview(request, signal)),
+            loadDaySessions: (request, signal) => unwrapRemoteResult(insights.getDaySessions(request, signal)),
+            loadPricingCatalog: options => unwrapRemoteResult(insights.listPricingCatalog(options)),
+            savePricingOverrides: async (overrides) => {
+              await unwrapRemoteResult(
+                settings.update('session-insights', { pricingOverrides: serializeOverrides(overrides) }, undefined),
+              )
+            },
+            openSession: workspace === undefined ? undefined : (target) => {
+              scope.layout.selectPanel(null)
+              workspace.openSession(target)
+              scope.uiConversation.openView(target, 'insights', { kind: 'insights-tab', tab: 'context' })
+            },
+          }
+        },
+      }, UsageDashboardPage))
+      yield scope.slots.inject('sidebar.panellist', () => scope.slots.register({
+        name: 'sidebar.panellist',
+        id: PANEL_ID,
+        order: 20,
+        label: () => translate('panel.usage'),
+        locale: NS,
+      }, InsightsPanelIcon))
+    })
   })
 }

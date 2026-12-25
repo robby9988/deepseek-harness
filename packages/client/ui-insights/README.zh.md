@@ -1,5 +1,5 @@
 ---
-description: "会话洞察视图：按轮次与步骤展示上下文大小、首 token 延迟、模型与工具耗时、缓存命中率和输出速度。"
+description: "统一会话洞察（上下文、性能、舰队）、输入框上下文快捷入口、/context 命令，以及带可编辑参考定价目录的全局用量仪表盘。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在「对话」和「轨迹」旁边加一个「洞察」页签。每轮一行，展开后列出各步的上下文与输出词数、缓存命中率、首 token 延迟、模型与工具用时、输出速度和总用时条；滚到顶部通过共用 Session 分页加载更早轮次。「触发」列说明这一轮由什么触发，团队消息会写明发送方；带图提问显示张数标签，悬停预览、点击在共用看图器中打开。页签只读会话事件和提问里的持久图片，不注册工具、提示词段落或服务。
+在「对话」和「轨迹」旁边提供统一的会话「洞察」页签（含「上下文」「性能」「舰队」三个子视图），在输入框 `ContextMeter` 弹层中添加「深度透视上下文」按钮，注册零副作用的 `/context` 斜杠命令，并在侧边栏注册根作用域的「用量洞察」面板，提供跨会话用量分析与可编辑的三层参考定价目录。
 
 ## 目录
 
@@ -25,11 +25,11 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂到已经提供 `slots`、`uiConversation`、`locale` 的客户端组合里。它向 `conversation.view` 槽贡献一个条目，没有配置字段。
+挂到提供 `slots`、`sessions`、`uiConversation`、`locale` 的客户端组合中。包会无条件注册会话 `conversation.view` 条目（`id: 'insights'`）和 `conversation.context.actions` 按钮；存在 `commandUi` 时注册 `/context`；存在 `remote`、`remoteAccess` 与 `layout` 时，在 `remoteAccess.whenAccess('insights/getOverview', ...)` 授权范围内注册 `sidebar.panellist` 和 `main` 条目（`PANEL_ID = 'insights'`）。本包没有插件配置字段。
 
 ### 何时选择它
 
-需要按提示词长度、缓存复用情况和总时间去向比较轮次或步骤时选它。需要完整事件清单、请求头和工具正文时选 `@deepseek-ai/dsh-client-ui-trajectory`；两个页签读同一份会话，可以同时启用。
+需要查看当前会话的实时上下文占用与组成、按延迟与缓存复用比较轮次和步骤、检视父子智能体舰队用量，或通过可编辑参考定价目录汇总跨会话估算成本时选择它。需要完整事件清单、原始请求头和工具正文时选 `@deepseek-ai/dsh-client-ui-trajectory`；两个页签读同一份会话，可以同时启用。
 
 ### 最小配置
 
@@ -46,31 +46,30 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-六个 Conversation Definition 把事件窗口折叠成名为 `insights` 的视图目标节点。`stats-step` 每个 `step/start` 一个上下文；`stats-prompt` 每条唤醒该轮的用户消息（人写提示或自动触发）一个上下文；`stats-turn-end` 记录轮次边界，让被中断的尾部也能收尾；`stats-code-mode` 每个 Code-Mode 根调用一个上下文，收纳它实际派发的内层调用；`stats-compaction` 每个压缩事务一个上下文；`stats-event` 负责请求、提示词、重试、审批和裁剪等非步骤事件行。轮次与步骤身份取自引擎给出的 match Location，而不是模块级状态，因此历史分页和多个 Session 都不会串归属。
+本包把客户端折叠的会话「性能」表与基于 Remote 的「上下文」「舰队」以及全局「用量洞察」视图组合在一起。六个 Conversation Definition 把已加载事件窗口折叠为 `insights` 视图目标节点，供「性能」表消费（`stats-step`、`stats-prompt`、`stats-turn-end`、`stats-code-mode`、`stats-compaction`、`stats-event`）。轮次与步骤身份取自引擎给出的 match Location，而非模块级状态，因此历史分页和多个 Session 都不会串归属。
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/client/performance/stats-definition.ts` | 六个 Definition：匹配规则、发布节奏与节点信封 |
-| `src/client/performance/stats-fold.ts` | 事件折叠、工具配对、Code-Mode 内层调用归属、单步指标 |
-| `src/client/performance/stats-aggregate.ts` | 轮次汇总与排序，含被中断尾部的收尾 |
-| `src/client/performance/stats-compaction.ts` | 压缩事务状态与合成摘要行 |
-| `src/client/performance/stats-event.ts` | 非步骤事件行的归一化 |
-| `src/client/performance/stats-format.ts` | 时间、耗时、token、百分比的显示格式化 |
-| `src/client/performance/stats-usage.ts` | 步骤、压缩与合计共用的 token 用量推导 |
-| `src/client/performance/stats-totals.ts` | 从宿主 stats 与 tokenUsage projection 生成全量合计 |
-| `src/client/performance/stats-snapshot-builder.ts` | `stats` 视图目标的增量 builder |
-| `src/client/performance/StatsView.tsx` | 表格、合计/事件行、时间条、步骤/工具/回答详情、复制按钮，以及提问图片标签、预览与看图器 |
-| `src/client/locales.ts` | 全部可见文案，覆盖 8 种 shipped 语言 |
+| `src/client/index.ts` | 注册语言字典、Conversation Definition、`insights` 页签、`ContextMeter` 快捷按钮、`/context` 命令，以及受权限控制的 `sidebar.panellist` 与 `main` 条目 |
+| `src/client/InsightsView.tsx` | 统一会话视图，在「上下文」「性能」「舰队」间切换并消费一次性的 `insights-tab` 跳转请求 |
+| `src/client/ContextAction.tsx` | `conversation.context.actions` 按钮，关闭弹层并打开 `洞察 -> 上下文` |
+| `src/client/context/ContextSubView.tsx` | 压力占用仪表、启发式组成环图、最大条目轨迹跳转、系统提示词与工具折叠列表、压缩记录与扩展指标 |
+| `src/client/fleet/FleetSubView.tsx` | 父子智能体树，展示活跃状态、令牌总量、缓存命中率、估算成本与会话跳转 |
+| `src/client/dashboard/UsageDashboardPage.tsx` | 跨会话 KPI 卡片、时间/工作区/模型筛选器、模型/工作区/会话拆分表，以及定价目录页签切换 |
+| `src/client/dashboard/ActivityHeatmap.tsx` | 纯 SVG 52 周 UTC 活跃热力图，支持鼠标与键盘下钻查看当日会话 |
+| `src/client/dashboard/DailyTrendChart.tsx` | 纯 SVG 四桶堆叠令牌柱状图，叠加单调三次缓存命中率曲线 |
+| `src/client/dashboard/PricingCatalogPanel.tsx` | 可搜索的参考定价表，展示来源链接、核实日期、计划调价提醒，以及通过 `remote.settings.update('session-insights', { pricingOverrides })` 持久化的在线编辑 |
+| `src/client/dashboard/chart-math.ts` | 纯 USD/单价格式化、热力图周列排版、Fritsch-Carlson 单调三次 SVG 路径构造，以及 wire 安全的覆盖价格序列化 |
+| `src/client/dashboard/InsightsPanelIcon.tsx` | 使用共享线框图标原语渲染的侧边栏面板图标 |
+| `src/client/use-insights-resource.ts` | 可取消异步加载 hook 与 `RemoteResult` 解包器，刷新期间保留上一份数据 |
+| `src/client/performance/*` | 事件定义、折叠、聚合、压缩行、合计、格式化、偏好持久化、快照 builder 与 `StatsView` 表格 |
+| `src/client/locales.ts` | 全部可见文案，覆盖 8 种 shipped 语言（`zh`、`en`、`ja`、`es`、`fr`、`de`、`ru`、`pt`） |
 
-页脚的开关控制合计行、事件行与上下文口径，滚表格时页脚钉在输入框上方。页脚上的每一项选择（三个开关、上下文口径、展开全部）都会在浏览器范围内记住，切换页签、换会话或刷新页面都不会丢。「显示上下文增量」默认关闭；打开后每轮/每步显示相对同范围内上一个已测值的提示词大小变化，负增量（例如压缩后）用错误色显示。展开的步骤行在「触发」列显示该步开始时间戳（`MM-DD HH:MM:SS.mmm`，tooltip 为完整的 `YYYY-MM-DD HH:MM:SS.mmm`），以及距上一步至少一秒的空闲；亚秒级调度噪声不显示。带模型回答的步骤也可以展开：点击该行会打开详情行，通过共享的 Chat Markdown 原语渲染回答，最多保留 16,000 字符并提示截断。
+「上下文」子视图调用 `remote.insights.inspectContext`，不发送任何模型请求。「舰队」子视图调用 `remote.insights.getFleet`，并通过 `uiWorkspace.openSession` 打开父子或兄弟会话。当宿主未提供 Remote 服务或返回 `insights/unavailable`、`insights/sqlite-disabled` 时，两者都会降级为明确的不可用提示。
 
-「上下文口径」只改变轮次行对其各步的聚合方式：「最新」显示该轮最后一步的提示词大小，「累计」显示该轮各步提示词大小之和。合计行不受这个开关影响。宿主提供 `sessionStats` 与 `tokenUsage` projection 时，合计行覆盖整段会话：轮次、步数、累计上下文与输出、token 加权缓存、首 token/模型/工具用时和输出速度；总用时为模型用时 + 工具用时（暂无整段墙钟 projection）。projection 不可用时回退到已加载窗口，并标为「本窗口合计」。token 超过一千万时从 K 切换为 M。
+全局「用量洞察」仪表盘调用 `remote.insights.getOverview`、`remote.insights.getDaySessions` 与 `remote.insights.listPricingCatalog`。仅当 `useRemoteAccess('settings/update')` 通过且存在 `remote.settings` 时开放定价编辑；保存时会写入完整覆盖列表（优先级：用户覆盖 > 官方核实 > 目录回退），并立即重新计算概览成本。点击会话行会收起当前主面板、打开该会话并切换到 `洞察 -> 上下文`。
 
-非步骤行默认隐藏，由页脚的「显示事件行（含压缩）」开关打开。压缩是 log-only 事务，不是 step。表格会在压缩发生的相邻步骤之间插入一条合成的「压缩」行，显示摘要调用的上下文、输出与缓存命中、被压缩的 token 数、摘要大小和墙钟时间。同一个开关还会显示请求头、路由能力、系统提示词、工具集变更、模型重试、模型尝试、上下文刷新、审批和纯裁剪行：请求头显示 reason、provider/model、是否新序列和工具数；路由能力显示 provider/model 和提示词更新模式；系统提示词显示追加/替换/清空和字符数；工具集行列出新增与移除；重试行显示第几次、等待时间和失败信息；尝试行标记未提交消息的模型尝试；上下文刷新行显示运行时/时间上下文的刷新大小；审批行显示工具和等待/允许/拒绝状态；裁剪行显示被裁剪的 token 数。这些行不计入轮次与合计的步骤求和，步骤列仍只表示步骤。
-
-轮次的缓存命中率按报了 usage 的各步做 token 加权（缓存读之和 ÷ 提示词 token 之和），不会因为相邻步命中高就把某一次冷启动盖掉；tooltip 展示汇总后的读/输入/写明细。步骤行仍显示该步自己的实测比例。
-
-会话窗口是有界的：某一步的 `step/start` 不在已加载窗口里时，与起点有关的列显示 `—` 并标「起止未知」，不估算数值。滚到顶部会向 Session 请求更早的一页，只有这个手势会加载历史：打开页签时直接落在最新一轮，不预取任何内容，与「轨迹」表格一致。新页面渲染在所有已发布轮次之上，因此视图在它落定期间固定住第一轮那一行；即使新页面的行高不同，正在读的位置也不会跳走。
+「性能」子视图页脚开关控制合计行、非步骤事件行、上下文增量、展开全部和上下文口径（「最新」或「累计」），偏好在浏览器范围内持久化。非步骤行默认隐藏，需打开「显示事件行（含压缩）」开关查看，且不计入步骤求和。轮次缓存命中率按上报 usage 的步骤做 token 加权。滚到顶部会通过共用 Session 分页请求更早一页，同时固定第一轮行位置防止视口跳动。
 
 </details>
 
@@ -79,6 +78,7 @@ kind: "package-reference"
 <a id="further-exploration"></a>
 ## 进一步探索
 
+- [`@deepseek-ai/dsh-session-insights`](../../session-query/session-insights/README.zh.md) —— 派生 SQLite 聚合器、上下文检查器、舰队血缘与三层参考定价目录。
 - [`@deepseek-ai/dsh-client-ui-trajectory`](../../client/ui-trajectory/README.zh.md) —— 本页签的表格约定参考它。
 - [`@deepseek-ai/dsh-session-stats`](../../session/session-stats/README.zh.md) —— 列名口径与会话统计一致。
 - [`docs/subsystems/conversation.md`](../../../docs/subsystems/conversation.zh.md) —— 视图目标与 Definition 的装配方式。
@@ -88,7 +88,7 @@ kind: "package-reference"
 <a id="model-experience"></a>
 ## 模型体验
 
-无直接影响，因为页签只读会话事件并在浏览器里渲染，不注册工具、提示词段落或模型输入。
+无直接影响。所有视图与 `/context` 仅在浏览器中读取会话事件或宿主派生 projection，不注册工具、提示词段落或模型请求。
 
 #### KV Cache 影响
 
@@ -98,14 +98,15 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **目前仅含性能表。** 其他洞察界面留待后续工作。
 - **窗口被截断时没有起始时刻。** 已加载窗口从半步中间开始时，首 token、模型用时和总用时都推导不出来；行上标「起止未知」，不估算。
 - **Code-Mode 内层调用按根调用上下文并回步骤。** 内层调用不带 turn/step，因此每个根调用各自开一个以 root call id 为键的上下文，由 builder 把它的派发并回持有 runner 的那一步。窗口里丢了派发起点时仍会合并调用，但无法给出它们各自的实测耗时。
-- **更早历史的加载结果显式区分重试。** 页面请求只返回 `grew`、`exhausted` 或 `retry`；如果 Chat 或轨迹视图正在加载同一个 Session 的页，洞察视图会保留加载按钮，而不是误报历史已耗尽或抛出错误。
-- **已知限制：没有整段墙钟 projection。** 合计行的总用时用模型用时 + 工具用时替代，因为宿主 projection 没有整段墙钟；工具段是逐调用求和，并行调用会让这段显得比非重叠墙钟更长。这里作为已知限制记录，插件不为此改动宿主逻辑。
+- **更早历史的加载结果显式区分重试。** 页面请求返回 `prepared`、`exhausted` 或 `retry`；如果 Chat 或轨迹视图正在加载同一个 Session 的页，洞察视图会保留加载按钮，而不是误报历史已耗尽或抛出错误。
+- **没有整段墙钟 projection。** 合计行的总用时用模型用时 + 工具用时替代，因为宿主 projection 没有整段墙钟；工具段是逐调用求和，并行调用会让这段显得比非重叠墙钟更长。
 - **迟到重投不是轮次。** 压缩可能把被裁剪的工具结果按原来的轮次/步骤在之后重新投递；窗口里既没有加载到的起点、也没有问题或结束标记的轮次会被丢弃，不再显示成空的幽灵行。
-- **计时是推导值。** 总用时取最后一步结束减第一步开始；排队和调度等待落在「其余」段里。总用时条把工具调用画成配对区间之并，并行调用只算一次；工具列仍显示逐次求和。轮次时间条以当前屏幕内可见的轮次为刻度，滚出屏幕的超大轮次不会把本屏的行压扁。
-- **提问图片走共用图片缓存。** 标签与预览用 `uiConversation.imageUrl` 解析持久附件，浏览器 URL 由缓存按 Session binding 持有并释放，视图不自己创建 URL。读取失败时显示本地化失败状态并可重试。触屏不打开悬停预览，点击标签会直接加载第一张图。
+- **计时是推导值。** 总用时取最后一步结束减第一步开始；排队和调度等待落在「其余」段里。总用时条把工具调用画成配对区间之并，工具列仍显示逐次求和。
+- **上下文组成为启发式估算。** 系统提示词、工具模式与消息 token 占比按字符数近似估算，并在界面上明确标为近似估算。
+- **参考定价仅供参考。** 成本数字取决于三层定价目录（用户覆盖、带核实日期与来源链接的官方核实价格，或可选目录回退）；未定价请求不计入成本合计并在界面中单独提示。
+- **提问图片走共用图片缓存。** 标签与预览用 `uiConversation.imageUrl` 解析持久附件，浏览器 URL 由缓存按 Session binding 持有并释放。读取失败时显示本地化失败状态并可重试。触屏点击标签会直接加载第一张图。
 
 <a id="dev-note"></a>
 ### 开发备注
@@ -113,8 +114,8 @@ kind: "package-reference"
 <details>
 <summary>维护者的工作上下文——点击展开</summary>
 
-本页签从一份独立的客户端插件移植而来。列名口径参照 `@deepseek-ai/dsh-session-stats`（模型用时、工具用时、首 token、输出速度），版式参照轨迹表格，让两个页签读起来一致。
+本包由实验性 `client-ui-stats` 性能表演进而来，现作为原生的统一 `ui-insights` 模块提供会话上下文、性能、舰队血缘及带可编辑参考定价的全局用量分析。
 
 </details>
 
-**运行时不变式：** 不发布伴生入口。全部状态都从会话事件窗口推导，独立观察只会重复注册与折叠逻辑，而不会断言另一种关系。
+**运行时不变式：** 不发布伴生入口。性能状态完全推导自会话事件窗口；上下文、舰队、用量概览与定价目录视图通过可取消的显式 Remote 请求加载。

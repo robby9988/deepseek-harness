@@ -1,5 +1,5 @@
 ---
-description: "Conversation insights view showing per-turn and per-step context size, first-token latency, model versus tool time, cache hit rate, and output speed."
+description: "Unified session insights (context, performance, fleet), composer context shortcut, /context command, and global usage dashboard with an editable reference pricing catalog."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Adds an Insights tab beside Chat and Trajectory. Turn rows expand into steps with context and output tokens, cache hit rate, first-token latency, model and tool time, output speed, and a total-time bar. Scrolling up pulls earlier turns through shared Session paging. The Trigger column names what opened the turn, including a team message's sender, and prompt images show a count pill with a hover preview in the shared viewer. The tab reads Session events and durable prompt images; it registers no tool, prompt section, or service.
+Adds the unified Session `Insights` tab (`Context`, `Performance`, and `Fleet` views) beside Chat and Trajectory, a composer `ContextMeter` action (`Inspect context`), a zero-side-effect `/context` slash command, and a root-scoped `Usage insights` sidebar panel containing cross-session analytics and an editable three-tier reference pricing catalog.
 
 ## Table of Contents
 
@@ -25,11 +25,11 @@ Adds an Insights tab beside Chat and Trajectory. Turn rows expand into steps wit
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount it in a client composition that already provides `slots`, `sessions`, `uiConversation`, and `locale`. It contributes one entry to the `conversation.view` slot; no configuration fields exist.
+Mount it in a client composition that provides `slots`, `sessions`, `uiConversation`, and `locale`. It contributes the Session `conversation.view` entry (`id: 'insights'`) and the `conversation.context.actions` button unconditionally; when `commandUi` is present it registers `/context`; and when `remote`, `remoteAccess`, and `layout` are present it registers the `sidebar.panellist` and `main` entries (`PANEL_ID = 'insights'`) inside `remoteAccess.whenAccess('insights/getOverview', ...)`. No plugin configuration fields exist.
 
 ### When to choose it
 
-Choose it when you need to compare turns or steps by prompt length, cache reuse, and where wall time went. Choose `@deepseek-ai/dsh-client-ui-trajectory` when you need the full event ledger with request headers and tool payloads; the two panels read the same Session and can be enabled together.
+Choose it to inspect live Session context occupancy and composition, compare turns or steps by latency, cache reuse, and tool time, inspect parent-child agent fleet usage, or review cross-session spend with editable reference pricing overrides. Choose `@deepseek-ai/dsh-client-ui-trajectory` when you need the full event ledger with raw request headers and tool payloads; both tabs read the same Session and can stay enabled together.
 
 ### Minimal configuration
 
@@ -46,31 +46,30 @@ Choose it when you need to compare turns or steps by prompt length, cache reuse,
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Six Conversation Definitions fold the event window into nodes for one view target named `insights`. `stats-step` owns one context per `step/start`; `stats-prompt` owns one context per waking user message (human prompt or automated trigger); `stats-turn-end` records the turn boundary so an interrupted tail closes; `stats-code-mode` owns one context per Code-Mode root call for the inner dispatches its runner performed; `stats-compaction` owns one compaction transaction; `stats-event` owns the non-step request, prompt, retry, approval, and prune rows. Turn and step identity comes from the engine's match Location, never from module state, so history paging and multiple Sessions cannot cross-attribute events.
+The package pairs the client-folded Session `Performance` table with Remote-backed `Context`, `Fleet`, and global `Usage insights` views. Six Conversation Definitions fold the loaded event window into the `insights` view target for the `Performance` table (`stats-step`, `stats-prompt`, `stats-turn-end`, `stats-code-mode`, `stats-compaction`, `stats-event`). Turn and step identity comes from the engine's match Location rather than module state, so history paging and multiple Sessions never cross-attribute events.
 
 | File | Responsibility |
 | --- | --- |
-| `src/client/performance/stats-definition.ts` | The six Definitions, their match rules, publication cadence, and node envelopes |
-| `src/client/performance/stats-fold.ts` | Event folding, tool pairing, Code-Mode dispatch attribution, and per-step metrics |
-| `src/client/performance/stats-aggregate.ts` | Turn aggregation and ordering, the interrupted-tail close, and the Code-Mode merge into the owning step |
-| `src/client/performance/stats-compaction.ts` | Compaction transaction state and its synthetic summary row |
-| `src/client/performance/stats-event.ts` | Normalization of non-step event rows |
-| `src/client/performance/stats-format.ts` | Display formatting for timestamps, durations, tokens, and percentages |
-| `src/client/performance/stats-usage.ts` | Token-usage derivation shared by step, compaction, and totals rows |
-| `src/client/performance/stats-totals.ts` | Whole-session totals from the host stats and token-usage projections |
-| `src/client/performance/stats-snapshot-builder.ts` | The `stats` view target builder |
-| `src/client/performance/StatsView.tsx` | Scrollport with scroll-to-top paging, table, totals and event rows, time bars, step/tool/answer details, copy controls, and the prompt image pill with its preview and viewer |
-| `src/client/locales.ts` | Every visible string in all eight shipped languages |
+| `src/client/index.ts` | Registers locale dictionaries, Conversation Definitions, the `insights` tab, the `ContextMeter` action, `/context`, and access-gated `sidebar.panellist` + `main` entries |
+| `src/client/InsightsView.tsx` | Unified Session view switching between `Context`, `Performance`, and `Fleet` sub-views and handling one-shot `insights-tab` focus requests |
+| `src/client/ContextAction.tsx` | `conversation.context.actions` button that dismisses the popover and opens `Insights -> Context` |
+| `src/client/context/ContextSubView.tsx` | Pressure occupancy gauge, heuristic composition donut, largest-item Trajectory jumps, system/tool disclosures, compaction list, and extension metrics |
+| `src/client/fleet/FleetSubView.tsx` | Parent-child agent tree with live status, token totals, cache hit rate, estimated cost, and session navigation |
+| `src/client/dashboard/UsageDashboardPage.tsx` | Cross-session KPI cards, range/workspace/model filters, model/workspace/session breakdowns, and tab switch to the pricing catalog |
+| `src/client/dashboard/ActivityHeatmap.tsx` | Pure SVG 52-week UTC activity heatmap with keyboard and pointer day drill-down drawer |
+| `src/client/dashboard/DailyTrendChart.tsx` | Pure SVG four-bucket stacked token bars overlaid with a monotone cubic cache-hit curve |
+| `src/client/dashboard/PricingCatalogPanel.tsx` | Searchable reference pricing table showing source links, verification dates, upcoming scheduled changes, and live override editing persisted through `remote.settings.update('session-insights', { pricingOverrides })` |
+| `src/client/dashboard/chart-math.ts` | Pure USD/rate formatting, heatmap week layout, Fritsch-Carlson monotone cubic SVG path builder, and wire-safe override serialization |
+| `src/client/dashboard/InsightsPanelIcon.tsx` | Sidebar panel icon using the shared outline icon primitive |
+| `src/client/use-insights-resource.ts` | Abortable async loader hook and `RemoteResult` unwrapper retaining previous data across refreshes |
+| `src/client/performance/*` | Event definitions, folding, aggregation, compaction rows, totals, formatting, preferences, snapshot builder, and `StatsView` table |
+| `src/client/locales.ts` | Complete visible copy in all eight shipped languages (`zh`, `en`, `ja`, `es`, `fr`, `de`, `ru`, `pt`) |
 
-The footer switches control the totals row, event rows, and the context basis, and the footer stays pinned above the composer while the table scrolls. Every footer choice (the three switches, the context basis, and expand-all) is remembered browser-wide, so switching tabs, changing Session, or reloading keeps it. `Show context delta` is off by default; when on, every turn and step shows its prompt-size change against the previous measured value in that scope, with negative deltas (for example after compaction) in the error colour. An expanded step row fills the Trigger column with its start timestamp (`MM-DD HH:MM:SS.mmm`; the tooltip carries the full `YYYY-MM-DD HH:MM:SS.mmm`) and any gap of at least one second since the previous step; sub-second scheduler noise is hidden. A step carrying a model answer is expandable: clicking its row opens a detail row that renders the answer as Markdown through the shared Chat primitive, capped at 16,000 characters with a truncation notice.
+The `Context` sub-view reads `remote.insights.inspectContext` without sending a model request. The `Fleet` sub-view reads `remote.insights.getFleet` and opens sibling or child sessions through `uiWorkspace.openSession`. Both gracefully report an unavailable notice when the host omits the Remote service or returns `insights/unavailable` or `insights/sqlite-disabled`.
 
-`Context basis` changes only how a turn row aggregates its steps: `Latest` shows the turn's final prompt size, while `Cumulative` sums that turn's step prompt sizes. The totals row is not affected by this switch. When the host exposes the `sessionStats` and `tokenUsage` projections, the totals row covers the complete Session: turns, steps, cumulative context and output, token-weighted cache, first-token/model/tool time, and output speed. Total time there is model time + tool time because no whole-session wall projection exists. Without those projections the row falls back to the loaded window and is labelled `Window total`. Token cells switch from `K` to `M` at ten million.
+The global `Usage insights` dashboard reads `remote.insights.getOverview`, `remote.insights.getDaySessions`, and `remote.insights.listPricingCatalog`. Pricing edits are enabled only when `useRemoteAccess('settings/update')` is granted and `remote.settings` is present; saving writes the full override list (ordered precedence: user override > official verified > catalog fallback) and immediately refreshes overview cost calculations. Clicking a session row clears the active main panel, opens the session, and switches to `Insights -> Context`.
 
-Non-step rows are hidden by default; the `Show event rows (incl. compaction)` footer switch enables them. Compaction is a log-only transaction, not a step. The table inserts a synthetic `Compaction` row between the steps it ran between; the row shows the summary call's context, output and cache-hit cells, the shadowed token count, the summary size, and its wall time. The same switch reveals request-header, route-context, system-prompt, tool-set, model-retry, model-attempt, context-refresh, approval, and model-free prune rows: a request header shows its reason, provider/model, series flag and tool count; a route context shows provider/model and the prompt-update mode; a system prompt shows append/replace/clear and size; a tool-set row lists added and removed tool names; a retry row shows the attempt number, wait, and failure message; an attempt row marks a model attempt that committed no message; a context-refresh row shows runtime/time context refresh size; an approval row shows the tool and waiting/allowed/rejected state; a prune row shows the pruned token count. These rows are excluded from the turn and totals step sums, so the step columns keep their step-only meaning.
-
-The turn cache-hit cell is token-weighted across the steps that reported usage (summed cache reads ÷ summed prompt tokens), so one transient cold step is not hidden by a warmer neighbour; the tooltip shows the summed read/input/write breakdown. A step row keeps its own measured share.
-
-Windows are bounded: when a step's `step/start` is outside the loaded window, its start-dependent columns show `—` with a `start unknown` marker rather than a guessed value. Scrolling to the top asks the Session for one older page, and only that gesture loads history: opening the tab lands on the newest turn and pulls nothing, as the Trajectory table does. The page's rows render above every published turn, so the view holds the first published turn's row still while the page settles; a page of taller or shorter rows therefore keeps the reader where they were.
+In the `Performance` sub-view, footer switches control the totals row, non-step event rows, context delta, expand-all state, and context basis (`Latest` versus `Cumulative`), persisted browser-wide. Non-step rows stay hidden until `Show event rows (incl. compaction)` is enabled and are excluded from step sums. Turn cache-hit percentages are token-weighted across steps that reported usage. Scrolling to the top requests one older Session page through shared paging while keeping the first published turn row stationary.
 
 </details>
 
@@ -79,6 +78,7 @@ Windows are bounded: when a step's `step/start` is outside the loaded window, it
 <a id="further-exploration"></a>
 ## Further Exploration
 
+- [`@deepseek-ai/dsh-session-insights`](../../session-query/session-insights/README.md) — derived SQLite aggregator, context inspector, fleet lineage, and three-tier reference pricing catalog.
 - [`@deepseek-ai/dsh-client-ui-trajectory`](../../client/ui-trajectory/README.md) — the event ledger this panel borrows its table conventions from.
 - [`@deepseek-ai/dsh-session-stats`](../../session/session-stats/README.md) — the host-side session totals the footer vocabulary follows.
 - [`docs/subsystems/conversation.md`](../../../docs/subsystems/conversation.md) — how view targets and Definitions assemble.
@@ -88,7 +88,7 @@ Windows are bounded: when a step's `step/start` is outside the loaded window, it
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as the tab only reads Session events and renders them in the browser; it registers no tool, prompt section, or model input.
+None. Every view and `/context` reads Session events or host-derived projections in the browser; the package registers no tool, prompt section, or model request.
 
 #### KV Cache effect
 
@@ -98,14 +98,15 @@ No effect. The package never constructs a model request and never mutates a prom
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **Performance only.** This slice presents the performance table; other insights surfaces are deferred.
 - **Trimmed windows lose start times.** When the loaded window begins mid-step, first-token, model time, and total time cannot be derived; the row says `start unknown` instead of estimating.
 - **Code-Mode dispatches merge by root-call context.** Inner calls carry no turn or step, so each root call opens its own context keyed by the root call id, and the builder merges its dispatches into the step that owns the runner. A window that lost the dispatch start still merges the calls but cannot show their measured duration.
-- **Older-page retries are explicit.** A page request reports `grew`, `exhausted`, or `retry`; when Chat or Trajectory owns the Session's in-flight page, the Insights trigger stays visible instead of marking history exhausted or throwing.
-- **Known limitation: no whole-session wall projection.** The totals row substitutes model time + tool time because the host projections expose no whole-session wall clock. The tool segment sums paired call durations, so parallel calls can make that split look longer than a non-overlapping wall interval. This is recorded here; the view does not change host logic to fill the gap.
+- **Older-page retries are explicit.** A page request reports `prepared`, `exhausted`, or `retry`; when Chat or Trajectory owns the Session's in-flight page, the Insights trigger stays visible instead of marking history exhausted or throwing.
+- **No whole-session wall projection.** The totals row substitutes model time + tool time because host projections expose no whole-session wall clock. The tool segment sums paired call durations, so parallel calls can make that split look longer than a non-overlapping wall interval.
 - **Late re-deliveries are not turns.** Compaction can restate a pruned tool result under its original turn and step after that turn left the window; a turn with no loaded start, prompt, or end marker is dropped instead of appearing as an empty ghost row.
-- **Timing is derived, not sampled.** Total time is the last step's end minus the first step's start; queueing and scheduler waits land in the "rest" segment. The total-time bar draws tool calls as the union of their paired intervals, so parallel calls count once; the tool column keeps the summed per-call time. A turn bar is scaled against the turns currently visible on screen, so a much larger turn that scrolled away does not flatten the rows in view.
-- **Prompt images load through the shared image cache.** The pill and its preview resolve durable attachments with `uiConversation.imageUrl`, so the cache owns and revokes the browser URLs per Session binding; the view creates none of its own. A failed read shows a localized failure state with retry. Touch clients do not open the hover preview; tapping the pill loads the first image directly.
+- **Timing is derived, not sampled.** Total time is the last step's end minus the first step's start; queueing and scheduler waits land in the "rest" segment. The total-time bar draws tool calls as the union of their paired intervals, while the tool column keeps the summed per-call time.
+- **Context composition is heuristic.** System prompt, tool schema, and message token shares are estimated from character counts and labeled as heuristic estimates.
+- **Reference pricing is advisory.** Spend figures depend on the three-tier pricing catalog (user override, official verified rates with verification dates and links, or optional catalog fallback); unpriced requests remain excluded from cost sums and surfaced explicitly.
+- **Prompt images load through the shared image cache.** The pill and its preview resolve durable attachments with `uiConversation.imageUrl`, so the cache owns and revokes the browser URLs per Session binding. A failed read shows a localized failure state with retry. Touch clients open the first image directly on tap.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -113,8 +114,8 @@ No effect. The package never constructs a model request and never mutates a prom
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The panel was ported from a standalone client plugin. The table vocabulary follows `@deepseek-ai/dsh-session-stats` (model time, tool time, first token, output speed), while the layout follows the Trajectory table so the two tabs read alike.
+The package evolved from the experimental `client-ui-stats` performance table into the unified native `ui-insights` surface covering Session context, performance, fleet lineage, and global usage analytics with editable reference pricing.
 
 </details>
 
-**Runtime invariant:** No companion is published. All state derives from the Session event window, so independent observation would restate the register/fold logic rather than assert a distinct relationship.
+**Runtime invariant:** No companion is published. Performance state derives from the Session event window, while Context, Fleet, Usage Overview, and Pricing Catalog views read Remote endpoints through explicit abortable requests.
