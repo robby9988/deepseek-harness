@@ -1,4 +1,4 @@
-/** Serialized, bounded JSON requests to independent Office or UIA helper processes. */
+/** Serialized, bounded JSON requests to independent Office STA or notification helper processes. */
 import { randomUUID } from 'node:crypto'
 import type { Writable } from 'node:stream'
 import { TextDecoder } from 'node:util'
@@ -7,16 +7,13 @@ import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { isJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { WindowsDesktopError } from './error.ts'
 import { WINDOWS_DESKTOP_SCRIPT } from './script.ts'
-import { WINDOWS_UIA_SCRIPT } from './uia-script.ts'
-import { WINDOWS_UIA_POWERSHELL_SCRIPT } from './uia-powershell-script.ts'
 import { WINDOWS_NATIVE_READ_SCRIPT } from './native-read-script.ts'
-import { captureFrameLimit, WINDOWS_CAPTURE_SCRIPT } from './capture-script.ts'
 import type { DesktopConfig, DesktopOperation } from './types.ts'
 
 // The script travels over stdin so it cannot exceed Windows' command-line limit.
 /**
  * Start the JSONL worker with UTF-8 streams and no PowerShell progress records.
- * @param strictInput - Whether to reject malformed UTF-8 in the UIA protocol.
+ * @param strictInput - Whether to reject malformed UTF-8 in the protocol stream.
  * @returns The bootstrap program passed to PowerShell.
  */
 export function desktopWorkerBootstrap(strictInput: boolean): string {
@@ -71,7 +68,6 @@ function remoteError(value: Record<string, JsonValue>): WindowsDesktopError {
 
 function isMutation(operation: DesktopOperation): boolean {
   return operation === 'excel_write' || operation === 'outlook_draft' || operation === 'clipboard_write'
-    || operation === 'uia_invoke' || operation === 'uia_set_value'
 }
 
 async function withSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -86,7 +82,7 @@ async function withSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<
   }
 }
 
-/** Owns one Agent's Office or UIA references until disposal or an interrupted request. */
+/** Owns one Agent's Office references or the plugin's notification helper until disposal. */
 export class DesktopWorker {
   private live: LiveWorker | undefined
   private tail: Promise<void> = Promise.resolve()
@@ -97,11 +93,11 @@ export class DesktopWorker {
   constructor(
     private readonly subprocess: Pick<SubprocessRuntime, 'resolveExecutable' | 'spawn'>,
     private readonly config: DesktopConfig,
-    private readonly kind: 'office' | 'uia' | 'uia-powershell' | 'capture' | 'ocr' | 'notifications' = 'office',
+    private readonly kind: 'office' | 'notifications' = 'office',
   ) {}
 
   private get maxResultBytes(): number {
-    return this.kind === 'capture' ? captureFrameLimit(this.config.capture.maxImageBytes) : this.config.maxResultBytes
+    return this.config.maxResultBytes
   }
 
   /**
@@ -169,30 +165,30 @@ export class DesktopWorker {
       if (this.live.fault === undefined) return this.live
       await this.stop(this.live)
     }
-    const hostNode = this.kind === 'uia' || this.kind === 'capture' || this.kind === 'ocr' || this.kind === 'notifications'
+    const hostNode = this.kind === 'notifications'
     const env = hostNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}
     const executable = await this.subprocess.resolveExecutable(
       hostNode ? globalThis.process.execPath : this.config.executable, env, signal,
     )
     signal.throwIfAborted()
     const settings = {
-      uia: this.config.uia, maxTextChars: this.config.maxTextChars,
-      maxRequestBytes: this.config.maxRequestBytes, maxResultBytes: this.maxResultBytes,
+      kind: this.kind,
+      maxTextChars: this.config.maxTextChars,
+      maxRequestBytes: this.config.maxRequestBytes,
+      maxResultBytes: this.maxResultBytes,
       enableMutations: this.config.enableMutations,
-      ...(this.kind === 'capture' ? { capture: this.config.capture } : {}),
-      ...(this.kind === 'ocr' || this.kind === 'notifications' ? { kind: this.kind, capture: this.config.capture, ocr: this.config.ocr, notifications: this.config.notifications } : {}),
+      notifications: this.config.notifications,
     }
     const argv = hostNode
-      ? [executable, '--input-type=module', '--eval', this.kind === 'capture' ? WINDOWS_CAPTURE_SCRIPT : this.kind === 'ocr' || this.kind === 'notifications' ? WINDOWS_NATIVE_READ_SCRIPT : WINDOWS_UIA_SCRIPT,
-        this.kind === 'capture' ? import.meta.resolve('@deepseek-ai/node-addon-system/capture') : this.kind === 'ocr' ? import.meta.resolve('@deepseek-ai/node-addon-system/ocr') : this.kind === 'notifications' ? import.meta.resolve('@deepseek-ai/node-addon-system/notifications') : import.meta.resolve('@deepseek-ai/node-addon-system/uia'), JSON.stringify(settings)]
-      : [executable, '-NoLogo', '-NoProfile', '-NonInteractive', this.kind === 'office' ? '-STA' : '-MTA',
-        '-EncodedCommand', Buffer.from(desktopWorkerBootstrap(this.kind !== 'office'), 'utf16le').toString('base64')]
+      ? [executable, '--input-type=module', '--eval', WINDOWS_NATIVE_READ_SCRIPT,
+        import.meta.resolve('@deepseek-ai/node-addon-system/notifications'), JSON.stringify(settings)]
+      : [executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-STA',
+        '-EncodedCommand', Buffer.from(desktopWorkerBootstrap(false), 'utf16le').toString('base64')]
     const process = this.subprocess.spawn({
       argv,
       cwd: globalThis.process.cwd(),
       stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: this.config.maxResultBytes } },
       graceMs: this.config.shutdownTimeoutMs,
-      // The request deadline kills only a failed worker; successful requests retain it.
       signal: this.lifecycle.signal,
       env,
     })
@@ -217,11 +213,6 @@ export class DesktopWorker {
       this.fail(live, new WindowsDesktopError('Desktop input failed.', 'WINDOWS_DESKTOP_PROTOCOL_ERROR', { cause }))
     })
     if (this.kind === 'office') process.stdin.write(Buffer.from(WINDOWS_DESKTOP_SCRIPT, 'utf8').toString('base64') + '\n')
-    if (this.kind === 'uia-powershell') {
-      const encodedSettings = Buffer.from(JSON.stringify(settings), 'utf8').toString('base64')
-      const source = `$settings = ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedSettings}')));\n${WINDOWS_UIA_POWERSHELL_SCRIPT}`
-      process.stdin.write(Buffer.from(source, 'utf8').toString('base64') + '\n')
-    }
     return live
   }
 
@@ -249,7 +240,6 @@ export class DesktopWorker {
       const response = Promise.withResolvers<Record<string, JsonValue>>()
       live.pending = { id, ...response }
       try {
-        // Observe the rejection before writing: an in-memory provider may reply synchronously.
         const waiting = withSignal(response.promise, limit.signal)
         dispatched = true
         try {

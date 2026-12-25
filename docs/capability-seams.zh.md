@@ -82,6 +82,10 @@ flowchart LR
   svc_browserUse["ctx.browserUse<br/>Browser-use provider registration"]
   pkg_experimental_browser_use_playwright_mcp["experimental-browser-use-playwright-mcp"]
   pkg_experimental_browser_use_chrome_devtools_mcp["experimental-browser-use-chrome-devtools-mcp"]
+  pkg_device_control["device-control"]
+  svc_deviceControl["ctx.deviceControl<br/>Device-control provider registration"]
+  pkg_device_win32["device-win32"]
+  pkg_tool_device_control["tool-device-control"]
   pkg_shared_texture["shared-texture"]
   svc_sharedTexture["ctx.sharedTexture<br/>Shared-texture presentation"]
   pkg_frame_forwarding["frame-forwarding"]
@@ -378,6 +382,8 @@ flowchart LR
   pkg_deepseek_auth --> svc_deepseekAuth
   pkg_deepseek_chat_import --> svc_deepseekChatImport
   pkg_deepseek_llm_api_extensions --> svc_deepseekLlmApiExtensions
+  pkg_device_control --> svc_deviceControl
+  pkg_device_win32 --> svc_deviceControl
   pkg_environment --> svc_environments
   pkg_environment_local --> svc_environments
   pkg_environment_ssh --> svc_environments
@@ -535,6 +541,7 @@ flowchart LR
   svc_deepseekAuth --> pkg_web_deepseek_api
   svc_deepseekAuth --> pkg_web_search_deepseek
   svc_deepseekLlmApiExtensions --> pkg_llm_deepseek
+  svc_deviceControl --> pkg_tool_device_control
   svc_directoryPicker --> pkg_api_workspace_controller
   svc_dynamicCordisRunner --> pkg_tool_cordis
   svc_fileReferences --> pkg_api_session_controller
@@ -701,6 +708,7 @@ flowchart LR
 | `ctx.mcpResources` | `seam` | [`mcp-resources`](../packages/mcp/mcp-resources) | [`mcp-client`](../packages/mcp/mcp-client) | [`mcp-resources`](../packages/mcp/mcp-resources), [`mcp-pwsh`](../packages/mcp/mcp-pwsh) | - | 连接所有者提供的操作在调用 agent 的作用域内服务于共享资源工具。 |
 | `ctx.mcpToolDirectory` | `service` | [`mcp-client`](../packages/mcp/mcp-client) | - | [`mcp-pwsh`](../packages/mcp/mcp-pwsh) | - | 由连接拥有的世代在调用 Agent 的作用域内提供有界元数据和完整 schema；对已加载精确定义的检查不会授予执行权限。 |
 | `ctx.browserUse` | `seam` | [`browser-use`](../packages/browser-use/browser-use) | [`experimental-browser-use-playwright-mcp`](../packages/experimental/browser-use-playwright-mcp), [`experimental-browser-use-chrome-devtools-mcp`](../packages/experimental/browser-use-chrome-devtools-mcp) | [`experimental-browser-use-playwright-mcp`](../packages/experimental/browser-use-playwright-mcp), [`experimental-browser-use-chrome-devtools-mcp`](../packages/experimental/browser-use-chrome-devtools-mcp) | - | 每个服务实例注册一个提供方拥有的名称。提供方按实时 Session 拥有自己的工具与浏览器资源；共享服务不提供浏览器操作 API。 |
+| `ctx.deviceControl` | `seam` | [`device-control`](../packages/device-control/device-control) | [`device-win32`](../packages/device-control/device-win32) | [`tool-device-control`](../packages/device-control/tool-device-control) | - | Registers device providers behind one service. Every read passes the privacy deny-list and every write passes deterministic risk tiers: low-risk semantic actions run without a prompt, high-risk actions wait for a human decision, and each dispatched action emits an audit record. |
 | `ctx.sharedTexture` | `seam` | [`shared-texture`](../packages/shared-texture/shared-texture) | - | [`frame-forwarding`](../packages/experimental/frame-forwarding) | - | Desktop Host 实现独占的 Host 认领，把基于 GPU 的帧提交给 Desktop；本包的 Client 半边把 Desktop preload 桥接提供为 Client 服务。使用方不接触 Mach 端口、Win32 句柄或 Electron。 |
 | `ctx.officeKit` | `core` | [`office-kit`](../packages/document/office-kit) | - | [`client-ui-sidebar-documentpreview`](../packages/client/ui-sidebar-documentpreview), [`tool-document`](../packages/document/tool-document) | - | 已授权的 Office 字节在宿主上使用已声明的原生目标引擎渲染为 PDF 或图片、转换或重算；未声明原生目标时使用 Node WASM。 |
 | `ctx.attachments` | `seam` | [`attachment`](../packages/attachment/attachment) | [`attachment-local`](../packages/attachment/attachment-local) | [`api-session-controller`](../packages/api/session-controller), [`tool-fs`](../packages/fs/tool-fs), [`llm-pi-ai`](../packages/llm/llm-pi-ai), [`llm-deepseek`](../packages/llm/llm-deepseek) | - | 宿主会在会话事件之前提交已接受的图片；提供方适配器将已授权的持久引用解析为提供方原生内容。 |

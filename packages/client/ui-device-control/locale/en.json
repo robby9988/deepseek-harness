@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Device control UI",
+    "description": "Renders device-control tool calls, redacted visual captures, and structured risk approval cards."
+  }
+}

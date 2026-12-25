@@ -53,7 +53,8 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
 | `@deepseek-ai/dsh-tool-web` | `web_fetch`, `web_search` | `ctx.tools`, `ctx.web`, `ctx.systemPrompt`, `ctx.agents` | `tool/call`, `tool/result` | - | web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps. |
-| `@deepseek-ai/dsh-windows-desktop` | `windows_capture_window`, `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_ocr_window`, `windows_office_list`, `windows_outlook_draft`, `windows_uia_invoke`, `windows_uia_set_value`, `windows_uia_snapshot`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)`, `ctx.attachments + ctx.llm (capture)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, Windows clipboard, or UIA application state (approved writes)`, `durable attachment (capture)` | - | Optional Windows connector. This catalog includes Office, UIA, and window capture with mutations enabled. UIA, capture, and mutations are disabled by default; installed COM registrations determine available Office tools. Capture requires an explicitly identified window and an image-capable model route; it returns a stored attachment without activating the target. Each write requires host approval. UIA Invoke can submit, delete, or otherwise change application state. Office adapters do not send email or explicitly save attached documents; AutoSave, add-ins, or draft synchronization may persist changes. |
+| `@deepseek-ai/dsh-tool-device-control` | `device_act`, `device_capture`, `device_inspect`, `device_list` | `ctx.tools`, `ctx.deviceControl`, `a calling Agent`, `ctx.llm (capture)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (high-risk actions)`, `device-control/action` | - | Four compact tools (device_list, device_inspect, device_capture, device_act) over ctx.deviceControl. GUI automation moved here from @deepseek-ai/dsh-windows-desktop. |
+| `@deepseek-ai/dsh-windows-desktop` | `windows_clipboard_write`, `windows_desktop_query`, `windows_excel_read`, `windows_excel_write`, `windows_office_list`, `windows_outlook_draft`, `windows_word_outline` | `ctx.tools`, `ctx.subprocess`, `a calling Agent`, `ctx.approval (writes)` | `tool/call`, `tool/result`, `approval/asked + approval/decided (writes)`, `attached Excel cells, Outlook drafts, or Windows clipboard (approved writes)` | - | Optional Windows connector for attached Office COM documents, clipboard writes, CIM system queries, and toast notifications. Mutations are disabled by default and require host approval; installed COM registrations determine available Office tools. GUI automation lives in @deepseek-ai/dsh-device-control, @deepseek-ai/dsh-device-win32, and @deepseek-ai/dsh-tool-device-control. |
 
 <a id="deepseek-aidsh-im"></a>
 
@@ -3016,60 +3017,241 @@ Source: [`packages/web/tool-web/src/index.ts`](../packages/web/tool-web/src/inde
 
 web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.
 
-<a id="deepseek-aidsh-windows-desktop"></a>
+<a id="deepseek-aidsh-tool-device-control"></a>
 
-## `@deepseek-ai/dsh-windows-desktop`
+## `@deepseek-ai/dsh-tool-device-control`
 
-### `windows_capture_window`
+### `device_act`
 
-Capture one explicitly identified Windows window without bringing it to the foreground. Use the window handle and process id from a desktop query or UI Automation snapshot. An optional region selects physical pixels relative to that window; unavailable windows are reported without selecting another target.
+Execute one privacy-screened, risk-gated action against a previously inspected snapshotId. High-risk actions wait for host approval; returns <action_feedback> XML and L0-L3 visual segments.
 
 ```json
 {
   "type": "object",
   "properties": {
-    "windowHandle": {
+    "deviceId": {
       "type": "string",
-      "description": "Nonzero HWND as a decimal or 0x hexadecimal string."
+      "description": "Registered device identity."
     },
-    "processId": {
-      "type": "integer",
-      "description": "Process id owning the selected window."
+    "targetId": {
+      "type": "string",
+      "description": "Target identity returned by device_list."
     },
-    "region": {
+    "snapshotId": {
+      "type": "string",
+      "description": "Snapshot id returned by the latest device_inspect or device_act."
+    },
+    "action": {
       "type": "object",
-      "description": "Optional rectangle inside the source window, in physical pixels; left/top start at zero and width/height must be positive.",
+      "description": "Structured DeviceAction payload.",
       "additionalProperties": false,
       "properties": {
-        "left": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "invoke",
+            "set_value",
+            "toggle",
+            "select",
+            "expand_collapse",
+            "scroll",
+            "window_op",
+            "post_click",
+            "pointer_click",
+            "pointer_drag",
+            "pointer_scroll",
+            "key_combo",
+            "type_text",
+            "touch_tap",
+            "touch_swipe",
+            "touch_long_press",
+            "device_key",
+            "launch_app"
+          ]
+        },
+        "shortId": {
+          "type": "string"
+        },
+        "itemShortId": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "up",
+            "down",
+            "left",
+            "right"
+          ]
+        },
+        "amount": {
           "type": "integer"
         },
-        "top": {
+        "op": {
+          "type": "string",
+          "enum": [
+            "focus",
+            "minimize",
+            "maximize",
+            "restore",
+            "close"
+          ]
+        },
+        "point": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "from": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "to": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "button": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "middle"
+          ]
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "durationMs": {
           "type": "integer"
         },
-        "width": {
-          "type": "integer"
+        "key": {
+          "type": "string"
         },
-        "height": {
-          "type": "integer"
+        "packageName": {
+          "type": "string"
         }
       },
       "required": [
-        "left",
-        "top",
-        "width",
-        "height"
+        "type"
       ]
+    },
+    "steeringEpoch": {
+      "type": "integer",
+      "description": "Optional planned steering epoch for concurrency protection."
+    },
+    "visual": {
+      "type": "string",
+      "description": "Use full to force an L3 anchor refresh.",
+      "enum": [
+        "auto",
+        "full"
+      ]
+    },
+    "som": {
+      "type": "boolean",
+      "description": "Set false to disable sparse Set-of-Mark badges and force L3 refresh."
     }
   },
   "required": [
-    "windowHandle",
-    "processId"
+    "deviceId",
+    "targetId",
+    "snapshotId",
+    "action"
   ]
 }
 ```
 
-Source: [`packages/connector/windows-desktop/src/capture-tools.ts`](../packages/connector/windows-desktop/src/capture-tools.ts)
+Source: [`packages/device-control/tool-device-control/src/index.ts`](../packages/device-control/tool-device-control/src/index.ts)
+
+### `device_capture`
+
+Capture one redacted screenshot of an addressable target. Requires an image-capable model route.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "description": "Registered device identity."
+    },
+    "targetId": {
+      "type": "string",
+      "description": "Target identity returned by device_list."
+    }
+  },
+  "required": [
+    "deviceId",
+    "targetId"
+  ]
+}
+```
+
+Source: [`packages/device-control/tool-device-control/src/index.ts`](../packages/device-control/tool-device-control/src/index.ts)
+
+### `device_inspect`
+
+Inspect the accessibility tree of one target window or surface and return compact norm1000 semantic XML. Call before device_act.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "description": "Registered device identity."
+    },
+    "targetId": {
+      "type": "string",
+      "description": "Target identity returned by device_list."
+    }
+  },
+  "required": [
+    "deviceId",
+    "targetId"
+  ]
+}
+```
+
+Source: [`packages/device-control/tool-device-control/src/index.ts`](../packages/device-control/tool-device-control/src/index.ts)
+
+### `device_list`
+
+List registered devices and their capabilities, or list privacy-filtered targets for a specific deviceId.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "deviceId": {
+      "type": "string",
+      "description": "Optional registered deviceId to enumerate targets for."
+    }
+  }
+}
+```
+
+Source: [`packages/device-control/tool-device-control/src/index.ts`](../packages/device-control/tool-device-control/src/index.ts)
+
+Four compact tools (device_list, device_inspect, device_capture, device_act) over ctx.deviceControl. GUI automation moved here from @deepseek-ai/dsh-windows-desktop.
+
+<a id="deepseek-aidsh-windows-desktop"></a>
+
+## `@deepseek-ai/dsh-windows-desktop`
 
 ### `windows_clipboard_write`
 
@@ -3221,57 +3403,6 @@ After user approval, replace values in one attached Excel range without saving t
 
 Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
-### `windows_ocr_window`
-
-Read text from one explicitly identified Windows window using local OCR. Use this when its UI Automation tree lacks the required text. An optional region selects window-relative physical pixels. Returns text and word rectangles without sending a screenshot; installed Windows OCR language support and package identity are required.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "windowHandle": {
-      "type": "string",
-      "description": "Nonzero HWND from a desktop query or UI Automation snapshot, as a decimal or hexadecimal string."
-    },
-    "processId": {
-      "type": "integer",
-      "description": "The process id owning the selected window."
-    },
-    "region": {
-      "type": "object",
-      "description": "Optional crop inside the selected window, in physical pixels.",
-      "additionalProperties": false,
-      "properties": {
-        "left": {
-          "type": "integer"
-        },
-        "top": {
-          "type": "integer"
-        },
-        "width": {
-          "type": "integer"
-        },
-        "height": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "left",
-        "top",
-        "width",
-        "height"
-      ]
-    }
-  },
-  "required": [
-    "windowHandle",
-    "processId"
-  ]
-}
-```
-
-Source: [`packages/connector/windows-desktop/src/ocr-tools.ts`](../packages/connector/windows-desktop/src/ocr-tools.ts)
-
 ### `windows_office_list`
 
 List documents in an already-running Excel or Word instance, including unsaved documents. Does not launch Office or open files. Returned document ids belong to this conversation and are replaced by the next list of that application.
@@ -3324,81 +3455,6 @@ After user approval, save a plain-text draft in an already-running classic Outlo
 
 Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
-### `windows_uia_invoke`
-
-After host approval, invoke one retained UIA control. This can submit, delete or otherwise change application state. The action consumes its snapshot. On an unknown outcome, inspect the application and obtain a new snapshot before continuing.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "snapshotId": {
-      "type": "string",
-      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
-    },
-    "elementId": {
-      "type": "string",
-      "description": "Exact element id from that snapshot; never a name or runtime-id array."
-    }
-  },
-  "required": [
-    "snapshotId",
-    "elementId"
-  ]
-}
-```
-
-Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
-
-### `windows_uia_set_value`
-
-After host approval, replace a retained UIA control value using Value Pattern. An empty string clears the value. The action consumes its snapshot; disabled or read-only controls are rejected. No mouse or keyboard fallback is used, and unknown outcomes must be inspected before retrying.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "snapshotId": {
-      "type": "string",
-      "description": "Snapshot id returned by windows_uia_snapshot in this conversation."
-    },
-    "elementId": {
-      "type": "string",
-      "description": "Exact element id from that snapshot; never a name or runtime-id array."
-    },
-    "value": {
-      "type": "string",
-      "description": "Replacement text; empty clears the control."
-    }
-  },
-  "required": [
-    "snapshotId",
-    "elementId",
-    "value"
-  ]
-}
-```
-
-Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
-
-### `windows_uia_snapshot`
-
-Read a bounded UI Automation control tree for a window or the foreground window. Returns names, types, bounds and supported Invoke/Value patterns, never password values. Ids belong to this conversation and expire after a new snapshot, an action, timeout or worker restart. Check truncated and reasons before treating the tree as complete.
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "windowHandle": {
-      "type": "string",
-      "description": "Optional nonzero HWND as a decimal or 0x hexadecimal string; absent selects foreground."
-    }
-  }
-}
-```
-
-Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
-
 ### `windows_word_outline`
 
 Read a bounded heading outline from an already-open Word document. List open documents first to obtain a document id.
@@ -3420,4 +3476,4 @@ Read a bounded heading outline from an already-open Word document. List open doc
 
 Source: [`packages/connector/windows-desktop/src/tools.ts`](../packages/connector/windows-desktop/src/tools.ts)
 
-Optional Windows connector. This catalog includes Office, UIA, and window capture with mutations enabled. UIA, capture, and mutations are disabled by default; installed COM registrations determine available Office tools. Capture requires an explicitly identified window and an image-capable model route; it returns a stored attachment without activating the target. Each write requires host approval. UIA Invoke can submit, delete, or otherwise change application state. Office adapters do not send email or explicitly save attached documents; AutoSave, add-ins, or draft synchronization may persist changes.
+Optional Windows connector for attached Office COM documents, clipboard writes, CIM system queries, and toast notifications. Mutations are disabled by default and require host approval; installed COM registrations determine available Office tools. GUI automation lives in @deepseek-ai/dsh-device-control, @deepseek-ai/dsh-device-win32, and @deepseek-ai/dsh-tool-device-control.

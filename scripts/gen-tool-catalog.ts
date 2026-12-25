@@ -72,8 +72,8 @@ import type { ImToolHost } from '@deepseek-ai/dsh-im/src/tools.ts'
 import { applyTools as applyImTools } from '@deepseek-ai/dsh-im/src/tools.ts'
 import { resolveDesktopConfig } from '@deepseek-ai/dsh-windows-desktop/src/config.ts'
 import { registerDesktopTools } from '@deepseek-ai/dsh-windows-desktop/src/tools.ts'
-import { registerCaptureTools } from '@deepseek-ai/dsh-windows-desktop/src/capture-tools.ts'
-import { registerOcrTools } from '@deepseek-ai/dsh-windows-desktop/src/ocr-tools.ts'
+import DeviceControlService from '@deepseek-ai/dsh-device-control'
+import * as ToolDeviceControl from '@deepseek-ai/dsh-tool-device-control'
 import * as ToolSchedule from '@deepseek-ai/dsh-tool-schedule'
 import ScheduleService from '@deepseek-ai/dsh-schedule'
 import Lsp from '@deepseek-ai/dsh-lsp'
@@ -818,26 +818,26 @@ const TOOL_PACKAGES: ToolPackage[] = [
       'web_search and web_fetch keep provider selection behind ctx.web so model-visible schemas stay stable across backend swaps.',
   },
   {
+    pkg: '@deepseek-ai/dsh-tool-device-control',
+    dir: 'tool-device-control',
+    source: 'packages/device-control/tool-device-control/src/index.ts',
+    requires: ['ctx.tools', 'ctx.deviceControl', 'a calling Agent', 'ctx.llm (capture)'],
+    writes: ['tool/call', 'tool/result', 'approval/asked + approval/decided (high-risk actions)', 'device-control/action'],
+    async mount(ctx) {
+      await ctx.plugin(DeviceControlService, { enableMutations: true })
+      await ctx.plugin(ToolDeviceControl)
+    },
+    note: 'Four compact tools (device_list, device_inspect, device_capture, device_act) over ctx.deviceControl. GUI automation moved here from @deepseek-ai/dsh-windows-desktop.',
+  },
+  {
     pkg: '@deepseek-ai/dsh-windows-desktop',
     dir: 'windows-desktop',
-    source: {
-      windows_capture_window: 'packages/connector/windows-desktop/src/capture-tools.ts',
-      windows_ocr_window: 'packages/connector/windows-desktop/src/ocr-tools.ts',
-      ...Object.fromEntries([
-        'windows_clipboard_write', 'windows_desktop_query', 'windows_excel_read', 'windows_excel_write',
-        'windows_office_list', 'windows_outlook_draft', 'windows_word_outline',
-        'windows_uia_invoke', 'windows_uia_set_value', 'windows_uia_snapshot',
-      ].map(name => [name, 'packages/connector/windows-desktop/src/tools.ts'])),
-    },
-    requires: ['ctx.tools', 'ctx.subprocess', 'a calling Agent', 'ctx.approval (writes)', 'ctx.attachments + ctx.llm (capture)'],
-    writes: ['tool/call', 'tool/result', 'approval/asked + approval/decided (writes)', 'attached Excel cells, Outlook drafts, Windows clipboard, or UIA application state (approved writes)', 'durable attachment (capture)'],
+    source: 'packages/connector/windows-desktop/src/tools.ts',
+    requires: ['ctx.tools', 'ctx.subprocess', 'a calling Agent', 'ctx.approval (writes)'],
+    writes: ['tool/call', 'tool/result', 'approval/asked + approval/decided (writes)', 'attached Excel cells, Outlook drafts, or Windows clipboard (approved writes)'],
     async mount(ctx) {
-      // Harvest every capability without probing Windows, attaching Office, or spawning a worker.
-      await ctx.plugin(CatalogAttachmentStore)
-      await ctx.plugin(LlmRuntime)
-      const config = resolveDesktopConfig({
-        enableMutations: true, uia: { enabled: true }, capture: { enabled: true }, ocr: { enabled: true },
-      })
+      // Harvest every Office, clipboard, and query capability without probing Windows or spawning a worker.
+      const config = resolveDesktopConfig({ enableMutations: true })
       const invoke = () => {
         throw new Error('gen-tool-catalog: desktop execution is unavailable during schema harvest')
       }
@@ -847,13 +847,8 @@ const TOOL_PACKAGES: ToolPackage[] = [
         word: true,
         outlook: true,
       }, invoke, lifecycle)
-      registerOcrTools(ctx, config, invoke, lifecycle)
-      await ctx.plugin({
-        name: 'capture-catalog', inject: ['tools'],
-        apply(inner: Context) { registerCaptureTools(inner, config, invoke, lifecycle) },
-      })
     },
-    note: 'Optional Windows connector. This catalog includes Office, UIA, and window capture with mutations enabled. UIA, capture, and mutations are disabled by default; installed COM registrations determine available Office tools. Capture requires an explicitly identified window and an image-capable model route; it returns a stored attachment without activating the target. Each write requires host approval. UIA Invoke can submit, delete, or otherwise change application state. Office adapters do not send email or explicitly save attached documents; AutoSave, add-ins, or draft synchronization may persist changes.',
+    note: 'Optional Windows connector for attached Office COM documents, clipboard writes, CIM system queries, and toast notifications. Mutations are disabled by default and require host approval; installed COM registrations determine available Office tools. GUI automation lives in @deepseek-ai/dsh-device-control, @deepseek-ai/dsh-device-win32, and @deepseek-ai/dsh-tool-device-control.',
   },
 ]
 

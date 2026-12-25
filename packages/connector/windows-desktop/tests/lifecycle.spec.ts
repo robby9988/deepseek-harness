@@ -377,6 +377,18 @@ describe('Windows desktop plugin lifecycle', () => {
     expect(f.peer.channels.every(channel => channel.waited === 1)).toBe(true)
   })
 
+  it('disposes an Agent safely after the plugin has already unloaded and before unload', async () => {
+    const f = await fixture()
+    const plugin = await f.mount()
+    const h1 = await f.ctx.agents.create({ sessionId: brandString<SessionId>('desktop-before-plugin-dispose') })
+    await f.call(h1.agent, 'windows_desktop_query', { query: 'processes' })
+    await h1.dispose()
+    const h2 = await f.ctx.agents.create({ sessionId: brandString<SessionId>('desktop-after-plugin-dispose') })
+    await f.call(h2.agent, 'windows_desktop_query', { query: 'processes' })
+    await plugin.dispose()
+    await h2.dispose()
+  })
+
   it('joins Agent cleanup already waiting for exit before completing plugin unload', async () => {
     const f = await fixture()
     const plugin = await f.mount()

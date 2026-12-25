@@ -28,7 +28,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     const names = catalog.flatMap(entry => entry.schemas.map(s => s.name)).sort()
     expect(names).toEqual([
       'apply_patch', 'ask_user_question', 'bash', 'bash', 'cordis_inspect',
-      'create_goal', 'document_convert', 'document_recalculate', 'document_render', 'edit', 'enter_worktree', 'exit_plan_mode', 'exit_worktree', 'file_history', 'file_metadata', 'get_goal', 'glob', 'grep',
+      'create_goal', 'device_act', 'device_capture', 'device_inspect', 'device_list', 'document_convert', 'document_recalculate', 'document_render', 'edit', 'enter_worktree', 'exit_plan_mode', 'exit_worktree', 'file_history', 'file_metadata', 'get_goal', 'glob', 'grep',
       'im_history', 'im_members', 'im_read', 'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file',
       'interrupt_agent', 'job_kill', 'job_list', 'job_output',
       'list_agents', 'list_mcp_resource_templates', 'list_mcp_resources', 'list_session',
@@ -41,8 +41,8 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'team_task_get', 'team_task_list', 'team_task_update', 'terminal_close', 'terminal_list',
       'terminal_open', 'terminal_read', 'terminal_send', 'terminal_signal', 'todo_write',
       'update_goal', 'user_terminal_list', 'user_terminal_read', 'wait_agent', 'web_fetch', 'web_search',
-      'windows_capture_window', 'windows_clipboard_write', 'windows_desktop_query', 'windows_excel_read', 'windows_excel_write',
-      'windows_ocr_window', 'windows_office_list', 'windows_outlook_draft', 'windows_uia_invoke', 'windows_uia_set_value', 'windows_uia_snapshot',
+      'windows_clipboard_write', 'windows_desktop_query', 'windows_excel_read', 'windows_excel_write',
+      'windows_office_list', 'windows_outlook_draft',
       'windows_word_outline', 'workflow', 'write',
     ])
     // Every tool carries a JSON-Schema `parameters` object (what the model sees).
@@ -60,10 +60,11 @@ describe('gen-tool-catalog collectToolCatalog', () => {
     expect(desktop?.sources.windows_excel_write).toBe('packages/connector/windows-desktop/src/tools.ts')
     expect(desktop?.schemas.find(schema => schema.name === 'windows_office_list')?.parameters)
       .toHaveProperty('properties.application.enum', ['excel', 'word'])
-    expect(desktop?.note).toContain('UIA, capture, and mutations are disabled by default')
-    expect(desktop?.sources.windows_capture_window).toBe('packages/connector/windows-desktop/src/capture-tools.ts')
-    expect(desktop?.schemas.find(schema => schema.name === 'windows_capture_window')?.parameters)
-      .toMatchObject({ required: ['windowHandle', 'processId'], properties: { region: { type: 'object' } } })
+    expect(desktop?.note).toContain('GUI automation lives in @deepseek-ai/dsh-device-control')
+    const deviceTools = catalog.find(entry => entry.pkg === '@deepseek-ai/dsh-tool-device-control')
+    expect(deviceTools?.schemas.map(schema => schema.name)).toEqual([
+      'device_act', 'device_capture', 'device_inspect', 'device_list',
+    ])
   })
 
   it('resolves a runtime-spread enum to its literal members (the payoff over AST)', async () => {

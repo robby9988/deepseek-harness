@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-device-control/README.md
+/:
+  en: 053ad091930dd735
+  zh: 079232240660eabc
+/deepseek-ai-dsh-client-ui-device-control:
+  en: 37b3a2208918a307
+  zh: 03ad3a085f60aac3
+/deepseek-ai-dsh-client-ui-device-control/summary:
+  en: 080a5d7d7f2a57ba
+  zh: 76a13bc2bdc97f99
+/deepseek-ai-dsh-client-ui-device-control/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 5ad581e817ba2925
+/deepseek-ai-dsh-client-ui-device-control/use-this-package:
+  en: c50bb3a15557ab82
+  zh: 9264efb00ce6b151
+/deepseek-ai-dsh-client-ui-device-control/use-this-package/device-tool-rows:
+  en: 8d3d7cbdff4672e0
+  zh: 99a1be6dd70afe2b
+/deepseek-ai-dsh-client-ui-device-control/use-this-package/structured-approval-cards:
+  en: 294653a8fbffafbc
+  zh: 553d7c48b7d23fb3
+/deepseek-ai-dsh-client-ui-device-control/understand-the-implementation:
+  en: 08c48b85b9ec4938
+  zh: 25292452f65baa14
+/deepseek-ai-dsh-client-ui-device-control/further-exploration:
+  en: c10c2141604cde4e
+  zh: 3bceb7e98a6bda3e
+/deepseek-ai-dsh-client-ui-device-control/model-experience:
+  en: d6d8459bf1e0382c
+  zh: 34b6dcda2313e456
+/deepseek-ai-dsh-client-ui-device-control/model-experience/kv-cache-effect:
+  en: ca75c51c89c2c9b0
+  zh: 869db89a4e1420db
+/deepseek-ai-dsh-client-ui-device-control/known-limitations-and-deferred-work:
+  en: d6060519b13123bd
+  zh: e5bcb1f1698a010a
+/deepseek-ai-dsh-client-ui-device-control/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

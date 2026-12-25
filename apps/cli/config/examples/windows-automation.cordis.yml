@@ -38,16 +38,25 @@
       disabled: !!js process.platform !== 'win32'
       config:
         enableMutations: true
-        uia:
-          enabled: true
-          backend: auto
-        desktopDrive: true
-        capture:
-          enabled: false
-        ocr:
-          enabled: false
         notifications:
           enabled: false
+    - id: device-control
+      name: '@deepseek-ai/dsh-device-control'
+      disabled: !!js process.platform !== 'win32'
+      config:
+        enableMutations: true
+    - id: device-win32
+      name: '@deepseek-ai/dsh-device-win32'
+      disabled: !!js process.platform !== 'win32'
+      config:
+        capture:
+          enabled: true
+        ocr:
+          enabled: false
+        desktopDrive: true
+    - id: tool-device-control
+      name: '@deepseek-ai/dsh-tool-device-control'
+      disabled: !!js process.platform !== 'win32'
 
 - id: preset-standard
   name: '@deepseek-ai/dsh-agent-preset'

@@ -21,9 +21,6 @@
       "path": "../../core/agent"
     },
     {
-      "path": "../../attachment/attachment"
-    },
-    {
       "path": "../../llm/llm"
     },
     {
@@ -46,12 +43,6 @@
     },
     {
       "path": "../../util/values"
-    },
-    {
-      "path": "../../shell/tool-pwsh-persistent"
-    },
-    {
-      "path": "../../terminal/terminal"
     },
     {
       "path": "../../core/session"

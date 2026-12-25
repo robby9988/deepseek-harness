@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/windows-desktop-device-control-migration/guide.md
+/:
+  en: 3ee6cb90f5ee9713
+  zh: af4317b90c56a125
+/windows-gui-control-moves-to-device-control-packages:
+  en: e4e7383356f9730b
+  zh: b51f41f02c7accaa
+/windows-gui-control-moves-to-device-control-packages/change:
+  en: 2ace5bc52d5a44ab
+  zh: cf5e64f8aeb7dc2e
+/windows-gui-control-moves-to-device-control-packages/migration:
+  en: 2152114cdbeabeaf
+  zh: c98ceb21faacd105

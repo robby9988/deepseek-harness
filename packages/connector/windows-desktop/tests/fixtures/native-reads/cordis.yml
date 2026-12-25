@@ -7,14 +7,12 @@
 - name: '@deepseek-ai/dsh-tool-registry-native'
 - name: '@deepseek-ai/dsh-agent-loop'
 - name: ./model.ts
-- name: ../uia/subprocess.ts
+- name: ../notifications/subprocess.ts
   config:
-    emitNoticeOnOcr: true
+    emitNoticeOnQuery: true
 - id: windows-desktop
   name: '@deepseek-ai/dsh-windows-desktop'
   config:
-    ocr:
-      enabled: true
     notifications:
       enabled: true
       appIds: [Allowed.App]

@@ -1159,6 +1159,73 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'deviceControl',
+    summary: 'Provider-neutral device-control gateway (`ctx.deviceControl`).',
+    description: 'Provider-neutral device-control gateway (`ctx.deviceControl`). Providers register through DeviceControlService.registerProvider; every read and write passes the privacy deny-list, and every write passes the risk gate before dispatch.',
+    methods: [
+      {
+        signature: 'registerProvider(provider: DeviceProvider): () => Promise<void>',
+        description: 'Reserve one device identity until the contribution is disposed; a second registration of the identity fails, including while the first is closing.',
+        parameters: [{ name: 'provider', description: 'provider implementation that owns its device resources.' }],
+        returns: 'the effect disposer that releases this exact registration.',
+      },
+      {
+        signature: 'listDevices(): readonly DeviceSummary[]',
+        description: 'Report every registered provider with its display name and capabilities.',
+        parameters: [],
+        returns: 'the registered devices in registration order.',
+      },
+      {
+        signature: 'advanceSteeringEpoch(agent: Agent, reason: string): SteeringEpoch',
+        description: 'Move an Agent to the next steering epoch; actions planned under earlier epochs are superseded. Providers with an `interrupt` hook stop in-flight work for the superseded epoch.',
+        parameters: [{ name: 'agent', description: 'Agent whose steering changed, such as by a new user instruction.' }, { name: 'reason', description: 'human-readable interruption reason forwarded to providers.' }],
+        returns: 'the new epoch.',
+      },
+      {
+        signature: 'currentSteeringEpoch(agent: Agent): SteeringEpoch',
+        description: 'Read an Agent\'s current steering epoch.',
+        parameters: [{ name: 'agent', description: 'Agent to read.' }],
+        returns: 'the current epoch; `0` before the first advance.',
+      },
+      {
+        signature: 'async listTargets(deviceId: DeviceId, signal: AbortSignal): Promise<readonly DeviceTarget[]>',
+        description: 'List the addressable targets of one device, omitting targets the privacy deny-list blocks.',
+        parameters: [{ name: 'deviceId', description: 'registered device.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'allowed targets in provider order.',
+      },
+      {
+        signature: 'async inspect(request: DeviceInspectRequest, signal: AbortSignal): Promise<DeviceInspectResult>',
+        description: 'Capture a UI tree snapshot after the privacy check and render it as model-visible XML.',
+        parameters: [{ name: 'request', description: 'device and target to inspect.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'the snapshot, its XML, and the rectangles to mask in any image of the target.',
+      },
+      {
+        signature: 'async capture(request: DeviceCaptureRequest, signal: AbortSignal): Promise<DeviceCaptureResult>',
+        description: 'Capture one redacted image of a target after the privacy check; the provider applies the masks.',
+        parameters: [{ name: 'request', description: 'device and target to capture.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'the persisted redacted image.',
+      },
+      {
+        signature: 'async observeShadow(request: DeviceShadowRequest, signal: AbortSignal): Promise<ShadowObservation>',
+        description: 'Observe a target without producing model-visible output; the privacy check still applies.',
+        parameters: [{ name: 'request', description: 'device and target to observe.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'the shadow observation.',
+      },
+      {
+        signature: 'pendingApprovalOf(callId: DeviceExecContext[\'callId\']): PendingApprovalContext | undefined',
+        description: 'The approval context registered for a pending high-risk action.',
+        parameters: [{ name: 'callId', description: 'tool call that requested the action.' }],
+        returns: 'the context while the action waits for a decision; `undefined` otherwise.',
+      },
+      {
+        signature: 'async act(request: DeviceActRequest, exec: DeviceExecContext): Promise<DeviceActResult>',
+        description: 'Perform one action: require mutations to be enabled, pass the privacy deny-list and the risk gate, obtain a human decision for high-risk actions, re-check the steering epoch before and after that decision, dispatch to the provider, plan L0–L3 feedback, and emit the audit record.',
+        parameters: [{ name: 'request', description: 'target, planned snapshot, action, optional baseline, optional planned steering epoch and approval preview, and explicit feedback overrides.' }, { name: 'exec', description: 'owning Agent, tool call, tool name, and caller cancellation.' }],
+        returns: 'the canonical result with the model-visible feedback XML.',
+      },
+    ],
+  },
+  {
     key: 'directoryPicker',
     summary: 'Abstract directory-picking service.',
     description: 'Abstract directory-picking service. Subclass, implement `capability()`, and load the subclass as a plugin — it registers as `ctx.directoryPicker` (one implementation per context; loading a second throws, cordis\' standard duplicate-service behavior). The capability object must be stable for the service lifetime: consumers may capture it across calls.',
@@ -6025,6 +6092,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'device-control/action',
+    mode: 'parallel',
+    signature: '\'device-control/action\'(record: DeviceActionAuditRecord): void',
+    summary: 'One device action finished through the gateway, whether approved automatically or by a human.',
+    description: 'One device action finished through the gateway, whether approved automatically or by a human. Listeners receive the durable audit record; a listener failure is logged and does not undo the action.',
+    parameters: [{ name: 'record', description: 'audit facts of the finished action.' }],
+  },
+  {
     name: 'domain/changed',
     mode: 'emit',
     signature: '\'domain/changed\'(change: DomainChanged): void',
@@ -6733,6 +6808,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AccountWallet {\n    readonly currency: \'CNY\' | \'USD\';\n    readonly balance: string;\n}',
   },
   {
+    name: 'ActionId',
+    declaration: 'export type ActionId = Branded<\'ActionId\'>;',
+  },
+  {
     name: 'AdapterRegistrationHandle',
     declaration: 'export interface AdapterRegistrationHandle {\n    (): void;\n    replace(providers: string[]): void;\n}',
   },
@@ -6953,6 +7032,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AudioFrame {\n    readonly pcm: string;\n}',
   },
   {
+    name: 'AuditDecision',
+    declaration: 'export type AuditDecision = \'auto-low-risk\' | \'human-approved\';',
+  },
+  {
     name: 'AuthenticationProvider',
     declaration: 'export interface AuthenticationProvider {\n    authenticate(request: ConnectionTrustRequest): PeerScope | undefined;\n}',
   },
@@ -7035,6 +7118,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BashEnvVariableInfo',
     declaration: 'export interface BashEnvVariableInfo extends BashEnvVariable {\n    contributor: string;\n    key: DshEnvironmentKey;\n}',
+  },
+  {
+    name: 'BilingualText',
+    declaration: 'export interface BilingualText {\n    readonly en: string;\n    readonly zh: string;\n    readonly [locale: string]: string;\n}',
   },
   {
     name: 'BindingOrigin',
@@ -7717,6 +7804,82 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
   },
   {
+    name: 'DeviceAction',
+    declaration: 'export type DeviceAction = InvokeAction | SetValueAction | ToggleAction | SelectAction | ExpandCollapseAction | ScrollAction | WindowOpAction | PostClickAction | PointerClickAction | PointerDragAction | PointerScrollAction | KeyComboAction | TypeTextAction | TouchTapAction | TouchSwipeAction | TouchLongPressAction | DeviceKeyAction | LaunchAppAction;',
+  },
+  {
+    name: 'DeviceActionAuditRecord',
+    declaration: 'export interface DeviceActionAuditRecord {\n    readonly actionId: ActionId;\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n    readonly appIdentifier: string;\n    readonly actionType: DeviceAction[\'type\'];\n    readonly riskLevel: RiskLevel;\n    readonly riskRuleId: string;\n    readonly decision: AuditDecision;\n    readonly controlMode: ControlMode;\n    readonly steeringEpoch: SteeringEpoch;\n    readonly timestampMs: number;\n}',
+  },
+  {
+    name: 'DeviceActRequest',
+    declaration: 'export interface DeviceActRequest {\n    readonly deviceId: DeviceId;\n    readonly target: DeviceTarget;\n    readonly snapshotId: SnapshotId;\n    readonly action: DeviceAction;\n    readonly baseline?: UiTreeSnapshot;\n    readonly steeringEpoch?: SteeringEpoch;\n    readonly previewAttachment?: ImageAttachmentRef;\n    readonly explicitVisual?: \'auto\' | \'full\';\n    readonly explicitSom?: boolean;\n}',
+  },
+  {
+    name: 'DeviceActResult',
+    declaration: 'export interface DeviceActResult {\n    readonly actionId: ActionId;\n    readonly audit: DeviceActionAuditRecord;\n    readonly tier: FeedbackTier;\n    readonly xml: string;\n    readonly detail: string;\n    readonly postSnapshot: UiTreeSnapshot;\n    readonly treeDiff: TreeDiff;\n    readonly visual: VisualObservation;\n    readonly attachments: readonly ImageAttachmentRef[];\n}',
+  },
+  {
+    name: 'DeviceCapabilities',
+    declaration: 'export interface DeviceCapabilities {\n    readonly supportsBackgroundSemantics: boolean;\n    readonly supportsBoundedMessageFallback: boolean;\n    readonly supportsPointerFallback: boolean;\n    readonly supportsHardwareKillSwitch: boolean;\n    readonly supportsOverlayPreview: boolean;\n    readonly supportsMultiFrameBurst: boolean;\n    readonly supportsLocalOcr: boolean;\n    readonly supportsVirtualDisplay: boolean;\n    readonly supportsTouchGestures: boolean;\n}',
+  },
+  {
+    name: 'DeviceCaptureRequest',
+    declaration: 'export interface DeviceCaptureRequest {\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n}',
+  },
+  {
+    name: 'DeviceCaptureResult',
+    declaration: 'export interface DeviceCaptureResult {\n    readonly target: DeviceTarget;\n    readonly attachment: ImageAttachmentRef;\n    readonly capturedAtMs: number;\n    readonly width: number;\n    readonly height: number;\n    readonly maskedRects: readonly PhysicalRect[];\n}',
+  },
+  {
+    name: 'DeviceExecContext',
+    declaration: 'export interface DeviceExecContext {\n    readonly agent: Agent;\n    readonly callId: ToolCallId;\n    readonly toolName: string;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
+    name: 'DeviceId',
+    declaration: 'export type DeviceId = Branded<\'DeviceId\'>;',
+  },
+  {
+    name: 'DeviceInspectRequest',
+    declaration: 'export interface DeviceInspectRequest {\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n}',
+  },
+  {
+    name: 'DeviceInspectResult',
+    declaration: 'export interface DeviceInspectResult {\n    readonly snapshot: UiTreeSnapshot;\n    readonly xml: string;\n    readonly sensitiveMaskRects: readonly PhysicalRect[];\n}',
+  },
+  {
+    name: 'DeviceKeyAction',
+    declaration: 'export interface DeviceKeyAction {\n    readonly type: \'device_key\';\n    readonly key: string;\n}',
+  },
+  {
+    name: 'DeviceKind',
+    declaration: 'export type DeviceKind = \'windows-desktop\' | \'android\' | \'ios\';',
+  },
+  {
+    name: 'DeviceProvider',
+    declaration: 'export interface DeviceProvider {\n    readonly deviceId: DeviceId;\n    readonly displayName: string;\n    readonly capabilities: DeviceCapabilities;\n    listTargets(signal: AbortSignal): Promise<readonly DeviceTarget[]>;\n    inspectTree(request: DeviceInspectRequest, signal: AbortSignal): Promise<UiTreeSnapshot>;\n    capture(request: DeviceCaptureRequest, signal: AbortSignal): Promise<DeviceCaptureResult>;\n    act(request: DeviceProviderActRequest, signal: AbortSignal): Promise<DeviceProviderActOutcome>;\n    observeShadow(request: DeviceShadowRequest, signal: AbortSignal): Promise<ShadowObservation>;\n    interrupt?(reason: string): void;\n}',
+  },
+  {
+    name: 'DeviceProviderActOutcome',
+    declaration: 'export interface DeviceProviderActOutcome {\n    readonly detail: string;\n    readonly postSnapshot: UiTreeSnapshot;\n    readonly visual: VisualObservation;\n}',
+  },
+  {
+    name: 'DeviceProviderActRequest',
+    declaration: 'export interface DeviceProviderActRequest {\n    readonly target: DeviceTarget;\n    readonly action: DeviceAction;\n    readonly snapshotId: SnapshotId;\n}',
+  },
+  {
+    name: 'DeviceShadowRequest',
+    declaration: 'export interface DeviceShadowRequest {\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n}',
+  },
+  {
+    name: 'DeviceSummary',
+    declaration: 'export interface DeviceSummary {\n    readonly deviceId: DeviceId;\n    readonly displayName: string;\n    readonly capabilities: DeviceProvider[\'capabilities\'];\n}',
+  },
+  {
+    name: 'DeviceTarget',
+    declaration: 'export interface DeviceTarget {\n    readonly deviceId: DeviceId;\n    readonly targetId: TargetId;\n    readonly kind: DeviceKind;\n    readonly title: string;\n    readonly appIdentifier: string;\n    readonly displayAppName: string;\n    readonly bounds: PhysicalRect;\n    readonly dpiScale: number;\n    readonly foreground: boolean;\n    readonly win32?: Win32WindowMetadata;\n    readonly mobile?: MobileAppMetadata;\n}',
+  },
+  {
     name: 'DiffCallView',
     declaration: 'export interface DiffCallView {\n    card: \'diff\';\n    title: string;\n    diffs: FileDiff[];\n    locations?: FileLocation[];\n}',
   },
@@ -7927,6 +8090,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EveryScheduleRecord',
     declaration: 'export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'every\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}',
+  },
+  {
+    name: 'ExpandCollapseAction',
+    declaration: 'export interface ExpandCollapseAction {\n    readonly type: \'expand_collapse\';\n    readonly shortId: string;\n}',
   },
   {
     name: 'FeedbackCategory',
@@ -8529,6 +8696,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
   },
   {
+    name: 'HumanReadableApprovalCopy',
+    declaration: 'export interface HumanReadableApprovalCopy {\n    readonly appSummary: BilingualText;\n    readonly actionSummary: BilingualText;\n    readonly reasonSummary: BilingualText;\n    readonly controlModeSummary: BilingualText;\n    readonly displayReason: BilingualText;\n}',
+  },
+  {
     name: 'ImActivity',
     declaration: 'export interface ImActivity {\n    session: ImSessionRecord;\n    turn: number;\n    status: \'running\' | \'done\' | \'cancelled\' | \'error\';\n    segments: readonly ImSegment[];\n    trigger?: ImMessage;\n    error?: string;\n    startedAt: number;\n    updatedAt: number;\n}',
   },
@@ -8829,6 +9000,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface InvocationSourceLocation {\n    readonly file: string;\n    readonly line: number;\n    readonly column: number;\n}',
   },
   {
+    name: 'InvokeAction',
+    declaration: 'export interface InvokeAction {\n    readonly type: \'invoke\';\n    readonly shortId: string;\n}',
+  },
+  {
     name: 'InvokeRemoteRequest',
     declaration: 'export interface InvokeRemoteRequest {\n    readonly namespace: string;\n    readonly method: string;\n    readonly args: Readonly<Record<string, unknown>>;\n    readonly uplink?: AsyncIterable<unknown>;\n    readonly uplinkWindow?: RemoteUplinkWindow | undefined;\n    readonly peer: PeerScope;\n    readonly signal?: AbortSignal;\n}',
   },
@@ -8961,6 +9136,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type JsonValue = null | boolean | number | string | JsonValue[] | {\n    [key: string]: JsonValue;\n};',
   },
   {
+    name: 'KeyComboAction',
+    declaration: 'export interface KeyComboAction {\n    readonly type: \'key_combo\';\n    readonly keys: readonly string[];\n}',
+  },
+  {
     name: 'KnownSubagentCatalogFields',
     declaration: 'export type KnownSubagentCatalogFields = {\n    readonly mode: \'one-shot\';\n    readonly label?: string;\n} | {\n    readonly mode: \'external\';\n    readonly label?: string;\n    readonly name?: string;\n} | {\n    readonly mode: \'continuable\';\n    readonly label: string;\n    readonly name?: string;\n};',
   },
@@ -8979,6 +9158,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'KvUnitDescriptor',
     declaration: 'export interface KvUnitDescriptor {\n    readonly name: string;\n    readonly version: number;\n    readonly tables: readonly string[];\n    readonly hasGlobal: boolean;\n    readonly layout?: \'single\' | \'per-record\';\n    readonly compatibleVersions?: readonly number[];\n}',
+  },
+  {
+    name: 'LaunchAppAction',
+    declaration: 'export interface LaunchAppAction {\n    readonly type: \'launch_app\';\n    readonly packageName: string;\n}',
   },
   {
     name: 'ListVersionsOptions',
@@ -9433,6 +9616,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface MessageSourceMap {\n    user: {\n        kind: \'user\';\n    };\n    model: ModelMessageSource;\n    tool: ToolMessageSource;\n    \'system-prompt\': SystemPromptMessageSource;\n}',
   },
   {
+    name: 'MobileAppMetadata',
+    declaration: 'export interface MobileAppMetadata {\n    readonly packageName: string;\n    readonly activityName?: string;\n    readonly displayId: number;\n    readonly isVirtualDisplay: boolean;\n    readonly screenLocked: boolean;\n}',
+  },
+  {
     name: 'ModDefinition',
     declaration: 'export interface ModDefinition {\n    readonly name: string;\n    readonly version?: string;\n    readonly root?: string;\n    readonly options?: PluginOptions;\n    readonly register: ModRegister;\n}',
   },
@@ -9507,6 +9694,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'NormalRetryPolicyConfig',
     declaration: 'export interface NormalRetryPolicyConfig {\n    mode: \'normal\';\n    maxRetries?: number;\n    retryableCodes?: string[];\n    backoff?: BackoffConfig;\n}',
+  },
+  {
+    name: 'NormPoint',
+    declaration: 'export type NormPoint = readonly [\n    number,\n    number\n];',
   },
   {
     name: 'NpmFileSource',
@@ -9677,6 +9868,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PeerScope {\n    readonly id: PeerId;\n    readonly ctx: Context;\n    readonly principal: Principal;\n    readonly signal: AbortSignal;\n    readonly interactions: \'answer\' | \'none\';\n    dispose(): Promise<void>;\n}',
   },
   {
+    name: 'PendingApprovalContext',
+    declaration: 'export interface PendingApprovalContext {\n    readonly callId: ToolCallId;\n    readonly target: DeviceTarget;\n    readonly action: DeviceAction;\n    readonly risk: RiskEvaluation;\n    readonly previewAttachment?: ImageAttachmentRef;\n}',
+  },
+  {
     name: 'PendingModule',
     declaration: 'export interface PendingModule {\n    url: string;\n    reason: \'host-module\' | \'unmanaged-plugin\' | \'module-comparison\';\n}',
   },
@@ -9703,6 +9898,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PersistentPwshCommand',
     declaration: 'export interface PersistentPwshCommand {\n    readonly owner: Agent;\n    readonly sessionId: TerminalSessionId;\n    readonly exec: ToolRunContext;\n    readonly signal: AbortSignal;\n    readonly fresh: boolean;\n    initialize(script: string, signal?: AbortSignal): Promise<string>;\n    synchronize(script: string, signal?: AbortSignal): Promise<string>;\n    reset(reason: string): Promise<void>;\n}',
+  },
+  {
+    name: 'PhysicalRect',
+    declaration: 'export interface PhysicalRect {\n    readonly x: number;\n    readonly y: number;\n    readonly width: number;\n    readonly height: number;\n}',
   },
   {
     name: 'PiAiCompatProfile',
@@ -9851,6 +10050,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'PluginVersionList',
     declaration: 'export type PluginVersionList = {\n    readonly status: \'listed\';\n    readonly installed: string;\n    readonly registry: Registry;\n    readonly attempts: readonly RegistryAttempt[];\n    readonly versions: readonly PluginVersion[];\n    readonly omitted: number;\n} | {\n    readonly status: \'refused\';\n    readonly problem: \'not-updatable\' | \'not-found\' | \'network\' | \'unknown\';\n    readonly reason: string;\n    readonly attempts: readonly RegistryAttempt[];\n};',
+  },
+  {
+    name: 'PointerButton',
+    declaration: 'export type PointerButton = \'left\' | \'right\' | \'middle\';',
+  },
+  {
+    name: 'PointerClickAction',
+    declaration: 'export interface PointerClickAction {\n    readonly type: \'pointer_click\';\n    readonly point: NormPoint;\n    readonly button: PointerButton;\n}',
+  },
+  {
+    name: 'PointerDragAction',
+    declaration: 'export interface PointerDragAction {\n    readonly type: \'pointer_drag\';\n    readonly from: NormPoint;\n    readonly to: NormPoint;\n    readonly button: PointerButton;\n}',
+  },
+  {
+    name: 'PointerScrollAction',
+    declaration: 'export interface PointerScrollAction {\n    readonly type: \'pointer_scroll\';\n    readonly point: NormPoint;\n    readonly direction: \'up\' | \'down\' | \'left\' | \'right\';\n    readonly amount: number;\n}',
+  },
+  {
+    name: 'PostClickAction',
+    declaration: 'export interface PostClickAction {\n    readonly type: \'post_click\';\n    readonly shortId: string;\n}',
   },
   {
     name: 'PostToolDecision',
@@ -10325,6 +10544,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
   },
   {
+    name: 'RiskEvaluation',
+    declaration: 'export interface RiskEvaluation {\n    readonly level: RiskLevel;\n    readonly ruleId: string;\n    readonly controlMode: ControlMode;\n    readonly copy: HumanReadableApprovalCopy;\n}',
+  },
+  {
+    name: 'RiskLevel',
+    declaration: 'export type RiskLevel = \'L0-read\' | \'L1-low-risk\' | \'L2-high-risk\';',
+  },
+  {
     name: 'RpcId',
     declaration: 'export type RpcId = Branded<\'rpc-id\'>;',
   },
@@ -10497,6 +10724,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ScopeKey = object;',
   },
   {
+    name: 'ScrollAction',
+    declaration: 'export interface ScrollAction {\n    readonly type: \'scroll\';\n    readonly shortId: string;\n    readonly direction: \'up\' | \'down\' | \'left\' | \'right\';\n    readonly amount: number;\n}',
+  },
+  {
     name: 'SearchFileMatches',
     declaration: 'export interface SearchFileMatches {\n    path: string;\n    matches: SearchLineMatch[];\n}',
   },
@@ -10517,8 +10748,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SearchResultView = SearchMatchesResultView | SearchPathsResultView;',
   },
   {
+    name: 'SegmentId',
+    declaration: 'export type SegmentId = Branded<\'SegmentId\'>;',
+  },
+  {
     name: 'SegmentRequest',
     declaration: 'export interface SegmentRequest extends ReadingTarget, ReadingSegment {\n    readonly seq: number;\n    readonly voice: string;\n}',
+  },
+  {
+    name: 'SelectAction',
+    declaration: 'export interface SelectAction {\n    readonly type: \'select\';\n    readonly shortId: string;\n    readonly itemShortId?: string;\n}',
+  },
+  {
+    name: 'SemanticRole',
+    declaration: 'export type SemanticRole = \'window\' | \'dialog\' | \'pane\' | \'toolbar\' | \'menu\' | \'menuitem\' | \'button\' | \'input\' | \'checkbox\' | \'radio\' | \'switch\' | \'combobox\' | \'list\' | \'listitem\' | \'tab\' | \'tabitem\' | \'tree\' | \'treeitem\' | \'table\' | \'cell\' | \'text\' | \'image\' | \'link\' | \'slider\' | \'spinner\' | \'progress\' | \'custom\';',
   },
   {
     name: 'SerializedElement',
@@ -11213,6 +11456,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SettingsSecretView {\n    path: string[];\n    set: boolean;\n}',
   },
   {
+    name: 'SetValueAction',
+    declaration: 'export interface SetValueAction {\n    readonly type: \'set_value\';\n    readonly shortId: string;\n    readonly value: string;\n}',
+  },
+  {
+    name: 'ShadowObservation',
+    declaration: 'export interface ShadowObservation {\n    readonly target: DeviceTarget;\n    readonly observedAtMs: number;\n    readonly seamContinuity: SeamContinuity;\n    readonly dirtyPct: number;\n    readonly summary: string;\n}',
+  },
+  {
     name: 'ShareAccess',
     declaration: 'export interface ShareAccess {\n    readonly mode: \'open\' | \'selected\';\n    readonly selected: readonly ShareAccessSelection[];\n    readonly deploymentAllowedSubjectIds: readonly string[];\n    readonly shareAllowedSubjectIds: readonly string[];\n    readonly broadenedByDeploymentSubjects: boolean;\n    readonly identityKeyAcl: true;\n}',
   },
@@ -11381,6 +11632,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillViewOptions extends SkillLookupOptions {\n    readonly scope?: ScopeKey | undefined;\n}',
   },
   {
+    name: 'SnapshotId',
+    declaration: 'export type SnapshotId = Branded<\'SnapshotId\'>;',
+  },
+  {
     name: 'SpeechAutomaticChoice',
     declaration: 'export type SpeechAutomaticChoice = \'auto\';',
   },
@@ -11483,6 +11738,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StagedAttachment',
     declaration: 'export type StagedAttachment = {\n    readonly type: \'file\';\n    readonly attachment: FileAttachmentRef;\n} | {\n    readonly type: \'image\';\n    readonly attachment: ImageAttachmentRef;\n    readonly encodedBytes: number;\n};',
+  },
+  {
+    name: 'SteeringEpoch',
+    declaration: 'export type SteeringEpoch = number;',
   },
   {
     name: 'StopShareRequest',
@@ -11813,6 +12072,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
   },
   {
+    name: 'TargetId',
+    declaration: 'export type TargetId = Branded<\'TargetId\'>;',
+  },
+  {
     name: 'TeamTaskAction',
     declaration: 'export type TeamTaskAction = \'claim\' | \'release\' | \'edit\' | \'set_dependencies\' | \'complete\' | \'reopen\' | \'reassign\' | \'delete\';',
   },
@@ -11971,6 +12234,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ToastOptions',
     declaration: 'export interface ToastOptions {\n    timeoutMs?: number;\n}',
+  },
+  {
+    name: 'ToggleAction',
+    declaration: 'export interface ToggleAction {\n    readonly type: \'toggle\';\n    readonly shortId: string;\n}',
   },
   {
     name: 'TokenMeasurement',
@@ -12153,6 +12420,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolUseSummary {\n    tool_use_id: string;\n    tool: string;\n    input: Record<string, unknown>;\n}',
   },
   {
+    name: 'TouchLongPressAction',
+    declaration: 'export interface TouchLongPressAction {\n    readonly type: \'touch_long_press\';\n    readonly point: NormPoint;\n}',
+  },
+  {
+    name: 'TouchSwipeAction',
+    declaration: 'export interface TouchSwipeAction {\n    readonly type: \'touch_swipe\';\n    readonly from: NormPoint;\n    readonly to: NormPoint;\n    readonly durationMs: number;\n}',
+  },
+  {
+    name: 'TouchTapAction',
+    declaration: 'export interface TouchTapAction {\n    readonly type: \'touch_tap\';\n    readonly point: NormPoint;\n}',
+  },
+  {
     name: 'Transcript',
     declaration: 'export interface Transcript {\n    readonly text: string;\n    readonly audioSeconds: number;\n    readonly inferenceSeconds: number;\n}',
   },
@@ -12163,6 +12442,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'Transport',
     declaration: 'export type Transport = \'streamable-http\' | \'stdio\';',
+  },
+  {
+    name: 'TreeDiff',
+    declaration: 'export interface TreeDiff {\n    readonly changes: readonly TreeDiffChange[];\n    readonly unionBox: PhysicalRect | undefined;\n}',
+  },
+  {
+    name: 'TreeDiffChange',
+    declaration: 'export interface TreeDiffChange {\n    readonly kind: TreeDiffChangeKind;\n    readonly shortId: string;\n    readonly role: SemanticRole;\n    readonly name: string;\n    readonly physicalBox: PhysicalRect;\n}',
+  },
+  {
+    name: 'TreeDiffChangeKind',
+    declaration: 'export type TreeDiffChangeKind = \'added\' | \'removed\' | \'state\' | \'name\' | \'enabled\';',
   },
   {
     name: 'TurnBoundaryProjection',
@@ -12329,6 +12620,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TypertTypeModel {\n    readonly name: string;\n    readonly declaration: string;\n}',
   },
   {
+    name: 'TypeTextAction',
+    declaration: 'export interface TypeTextAction {\n    readonly type: \'type_text\';\n    readonly text: string;\n}',
+  },
+  {
     name: 'UiElement',
     declaration: 'export interface UiElement {\n    readonly type: \'Box\' | \'Text\' | \'Button\';\n    readonly props: Readonly<Record<string, unknown>>;\n}',
   },
@@ -12341,16 +12636,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface UiLogOptions {\n    to?: \'transcript\' | \'debug\';\n}',
   },
   {
-    name: 'UiNode',
-    declaration: 'export type UiNode = UiElement | string | number | null | undefined | false | readonly UiNode[];',
-  },
-  {
     name: 'UiRenderInput',
     declaration: 'export interface UiRenderInput {\n    component: \'AbovePrompt\' | \'Pane\';\n    surface: string;\n    requestId?: string;\n    props: Readonly<Record<string, unknown>>;\n    viewport: {\n        readonly columns: number;\n        readonly rows?: number;\n    };\n}',
   },
   {
     name: 'UiRenderResult',
     declaration: 'export type UiRenderResult = UiNode;',
+  },
+  {
+    name: 'UiTreeSnapshot',
+    declaration: 'export interface UiTreeSnapshot {\n    readonly snapshotId: SnapshotId;\n    readonly target: DeviceTarget;\n    readonly capturedAtMs: number;\n    readonly seamContinuity: SeamContinuity;\n    readonly nodes: readonly UiNode[];\n    readonly truncated: boolean;\n}',
   },
   {
     name: 'UpdateBundleOptions',
@@ -12395,6 +12690,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ViewerPluginPolicy',
     declaration: 'export interface ViewerPluginPolicy {\n    readonly plugin: string;\n    readonly mode: \'all\' | \'none\' | \'selected\';\n    readonly endpoints?: readonly string[];\n}',
+  },
+  {
+    name: 'VisualLayout',
+    declaration: 'export type VisualLayout = \'static\' | \'roi_strip_only\' | \'anchor_with_roi_strip\' | \'anchor_with_transition_strip\' | \'full_clean\';',
+  },
+  {
+    name: 'VisualObservation',
+    declaration: 'export interface VisualObservation {\n    readonly segments: readonly VisualSegment[];\n    readonly quiet: boolean;\n    readonly observedMs: number;\n}',
+  },
+  {
+    name: 'VisualSegment',
+    declaration: 'export interface VisualSegment {\n    readonly segmentId: SegmentId;\n    readonly layout: VisualLayout;\n    readonly dirtyPct: number;\n    readonly dirtyBoxes: readonly PhysicalRect[];\n    readonly attachment?: ImageAttachmentRef;\n}',
   },
   {
     name: 'VoiceSelection',
@@ -12567,6 +12874,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WeeklyScheduleRecord',
     declaration: 'export interface WeeklyScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'weekly\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly time: string;\n    readonly timeZone: string;\n    readonly weekdays: number[];\n    readonly scheduledAt: string;\n}',
+  },
+  {
+    name: 'Win32WindowMetadata',
+    declaration: 'export interface Win32WindowMetadata {\n    readonly windowHandle: string;\n    readonly processId: number;\n    readonly windowClass: string;\n    readonly integrityLevel: \'untrusted\' | \'low\' | \'medium\' | \'high\' | \'system\' | \'unknown\';\n    readonly aumid?: string;\n}',
+  },
+  {
+    name: 'WindowOpAction',
+    declaration: 'export interface WindowOpAction {\n    readonly type: \'window_op\';\n    readonly op: \'focus\' | \'minimize\' | \'maximize\' | \'restore\' | \'close\';\n}',
   },
   {
     name: 'WorkflowAgentEndInfo',

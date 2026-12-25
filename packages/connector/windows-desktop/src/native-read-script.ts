@@ -1,4 +1,4 @@
-/** Bounded private JSONL helper for local OCR and permission-aware notification reads. */
+/** Bounded private JSONL helper for permission-aware Windows notification reads. */
 
 /** Synchronous native work stays outside the Host; its managed process supplies a hard cancellation boundary. */
 export const WINDOWS_NATIVE_READ_SCRIPT = String.raw`
@@ -11,43 +11,31 @@ let buffer = Buffer.alloc(0);
 
 function failure(error) {
   const nativeCode = record(error) && typeof error.code === 'string' ? error.code : '';
-  const suffix = nativeCode.replace(/^(?:OCR|CAPTURE|NOTIFICATIONS)_/, '');
+  const suffix = nativeCode.replace(/^NOTIFICATIONS_/, '');
   const mapping = { INVALID_ARGUMENT: 'INVALID_ARGS', WINDOW_UNAVAILABLE: 'NOT_RUNNING', ACCESS_DENIED: 'ACCESS_DENIED',
     TIMEOUT: 'TIMEOUT', RESULT_LIMIT: 'OUTPUT_LIMIT', PROTOCOL_ERROR: 'PROTOCOL_ERROR', DISPOSED: 'UNAVAILABLE',
     UNAVAILABLE: 'UNAVAILABLE', UNSUPPORTED_PLATFORM: 'UNAVAILABLE', WORKER_FAILED: 'UNAVAILABLE', CLEANUP_FAILED: 'CLEANUP_FAILED' };
   return { code: 'WINDOWS_DESKTOP_' + (mapping[suffix] || 'OPERATION_FAILED'),
-    message: error instanceof Error && error.message.length <= 1024 ? error.message : 'The native desktop read failed.' };
+    message: error instanceof Error && error.message.length <= 1024 ? error.message : 'The native notification read failed.' };
 }
 function dispatch(request) {
-  if (native === undefined) return { id: request.id, ok: false, error: { code: 'WINDOWS_DESKTOP_UNAVAILABLE', message: 'The installed desktop read addon could not be loaded.' } };
+  if (native === undefined) return { id: request.id, ok: false, error: { code: 'WINDOWS_DESKTOP_UNAVAILABLE', message: 'The installed notification addon could not be loaded.' } };
   try {
-    if (!record(request.args)) throw new Error('Desktop read arguments must be an object.');
+    if (!record(request.args)) throw new Error('Notification arguments must be an object.');
+    if (settings.kind !== 'notifications') throw new Error('Unsupported native desktop read capability.');
     let value;
-    if (settings.kind === 'ocr') {
-      if (request.operation === 'ocr_capabilities') value = { ocr: native.ocrSupported() };
-      else if (request.operation === 'ocr_window') value = native.ocrWindow({
-        windowHandle: request.args.windowHandle, processId: request.args.processId,
-        ...(request.args.region === undefined ? {} : { region: request.args.region }),
-        maxFramePixels: settings.capture.maxFramePixels, maxImagePixels: settings.capture.maxImagePixels,
-        maxDimension: settings.capture.maxDimension, maxImageBytes: settings.capture.maxImageBytes,
-        timeoutMs: settings.capture.timeoutMs,
-      }, { ...(settings.ocr.language === '' ? {} : { language: settings.ocr.language }),
-        maxWords: settings.ocr.maxWords, maxTextChars: settings.maxTextChars });
-      else throw new Error('Unsupported OCR operation.');
-    } else if (settings.kind === 'notifications') {
-      if (request.operation === 'notifications_capabilities') value = { notifications: native.notificationsAccess() };
-      else if (request.operation === 'notifications_start') {
-        if (notifications !== undefined) throw new Error('Notification subscription already started.');
-        notifications = new native.NotificationSession({ maxQueued: settings.notifications.maxQueued,
-          maxTextChars: settings.maxTextChars, maxResultBytes: settings.maxResultBytes - 512 });
-        value = { listening: true };
-      } else if (request.operation === 'notifications_next') {
-        if (notifications === undefined) throw new Error('Notification subscription has not started.');
-        value = notifications.next(settings.notifications.waitMs);
-      } else if (request.operation === 'notifications_close') {
-        notifications?.close(); notifications = undefined; value = { closed: true };
-      } else throw new Error('Unsupported notification operation.');
-    } else throw new Error('Unsupported native desktop read capability.');
+    if (request.operation === 'notifications_capabilities') value = { notifications: native.notificationsAccess() };
+    else if (request.operation === 'notifications_start') {
+      if (notifications !== undefined) throw new Error('Notification subscription already started.');
+      notifications = new native.NotificationSession({ maxQueued: settings.notifications.maxQueued,
+        maxTextChars: settings.maxTextChars, maxResultBytes: settings.maxResultBytes - 512 });
+      value = { listening: true };
+    } else if (request.operation === 'notifications_next') {
+      if (notifications === undefined) throw new Error('Notification subscription has not started.');
+      value = notifications.next(settings.notifications.waitMs);
+    } else if (request.operation === 'notifications_close') {
+      notifications?.close(); notifications = undefined; value = { closed: true };
+    } else throw new Error('Unsupported notification operation.');
     return { id: request.id, ok: true, value };
   } catch (error) { return { id: request.id, ok: false, error: failure(error) }; }
 }
