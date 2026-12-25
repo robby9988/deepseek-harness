@@ -50,6 +50,7 @@ class StatsSnapshotBuilder implements ConversationViewBuilder<StatsViewNode, Sta
 /** The `stats` target every Definition publishes into. */
 export const statsViewDefinition: ConversationViewDefinition<StatsViewNode, StatsSnapshot> = {
   target: TARGET,
+  accepts: ['insights-tab'],
   create: () => new StatsSnapshotBuilder(),
 }
 

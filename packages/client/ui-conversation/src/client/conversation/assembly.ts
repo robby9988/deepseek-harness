@@ -14,6 +14,7 @@ import type {
   ConversationViewSnapshotStore,
 } from '../contract/conversation.ts'
 import type { ConversationSnapshot } from '../contract/snapshot.ts'
+import type { ConversationFocus } from '../contract/views.ts'
 import type {
   ConversationPromptSnapshot, RequestPromptInspection, SystemPromptNode,
 } from '../contract/request-inspection.ts'
@@ -291,6 +292,7 @@ export class UiConversation extends Service {
   /** Plugin-owned handlers for selection and context-menu gestures. */
   readonly interactions: ConversationInteractionRegistry
   private readonly bindings = new WeakMapWithValues<SessionBinding, BindingRecord>()
+  private readonly viewOpeners = new Map<SessionId, (view: string, focus?: ConversationFocus) => boolean>()
   private readonly images: HistoricalImageCache
 
   /**
@@ -328,6 +330,35 @@ export class UiConversation extends Service {
         for (const record of [...this.bindings.values]) this.drop(record, true)
       }
     }, 'ui-conversation assembly')
+  }
+
+  /**
+   * Register the shell-owned view selector for one mounted Session.
+   * @param sessionId - Session whose Conversation shell performs the selection.
+   * @param opener - selector returning whether the requested View exists and accepted the focus.
+   * @returns cleanup that removes only this registration.
+   */
+  registerViewOpener(
+    sessionId: SessionId,
+    opener: (view: string, focus?: ConversationFocus) => boolean,
+  ): () => void {
+    this.viewOpeners.set(sessionId, opener)
+    return () => {
+      if (this.viewOpeners.get(sessionId) === opener) this.viewOpeners.delete(sessionId)
+    }
+  }
+
+  /**
+   * Select a View in one mounted Session, optionally addressing a focus to it.
+   * @param sessionId - target Session identity.
+   * @param view - registered Conversation View id.
+   * @param focus - optional entity focus accepted by the target View.
+   * @returns whether the shell switched to the requested View.
+   */
+  openView(sessionId: SessionId, view: string, focus?: ConversationFocus): boolean {
+    const opener = this.viewOpeners.get(sessionId)
+    if (opener === undefined || this.sessions.binding(sessionId) === undefined) return false
+    return opener(view, focus)
   }
 
   /**

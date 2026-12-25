@@ -165,6 +165,29 @@ async function bootRegistries(): Promise<{
 }
 
 describe('Conversation registries', () => {
+  it('opens views through the current Session opener and cleans up stale registrations', async () => {
+    const { uiConversation } = await bootRegistries()
+    const focus = { kind: 'request', turn: 1, step: 2 } as const
+    expect(uiConversation.openView(SESSION_ID, 'insights', focus)).toBe(false)
+
+    const opener = vi.fn(() => true)
+    const dispose = uiConversation.registerViewOpener(SESSION_ID, opener)
+    expect(uiConversation.openView(SESSION_ID, 'insights', focus)).toBe(true)
+    expect(opener).toHaveBeenCalledWith('insights', focus)
+
+    const replacement = vi.fn(() => false)
+    const disposeReplacement = uiConversation.registerViewOpener(SESSION_ID, replacement)
+    dispose()
+    expect(uiConversation.openView(SESSION_ID, 'insights')).toBe(false)
+    expect(replacement).toHaveBeenCalledWith('insights', undefined)
+    disposeReplacement()
+    expect(uiConversation.openView(SESSION_ID, 'insights')).toBe(false)
+
+    const missing = 'missing' as SessionId
+    uiConversation.registerViewOpener(missing, opener)
+    expect(uiConversation.openView(missing, 'insights')).toBe(false)
+  })
+
   it('publishes open turns without an active view and detaches when the Session scope ends', async () => {
     const { uiConversation, binding } = await bootRegistries()
     const conversation = uiConversation.binding(binding)

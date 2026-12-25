@@ -402,13 +402,22 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     },
     store: conversationStore,
     inject: (sessionId: SessionId, actions: BoundActions<typeof conversationStore>): ConversationSessionInjected => {
-      const openView = (view: string, focus: ConversationFocus): void => {
-        if (!viewTabs().some(tab => tab.id === view)) return
-        const definition = uiConversation.views.entries().find(entry => entry.target === view)
-        if (definition?.accepts?.includes(focus.kind) !== true) return
+      const selectView = (view: string, focus?: ConversationFocus): boolean => {
+        if (!viewTabs().some(tab => tab.id === view)) return false
+        if (focus !== undefined) {
+          const definition = uiConversation.views.entries().find(entry => entry.target === view)
+          if (definition?.accepts?.includes(focus.kind) !== true) return false
+        }
         activateView(sessionId, view)
-        actions.openView(view, focus)
+        if (focus === undefined) actions.setView(view)
+        else actions.openView(view, focus)
+        return true
       }
+      const openView = (view: string, focus: ConversationFocus): void => { selectView(view, focus) }
+      sessions.binding(sessionId)?.ctx.effect(
+        () => uiConversation.registerViewOpener(sessionId, selectView),
+        'ui-conversation view opener',
+      )
       const inspectionTarget = (kind: ConversationFocusKind) => uiConversation.views.entries().find(definition =>
         definition.accepts?.includes(kind) === true
         && conversationViews.getSnapshot().some(view => view.id === definition.target),

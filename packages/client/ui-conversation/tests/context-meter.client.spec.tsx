@@ -163,6 +163,40 @@ describe('ContextMeter', () => {
     expect(view.queryByRole('dialog')).toBeNull()
   })
 
+  it('shows the billed prompt cache-hit share only when prompt tokens exist', () => {
+    const pressure = { pressureTokens: 32_000, contextWindow: 128_000 }
+    const view = meter({
+      contextPressure: pressure,
+      tokenUsage: { uncachedInputTokens: 100, cacheReadTokens: 700, cacheWriteTokens: 200 },
+    })
+    fireEvent.click(view.getByRole('button', { name: '上下文已用 25%' }))
+    expect(view.getByText('缓存命中').parentElement?.textContent).toBe('缓存命中70%')
+
+    view.rerender(<ContextMeter
+      useProjection={projections({ contextPressure: pressure, tokenUsage: {
+        uncachedInputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
+      } })}
+      t={t}
+      Portal={Portal}
+    />)
+    fireEvent.click(view.getByRole('button', { name: '上下文已用 25%' }))
+    expect(view.queryByText('缓存命中')).toBeNull()
+  })
+
+  it('renders session actions and dismisses the panel through their callback', () => {
+    const renderActions = vi.fn((dismiss: () => void) => <button onClick={dismiss}>Inspect context</button>)
+    const view = render(<ContextMeter
+      useProjection={projections({ contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 } })}
+      t={tEn}
+      Portal={Portal}
+      renderActions={renderActions}
+    />)
+    fireEvent.click(view.getByRole('button', { name: '25% of context used' }))
+    fireEvent.click(view.getByRole('button', { name: 'Inspect context' }))
+    expect(renderActions).toHaveBeenCalled()
+    expect(view.queryByRole('dialog')).toBeNull()
+  })
+
   it('closes on outside pointerdown and Escape — but not inside clicks', () => {
     const view = meter({
       contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 },

@@ -26,7 +26,7 @@ import type {
 } from '../src/client/performance/stats-contract.ts'
 import { TARGET } from '../src/client/performance/stats-definition.ts'
 import { eventMetrics } from '../src/client/performance/stats-event.ts'
-import { StatsView } from '../src/client/performance/StatsView.tsx'
+import { InsightsView } from '../src/client/InsightsView.tsx'
 import {
   EMPTY_STATS_SNAPSHOT, statsViewDefinition, registerStatsConversationView,
 } from '../src/client/performance/stats-snapshot-builder.ts'
@@ -443,7 +443,7 @@ describe('browser plugin registration', () => {
     expect(bench.views).toEqual([statsViewDefinition])
     expect(bench.entries()).toHaveLength(1)
     const registered = bench.entries()[0]!
-    expect(registered.component).toBe(StatsView)
+    expect(registered.component).toBe(InsightsView)
     expect(registered.options).toMatchObject({ id: 'insights', order: 40 })
     expect(registered.locale).toBe(NS)
     expect(resolveSlotLabel(registered.options.label)).toBe('洞察')

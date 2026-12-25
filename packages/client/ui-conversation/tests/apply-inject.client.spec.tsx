@@ -480,6 +480,17 @@ describe('Conversation inject API', () => {
     expect(activate).toHaveBeenLastCalledWith('chat')
     expect(header.instance.store.getSnapshot().view).toBe('chat')
 
+    // Service-level openView works both without a focus payload and with an accepted focus.
+    expect(b.runtime.ctx.uiConversation.openView(ROOT, 'trajectory')).toBe(true)
+    expect(body.instance.store.getSnapshot().view).toBe('trajectory')
+    expect(b.runtime.ctx.uiConversation.openView(ROOT, 'trajectory', { kind: 'tool-call', callId: 'call-2' })).toBe(true)
+    expect(body.instance.store.getSnapshot()).toMatchObject({
+      view: 'trajectory',
+      viewRequest: { view: 'trajectory', focus: { kind: 'tool-call', callId: 'call-2' } },
+    })
+    expect(b.runtime.ctx.uiConversation.openView(ROOT, 'chat')).toBe(true)
+    expect(body.instance.store.getSnapshot().view).toBe('chat')
+
     removeTrajectory()
     await b.runtime.flush()
     activate.mockClear()

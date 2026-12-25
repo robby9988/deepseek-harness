@@ -7,21 +7,26 @@
   "include": ["src"],
   "references": [
     { "path": "../../../vendor/cordis" },
+    { "path": "../../api/remotes/tsconfig.client.json" },
     { "path": "../../api/session-controller/tsconfig.client.json" },
     { "path": "../../attachment/attachment" },
     { "path": "../locale/tsconfig.client.json" },
     { "path": "../store" },
+    { "path": "../ui-commands" },
     { "path": "../ui-conversation/tsconfig.client.json" },
+    { "path": "../ui-layout" },
     { "path": "../ui-primitives" },
     { "path": "../ui-renderer" },
     { "path": "../ui-session" },
     { "path": "../ui-slots" },
+    { "path": "../ui-workspace/tsconfig.client.json" },
     { "path": "../../core/session" },
     { "path": "../../core/tools" },
     { "path": "../../llm/llm" },
     { "path": "../../llm/llm-retry" },
     { "path": "../../interaction/user-approval" },
     { "path": "../../llm/token-meter" },
-    { "path": "../../session/session-stats" }
+    { "path": "../../session/session-stats" },
+    { "path": "../../session-query/session-insights" }
   ]
 }

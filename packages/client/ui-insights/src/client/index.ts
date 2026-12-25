@@ -1,7 +1,4 @@
-/**
- * Browser insights plugin contributing one entry to the conversation view
- * slot: per-turn and per-step context, timing, cache, and tool-cost columns.
- */
+/** Browser Session Insights: Context, Performance, Fleet, and local navigation shortcuts. */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
@@ -16,12 +13,20 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: the standard Session props the slot component receives.
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+// Type-only: optional Remote, command, layout, and Workspace services.
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import type { LoadOlderResult, StatsSnapshot } from './performance/stats-contract.ts'
 import { registerStatsDefinitions } from './performance/stats-definition.ts'
 import { createStatsPreferences } from './performance/stats-preferences.ts'
 import { EMPTY_STATS_SNAPSHOT, registerStatsConversationView } from './performance/stats-snapshot-builder.ts'
-import { StatsView, type StatsViewInjected } from './performance/StatsView.tsx'
+import type { StatsViewInjected } from './performance/StatsView.tsx'
+import { InsightsView, type InsightsViewInjected } from './InsightsView.tsx'
+import { ContextAction, type ContextActionInjected } from './ContextAction.tsx'
+import { unwrapRemoteResult } from './use-insights-resource.ts'
 
 export type { StatsKey } from './locales.ts'
 export type { StatsCall, StatsSnapshot, StatsStepMetrics, StatsTurnMetrics } from './performance/stats-contract.ts'
@@ -84,7 +89,9 @@ export function apply(ctx: Context): void {
     order: 40,
     locale: NS,
     label: () => t('view.insights'),
-    inject: (sessionId: SessionId): StatsViewInjected => {
+    inject: (sessionId: SessionId): StatsViewInjected & InsightsViewInjected => {
+      const insights = ctx.get('remote')?.insights
+      const workspace = ctx.get('uiWorkspace')
       const binding = ctx.sessions.binding(sessionId)
       const session = binding?.session
       if (binding === undefined || session === undefined) {
@@ -135,7 +142,41 @@ export function apply(ctx: Context): void {
         // The shared Conversation cache reads the durable bytes once per Session
         // and owns the resulting browser URL until its binding is released.
         loadImage: (attachment: ImageAttachmentRef) => ctx.uiConversation.imageUrl(sessionId, attachment),
+        loadContext: insights === undefined ? undefined : (target, signal) => (
+          unwrapRemoteResult(insights.inspectContext(target, undefined, signal))
+        ),
+        loadFleet: insights === undefined ? undefined : (target, signal) => (
+          unwrapRemoteResult(insights.getFleet(target, signal))
+        ),
+        openSession: workspace === undefined ? undefined : (target) => { workspace.openSession(target) },
       }
     },
-  }, StatsView))
+  }, InsightsView))
+
+  ctx.slots.inject('conversation.context.actions', () => ctx.slots.register({
+    name: 'conversation.context.actions',
+    id: 'open-context-insights',
+    order: 0,
+    locale: NS,
+    inject: (sessionId: SessionId): ContextActionInjected => ({
+      open: () => { ctx.uiConversation.openView(sessionId, 'insights', { kind: 'insights-tab', tab: 'context' }) },
+    }),
+  }, ContextAction))
+
+  ctx.inject(['commandUi'], (scope) => {
+    const translate = scope.locale.bind(NS)
+    scope.effect(() => scope.commandUi.register({
+      name: 'context',
+      label: () => translate('command.context.label'),
+      description: () => translate('command.context.description'),
+      available: session => scope.sessions.binding(session.sessionId) !== undefined,
+      ui: {
+        kind: 'action',
+        run: (session) => {
+          scope.get('layout')?.selectPanel(null)
+          scope.uiConversation.openView(session.sessionId, 'insights', { kind: 'insights-tab', tab: 'context' })
+        },
+      },
+    }), 'ui-insights: /context command')
+  })
 }
