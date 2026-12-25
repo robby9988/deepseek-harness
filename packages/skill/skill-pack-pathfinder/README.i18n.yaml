@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/skill/skill-pack-pathfinder/README.md
+/:
+  en: ced81425b567f5bd
+  zh: 99e0c668d49f74d5
+/deepseek-ai-dsh-skill-pack-pathfinder:
+  en: 84b10717d4ccb81a
+  zh: 105c1a20eb0ab170
+/deepseek-ai-dsh-skill-pack-pathfinder/summary:
+  en: 247e012863e7824c
+  zh: 070057b5a3b59472
+/deepseek-ai-dsh-skill-pack-pathfinder/table-of-contents:
+  en: 223f4c3308b78e15
+  zh: ebdd2a9008ad2f83
+/deepseek-ai-dsh-skill-pack-pathfinder/use-this-package:
+  en: 838458a0c09f947a
+  zh: ed1beec6f725f358
+/deepseek-ai-dsh-skill-pack-pathfinder/included-guides:
+  en: ade433c8142aa9e6
+  zh: 282e46bd7c604487
+/deepseek-ai-dsh-skill-pack-pathfinder/understand-the-implementation:
+  en: e8b35a2e781d3974
+  zh: 08363c063047b08c
+/deepseek-ai-dsh-skill-pack-pathfinder/model-experience:
+  en: 40ae7e51b6453223
+  zh: 0e2df38424ada522
+/deepseek-ai-dsh-skill-pack-pathfinder/model-experience/kv-cache-effect:
+  en: b33389fdba65e9da
+  zh: b1d4052205c95bed
+/deepseek-ai-dsh-skill-pack-pathfinder/known-limitations-and-deferred-work:
+  en: 1448bab65d602888
+  zh: cb5263a96373755e
+/deepseek-ai-dsh-skill-pack-pathfinder/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

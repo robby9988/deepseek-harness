@@ -212,6 +212,13 @@ flowchart LR
   pkg_sandbox_windows_acl["sandbox-windows-acl"]
   pkg_skill_filesystem["skill-filesystem"]
   pkg_skill_office["skill-office"]
+  pkg_skill_pack_pathfinder["skill-pack-pathfinder"]
+  pkg_skill_manager["skill-manager"]
+  svc_skillManager["ctx.skillManager<br/>Managed skill lifecycle"]
+  pkg_client_ui_skill_market["client-ui-skill-market"]
+  pkg_skill_market["skill-market"]
+  svc_skillMarket["ctx.skillMarket<br/>Skill market sources"]
+  pkg_skill_market_tools["skill-market/tools"]
   pkg_upstream_skills["upstream-skills"]
   svc_upstreamSkills["ctx.upstreamSkills<br/>Upstream skills of CLI app plugins"]
   svc_agents["ctx.agents<br/>Agent service"]
@@ -475,7 +482,10 @@ flowchart LR
   pkg_shell_env --> svc_shellEnv
   pkg_skill --> svc_skills
   pkg_skill_filesystem --> svc_skills
+  pkg_skill_manager --> svc_skillManager
+  pkg_skill_market --> svc_skillMarket
   pkg_skill_office --> svc_skills
+  pkg_skill_pack_pathfinder --> svc_skills
   pkg_spill --> svc_spillStore
   pkg_spill_local --> svc_spillStore
   pkg_ssh --> svc_ssh
@@ -631,6 +641,9 @@ flowchart LR
   svc_shell --> pkg_tool_pwsh
   svc_shellEnv --> pkg_tool_bash
   svc_shellEnv --> pkg_tool_pwsh
+  svc_skillManager --> pkg_client_ui_skill_market
+  svc_skillMarket --> pkg_client_ui_skill_market
+  svc_skillMarket --> pkg_skill_market_tools
   svc_skills --> pkg_tool_skill
   svc_speechToText --> pkg_experimental_api_speech_to_text
   svc_spillStore --> pkg_spill_policy
@@ -776,7 +789,9 @@ flowchart LR
 | `ctx.commands` | `core` | [`commands`](../packages/interaction/commands) | - | - | - | Plugins register direct human commands without sending invocations to the model. |
 | `ctx.sessionProjections` | `core` | [`session-projection`](../packages/session/session-projection) | - | [`api-session-controller`](../packages/api/session-controller), [`tool-todo`](../packages/todo/tool-todo), [`session-title`](../packages/session/session-title) | - | Domains register state-driven fold units; the eager drive keeps per-session watermark states and the Session controller serves baselines and pushes changed values. |
 | `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../packages/session/session-projection-cache) | - | [`api-session-controller`](../packages/api/session-controller), [`session-query`](../packages/session-query/session-query), [`session-reference`](../packages/context/session-reference) | - | Durably checkpoints projection unit states per session (throttled + turn/end/detach mandatory points), serves cached projection views, and accelerates prepared-Session projection hydration. |
-| `ctx.skills` | `seam` | [`skill`](../packages/skill/skill) | [`sandbox-windows-acl`](../packages/sandbox/sandbox-windows-acl), [`skill-filesystem`](../packages/skill/skill-filesystem), [`skill-office`](../packages/skill/skill-office) | [`tool-skill`](../packages/skill/tool-skill) | - | Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies. |
+| `ctx.skills` | `seam` | [`skill`](../packages/skill/skill) | [`sandbox-windows-acl`](../packages/sandbox/sandbox-windows-acl), [`skill-filesystem`](../packages/skill/skill-filesystem), [`skill-office`](../packages/skill/skill-office), [`skill-pack-pathfinder`](../packages/skill/skill-pack-pathfinder) | [`tool-skill`](../packages/skill/tool-skill) | - | Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies. |
+| `ctx.skillManager` | `core` | [`skill-manager`](../packages/skill/skill-manager) | - | [`client-ui-skill-market`](../packages/client/ui-skill-market) | - | Audits, installs, versions, and rolls back the skill trees it manages in user, workspace, and session scope; its skills policy decides whether a managed skill reaches the registry. |
+| `ctx.skillMarket` | `core` | [`skill-market`](../packages/skill/skill-market) | - | [`client-ui-skill-market`](../packages/client/ui-skill-market), `skill-market/tools` | - | Searches configured skill sources within bounded limits, previews audited trees and diffs, and delegates confirmed installs to skillManager. |
 | `ctx.upstreamSkills` | `service` | [`upstream-skills`](../packages/connector/upstream-skills) | - | - | - | Holds what each CLI app plugin registers: downloads the pinned upstream files its entry skill indexes from the vendor's GitHub repository, verifies and caches them, and lists the entry skill through `ctx.skills` once they are in place. |
 | `ctx.agents` | `core` | [`agent`](../packages/core/agent) | - | [`agent-loop`](../packages/core/agent-loop), [`subagent`](../packages/subagent/subagent) | - | Owns live Agent handles, the create/resume factory seam, and process-local initiator propagation. |
 | `ctx.agentDefaultModel` | `core` | [`agent-default-model`](../packages/core/agent-default-model) | - | [`api-session-controller`](../packages/api/session-controller), [`headless`](../packages/bundle/headless) | - | Reads the default ModelSelection from volatile Config and saves selections through the profile editor. |

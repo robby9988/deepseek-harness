@@ -61,6 +61,30 @@ interface SkillProviderControl {
 }
 ```
 
+A policy override registered with `registerPolicy()` adjusts every read without touching the provider that contributed the skill: `enabled: false` hides a winning skill from `snapshot()`, `list()`, and `get()` before the provider loads a body, while `modelInvocable` and `userInvocable` replace the invocation controls of the returned summary and loaded definition. Policies file into the layer of their calling context's scope and evaluate in layer order — global first, the viewing scope's chain with the nearest layer last — and in registration order within a layer. Every policy observes the summary as discovered, a later override replaces an earlier one for the same control, and a skill that any policy hides stays hidden. Registration, disposal, and `invalidatePolicies()` clear completed catalogs and emit `skills/change`; a policy whose `evaluate` throws fails the read rather than passing an undecided skill through.
+
+```ts type-equiv
+/** Policy decision returned for a resolved skill name. */
+interface SkillPolicyDecision {
+  /** When `false`, the skill is hidden from `list()`, `snapshot()`, and `get()`. */
+  readonly enabled?: boolean
+  /** Override whether models can see and invoke this skill in `<available_skills>` / `skill` tool. */
+  readonly modelInvocable?: boolean
+  /** Override whether humans can explicitly invoke this skill via `/<name>`. */
+  readonly userInvocable?: boolean
+}
+```
+
+```ts type-equiv
+/** Reversible policy hook registered on `ctx.skills` to adjust skill visibility or invocation controls. */
+interface SkillPolicyOverride {
+  /** Unique policy name for diagnostics. */
+  readonly name: string
+  /** Evaluate policy overrides for one resolved candidate. Return `undefined` to leave untouched. */
+  readonly evaluate: (skill: SkillSummary) => SkillPolicyDecision | undefined
+}
+```
+
 ## Local discovery priority
 
 The shipped local provider scans roots in rank order:
@@ -81,6 +105,10 @@ Chokidar watches existing roots for direct bundle/flat-entry additions and remov
 ## Skill identity
 
 Skill names are kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`). The local provider accepts directory bundles (`<name>/SKILL.md`) and flat Markdown files (`<name>.md`). Nested recursive `**/SKILL.md` discovery is not supported.
+
+A directory bundle becomes a layered **Skill Pack** when it places optional topic guides under `guides/<...>.md` beside `SKILL.md`. `SKILL.md` stays a compact router that names relative `guides/*.md` paths resolved against `resourceBase`, keeping initial prompt overhead small (and zero when `disable-model-invocation: true` keeps the pack manual-only). `detectSkillPackGuides()` in [`dsh-skill-audit`](../../packages/skill/skill-audit/README.md) detects those normalized guide paths deterministically across inspection, managed installs, and external inventory views.
+
+[`dsh-skill-manager`](../../packages/skill/skill-manager/README.md) complements this with host-only `skillUsage` session telemetry (folded synchronously from `user/message` `skill-invocation` events and `tool/call` `skill` events without touching `SessionProjectionMap`) and `getGovernance()`, which estimates active `<available_skills>` token usage against `catalogTokenBudget`, flags stale auto-invocable entries, detects Latin and CJK description overlaps, and surfaces multi-scope shadow conflicts with reversible policy actions.
 
 ```ts type-equiv
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
@@ -261,11 +289,169 @@ Host service backing `ctx.remote.skills` without activating a cold Agent.
 
 Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/api/session-controller/src/skill-catalog.ts)
 
+<a id="ctxskillmanager--skillmanager"></a>
+
+### `ctx.skillManager` — `SkillManager`
+
+Host service that installs, verifies, toggles, and rolls back managed skills.
+
+```ts cordis-catalog
+/**
+ * Every managed skill the caller may see, sorted by name.
+ * @param request - Workspace whose workspace-scoped skills are included.
+ * @returns One entry per managed skill; a skill whose directory or document cannot be read is skipped.
+ */
+@Remote async list(request: ManagedSkillListRequest): Promise<InstalledSkillEntry[]>
+
+/**
+ * Install one proposed skill tree into its scope.
+ * @param request - Proposed files, lock metadata, and the acknowledged audit digest for a risky tree.
+ * @returns The installed entry, the audit report that admitted it, and the retained copy a replacement created.
+ */
+@Remote async installSkill(request: SkillInstallFilesRequest): Promise<SkillInstallResult>
+
+/**
+ * Compare one proposal against the installed tree without writing anything.
+ * @param request - Installed skill to compare against and the proposed files.
+ * @returns One diff per path in either tree, sorted by path; binary and oversized files carry no text.
+ */
+@Remote async previewDiff(request: SkillDiffRequest): Promise<SkillFileDiff[]>
+
+/**
+ * Bounded text view of one installed file.
+ * @param request - Installed skill and the file's skill-relative path.
+ * @returns The file's size and binary flag, plus its text when it is text within `maxPreviewFileBytes`.
+ */
+@Remote async previewFile(request: SkillFilePreviewRequest): Promise<SkillFilePreview>
+
+/**
+ * Re-audit the installed tree and compare its digest with the lock entry.
+ * @param request - Location of the installed skill.
+ * @returns The live audit report, the locked hash when one exists, and whether the tree no longer matches it.
+ */
+@Remote async auditInstalled(request: SkillLocationRequest): Promise<InstalledSkillAuditResult>
+
+/**
+ * Restore a retained pre-replacement copy.
+ * @param request - Location of the skill and the snapshot to restore; omitted selects the newest.
+ * @returns The restored entry and the snapshot it came from.
+ */
+@Remote async rollback(request: SkillRollbackRequest): Promise<SkillRollbackResult>
+
+/**
+ * Persist the visibility and model-invocation override of one managed skill.
+ * @param request - Location of the skill and the overrides to persist.
+ * @returns The entry as it reads after the override.
+ */
+@Remote async setPolicy(request: SkillPolicyRequest): Promise<InstalledSkillEntry>
+
+/**
+ * Combined inventory of managed skills and unmanaged local or bundled skills.
+ * @param request - Optional workspace whose workspace-scoped skills are included.
+ * @returns Managed skills alongside unmanaged external and bundled skills sorted by name.
+ */
+@Remote async listInventory(request: ManagedSkillListRequest): Promise<SkillInventorySnapshot>
+
+/**
+ * Compute catalog token budget, aggregated session usage telemetry, routing description overlaps,
+ * and actionable entropy-reduction recommendations for the target workspace.
+ * @param request - Optional workspace scope whose workspace-scoped skills are included.
+ * @returns The deterministic governance report.
+ */
+@Remote async getGovernance(request: SkillGovernanceRequest): Promise<SkillGovernanceReport>
+
+/**
+ * Persist the visibility and model-invocation override of one unmanaged local or bundled skill.
+ * @param request - External skill name, optional workspace path, and overrides to persist.
+ * @returns The updated external skill entry including cached metadata.
+ */
+@Remote async setExternalPolicy(request: ExternalSkillPolicyRequest): Promise<ExternalSkillEntry>
+
+/**
+ * Run a read-only static security audit against one unmanaged local or bundled skill directory.
+ * @param request - External skill name and optional workspace path.
+ * @returns The live audit report without modifying skill files.
+ */
+@Remote async auditExternal(request: ExternalSkillAuditRequest): Promise<InstalledSkillAuditResult>
+
+/**
+ * Remove one managed skill, its retained copies, and its lock entry.
+ * @param request - Location of the skill to remove.
+ */
+@Remote async uninstall(request: SkillUninstallRequest): Promise<void>
+```
+
+Source: [`packages/skill/skill-manager/src/index.ts`](../../packages/skill/skill-manager/src/index.ts)
+
+<a id="ctxskillmarket--skillmarket"></a>
+
+### `ctx.skillMarket` — `SkillMarket`
+
+Reads configured skill sources within bounded host limits, audits candidate trees before any write, and delegates confirmed installs to `ctx.skillManager`.
+
+```ts cordis-catalog
+/**
+ * Register one source adapter; a source selects an adapter by its `kind`.
+ * @param adapter - the adapter to register; it replaces the adapter registered for the same kind.
+ */
+registerAdapter(adapter: SkillSourceAdapter): void
+
+/**
+ * List the configured sources.
+ * @returns one summary per configured source, carrying the reason a source is unusable.
+ */
+@Remote listSources(): SkillMarketSourceSummary[]
+
+/**
+ * Replace the configured sources in Settings.
+ * @param sources - every source to configure; a source must be usable and carry a unique id.
+ * @returns nothing once Settings holds the new list.
+ * @throws {RemoteError} `skill-market/invalid-request` for a malformed list, `skill-market/invalid-source` for an
+ *   unusable or duplicated source, and `skill-market/unavailable` when Settings cannot write this plugin.
+ */
+@Remote async setSources(sources: SkillMarketSourceConfig[]): Promise<void>
+
+/**
+ * Search one source's entries.
+ * @param sourceId - the id of a configured source.
+ * @param query - the text to match, the page to return, and whether to bypass the cache.
+ * @returns one page of matching entries, the scopes each is installed in, and what the source could not describe.
+ * @throws {RemoteError} `skill-market/unknown-source`, `skill-market/invalid-source`, `skill-market/invalid-request`
+ *   for a malformed query, and the source's own fetch failures.
+ */
+@Remote async search(sourceId: string, query: SkillMarketQuery): Promise<SkillMarketSearchResult>
+
+/**
+ * Read one entry's files, audit them, and compare them with an installed skill.
+ * @param sourceId - the id of a configured source.
+ * @param entryId - the id of an entry that source lists.
+ * @param request - the scope to compare against, and whether to bypass the cache.
+ * @returns the entry, bounded file previews, the audit report, and the lock fields its source records.
+ * @throws {RemoteError} `skill-market/unknown-source`, `skill-market/invalid-source`, `skill-market/unknown-entry`,
+ *   `skill-market/invalid-entry`, `skill-market/too-large`, and the source's own fetch failures.
+ */
+@Remote async inspect(sourceId: string, entryId: string, request: SkillMarketInspectRequest): Promise<SkillMarketInspection>
+
+/**
+ * Install one entry into a managed scope.
+ * @param sourceId - the id of a configured source.
+ * @param entryId - the id of an entry that source lists.
+ * @param request - the scope, its workspace path, the model-invocation policy, and the audit digest the user
+ *   acknowledged.
+ * @returns the installed entry, the audit report that admitted it, and its lock entry.
+ * @throws {RemoteError} the `inspect` failures, `skill-market/unavailable` when no skill manager is mounted,
+ *   `skill-market/audit-blocked`, `skill-market/confirmation-required`, and the manager's own install failures.
+ */
+@Remote async installSkill(sourceId: string, entryId: string, request: SkillMarketInstallRequest): Promise<SkillMarketInstallResult>
+```
+
+Source: [`packages/skill/skill-market/src/index.ts`](../../packages/skill/skill-market/src/index.ts)
+
 <a id="ctxskills--skillregistry"></a>
 
 ### `ctx.skills` — `SkillRegistry`
 
-Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.
+Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context's scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset's standing composition lands in that preset's layer. A read merges the global layer with the viewing scope's chain — the nearest layer's entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand. Registered policy overrides adjust that outcome on every read: they can hide a winning skill or replace its invocation controls without touching the provider that contributed it.
 
 ```ts cordis-catalog
 /**
@@ -291,6 +477,28 @@ registerProvider(create: (control: SkillProviderControl) => SkillProvider): () =
  * @returns the exact Cordis effect disposer, preserving composite teardown order and invalidating caches.
  */
 register(skill: SkillRegistration): () => void
+
+/**
+ * Register a reversible policy override into the calling context's layer,
+ * synchronously during plugin apply: a scoped context registers for that
+ * scope alone, an unscoped context registers globally. Every winning skill
+ * of a read that merges this layer is evaluated by the policy in
+ * registration order, global layer first and the viewing scope's chain last.
+ * Registration and fiber disposal invalidate catalog caches and notify
+ * consumers, so a policy never has to stay registered to keep its decisions
+ * reversible.
+ * @param policy - policy override; its name must be unique within the calling layer.
+ * @returns the exact Cordis effect disposer that unregisters this policy.
+ */
+registerPolicy(policy: SkillPolicyOverride): () => void
+
+/**
+ * Invalidate completed catalogs and notify consumers after a registered
+ * policy changed what it decides, for example when its persisted overrides
+ * were rewritten on disk. Policies own no registry state, so this is the one
+ * signal a policy owner needs after mutating its own inputs.
+ */
+invalidatePolicies(): void
 
 /**
  * List invocation-neutral skill summaries for a workspace. Consumers apply
@@ -348,6 +556,49 @@ register(registration: UpstreamSkillsRegistration): UpstreamSkillsHandle
 ```
 
 Source: [`packages/connector/upstream-skills/src/index.ts`](../../packages/connector/upstream-skills/src/index.ts)
+
+<a id="skill-manager-events"></a>
+
+### `skill-manager/*` events
+
+<a id="skill-managerchanged--emit"></a>
+
+#### `skill-manager/changed` — emit
+
+An installed skill, its lock entry, its snapshots, or its policy override changed. The notification carries no diff; consumers refetch the entries they display.
+
+```ts cordis-catalog
+/**
+ * An installed skill, its lock entry, its snapshots, or its policy override
+ * changed. The notification carries no diff; consumers refetch the entries
+ * they display.
+ * @mode emit
+ */
+'skill-manager/changed'(): void
+```
+
+Source: [`packages/skill/skill-manager/src/types.ts`](../../packages/skill/skill-manager/src/types.ts)
+
+<a id="skill-market-events"></a>
+
+### `skill-market/*` events
+
+<a id="skill-marketchanged--emit"></a>
+
+#### `skill-market/changed` — emit
+
+The configured sources changed, or a cached listing was dropped. The notification carries no diff; consumers refetch the sources they display.
+
+```ts cordis-catalog
+/**
+ * The configured sources changed, or a cached listing was dropped. The
+ * notification carries no diff; consumers refetch the sources they display.
+ * @mode emit
+ */
+'skill-market/changed'(): void
+```
+
+Source: [`packages/skill/skill-market/src/types.ts`](../../packages/skill/skill-market/src/types.ts)
 
 <a id="skills-events"></a>
 

@@ -151,3 +151,6 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: true
+          - id: tool-skill-market
+            name: '@deepseek-ai/dsh-skill-market/tools'
+            disabled: true

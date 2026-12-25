@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/skill/skill-market/README.md
+/:
+  en: e8b5e6cd6ebbf9f7
+  zh: 2b18bcd04e2d15dd
+/deepseek-ai-dsh-skill-market:
+  en: 9ec7cfbd3069d45d
+  zh: 4973706dbe7a783f
+/deepseek-ai-dsh-skill-market/summary:
+  en: b7e3b3f30e606125
+  zh: aac558e42c5a58a9
+/deepseek-ai-dsh-skill-market/table-of-contents:
+  en: 76368b6b1da79c80
+  zh: ddafa933c150c4d1
+/deepseek-ai-dsh-skill-market/use-this-package:
+  en: 27f17110b6367313
+  zh: 1e142d7e44f27aab
+/deepseek-ai-dsh-skill-market/use-this-package/configuration:
+  en: c152978013f294a2
+  zh: 8e2f76b385d3c216
+/deepseek-ai-dsh-skill-market/use-this-package/source-kinds:
+  en: 084bc8238a6f6612
+  zh: a70e5fedad5ec7ab
+/deepseek-ai-dsh-skill-market/use-this-package/remote-methods:
+  en: c6b9ed550c57b038
+  zh: 1fe230326478a67a
+/deepseek-ai-dsh-skill-market/understand-the-implementation:
+  en: f0b158c35dccdfa5
+  zh: a3cfc8d20a033ae0
+/deepseek-ai-dsh-skill-market/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-skill-market/model-experience/market-listing-tool:
+  en: b8183cb06f3e4ba9
+  zh: 9a213e7a124f092d
+/deepseek-ai-dsh-skill-market/model-experience/market-listing-tool/what-the-model-sees:
+  en: 9ee1b87175fbfbde
+  zh: be3ba503f5c081d4
+/deepseek-ai-dsh-skill-market/model-experience/market-listing-tool/token-effect:
+  en: c42bdd4a691f6265
+  zh: d75b519edfc88657
+/deepseek-ai-dsh-skill-market/model-experience/market-listing-tool/kv-cache-effect:
+  en: 6d464adcdfb88a4e
+  zh: 2e1fbc6d8a08c720
+/deepseek-ai-dsh-skill-market/known-limitations-and-deferred-work:
+  en: 9d9bd7516f8b6892
+  zh: eb93ea7c4bebc33d
+/deepseek-ai-dsh-skill-market/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

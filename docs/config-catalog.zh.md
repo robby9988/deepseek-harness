@@ -4252,7 +4252,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-skill`
 
-- `source`: [`packages/skill/skill/src/index.ts:281`](../packages/skill/skill/src/index.ts)
+- `source`: [`packages/skill/skill/src/index.ts:299`](../packages/skill/skill/src/index.ts)
 
 ```ts config-catalog
 /** Skill registry configuration. */
@@ -4302,6 +4302,87 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-filesystem -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-skill-manager -->
+<a id="deepseek-aidsh-skill-manager"></a>
+
+## `@deepseek-ai/dsh-skill-manager`
+
+- `source`: [`packages/skill/skill-manager/src/index.ts:80`](../packages/skill/skill-manager/src/index.ts)
+
+```ts config-catalog
+/** Configuration of the skill manager service. */
+export interface Config {
+  /** DSH home override; omission resolves `DSH_HOME` or `~/.dsh`. */
+  readonly dshHome?: string
+  /** Absolute directory of the durable sidecar state; omission uses `<dshHome>/cache/skill-manager`. */
+  readonly stateDir?: string
+  /** Largest accepted skill tree in bytes. */
+  readonly maxSkillBytes: number
+  /** Largest accepted file count of one skill tree. */
+  readonly maxFiles: number
+  /** Retained pre-replacement copies per skill. */
+  readonly maxSnapshotsPerSkill: number
+  /** Largest text file rendered by previews and diffs. */
+  readonly maxPreviewFileBytes: number
+  /** Target estimated token budget for active model-invocable `<available_skills>` entries. */
+  readonly catalogTokenBudget: number
+  /** Days without invocation before an auto-invocable skill is flagged as stale. */
+  readonly staleAfterDays: number
+  /** Jaccard similarity cutoff for flagging routing description overlaps. */
+  readonly overlapThreshold: number
+  /** Maximum number of per-session usage rollups persisted in `state.json`. */
+  readonly maxTrackedSessions: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-manager -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-skill-market -->
+<a id="deepseek-aidsh-skill-market"></a>
+
+## `@deepseek-ai/dsh-skill-market`
+
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/skill/skill-market/src/index.ts:104`](../packages/skill/skill-market/src/index.ts)
+
+```ts config-catalog
+/** Configured sources and read limits. */
+export interface Config {
+  /** Sources in display order; Settings and `setSources` write this field without remounting the service. */
+  sources: Volatile<SkillMarketSourceConfig[]>
+  /** Longest one source request may take. */
+  fetchTimeoutMs: number
+  /** Most bytes one index document may hold. */
+  maxIndexBytes: number
+  /** Most bytes one archive response and its extracted files may hold. */
+  maxArchiveBytes: number
+  /** Most regular files one archive may hold. */
+  maxArchiveFiles: number
+  /** Most bytes one entry's files may hold. */
+  maxSkillBytes: number
+  /** Most files one entry may hold. */
+  maxFiles: number
+  /** Most bytes one previewed file may carry. */
+  maxPreviewFileBytes: number
+  /** How long one listing or fetched tree stays usable. */
+  cacheTtlMs: number
+  /** Hosts refused before a request is made. */
+  blockedHosts: string[]
+}
+
+/** One configured source as Settings or a profile file writes it. */
+export type SkillMarketSourceConfig = {
+  /** Stable lowercase source identifier unique within the configured list. */
+  readonly id: string
+  /** Adapter kind that reads this source, such as `skills-sh`, `well-known`, `dsh-index`, or `github`. */
+  readonly kind: string
+  /** Source address interpreted by the selected adapter. */
+  readonly url: string
+  /** Optional display label shown in Settings and the Skills discovery tab. */
+  readonly title?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-market -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-skill-office -->
 <a id="deepseek-aidsh-skill-office"></a>
 
@@ -4332,6 +4413,31 @@ export interface Config {
 export type PythonEnvironment = 'workspace-dependencies' | 'user'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-office -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-skill-pack-pathfinder -->
+<a id="deepseek-aidsh-skill-pack-pathfinder"></a>
+
+## `@deepseek-ai/dsh-skill-pack-pathfinder`
+
+- `inject`: `skills`
+- `source`: [`packages/skill/skill-pack-pathfinder/src/index.ts:22`](../packages/skill/skill-pack-pathfinder/src/index.ts)
+
+```ts config-catalog
+/** Configuration after schema defaults apply. */
+export interface ResolvedConfig extends Config {
+  /** Whether the model may auto-invoke `pathfinder` without explicit `/pathfinder`. */
+  modelInvocable: boolean
+}
+
+/** Pathfinder Skill Pack configuration. */
+export interface Config {
+  /** Absolute assets directory containing the `pathfinder` skill folder; defaults to packaged assets. */
+  assetRoot?: string
+  /** Whether the model may auto-invoke `pathfinder` without explicit `/pathfinder`. @default false */
+  modelInvocable?: boolean
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-pack-pathfinder -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-speech-to-text-deepseek -->
 <a id="deepseek-aidsh-speech-to-text-deepseek"></a>
@@ -6482,6 +6588,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-sidebar-terminal` | — | [`packages/client/ui-sidebar-terminal/src/index.ts`](../packages/client/ui-sidebar-terminal/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-sidechat` | — | [`packages/experimental/client-ui-sidechat/src/index.ts`](../packages/experimental/client-ui-sidechat/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-skill` | — | [`packages/client/ui-skill/src/index.ts`](../packages/client/ui-skill/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-skill-market` | — | [`packages/client/ui-skill-market/src/index.ts`](../packages/client/ui-skill-market/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-slots` | — | [`packages/client/ui-slots/src/index.js`](../packages/client/ui-slots/src/index.js) |
 | `@deepseek-ai/dsh-client-ui-subagent` | — | [`packages/client/ui-subagent/src/index.ts`](../packages/client/ui-subagent/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-tool` | — | [`packages/client/ui-tool/src/index.ts`](../packages/client/ui-tool/src/index.ts) |
@@ -6624,6 +6731,7 @@ export interface Config {
 | `@deepseek-ai/dsh-session-format-v3-to-v4` | — | [`packages/session/session-format-v3-to-v4/src/index.ts`](../packages/session/session-format-v3-to-v4/src/index.ts) |
 | `@deepseek-ai/dsh-session-snapshot` | — | [`packages/test-support/session-snapshot/src/index.ts`](../packages/test-support/session-snapshot/src/index.ts) |
 | `@deepseek-ai/dsh-session-title-llm` | — | [`packages/session/session-title-llm/src/index.ts`](../packages/session/session-title-llm/src/index.ts) |
+| `@deepseek-ai/dsh-skill-audit` | — | [`packages/skill/skill-audit/src/index.ts`](../packages/skill/skill-audit/src/index.ts) |
 | `@deepseek-ai/dsh-ssh-helper-runtime` | — | [`packages/ssh/ssh-helper-runtime/src/index.ts`](../packages/ssh/ssh-helper-runtime/src/index.ts) |
 | `@deepseek-ai/dsh-timeout` | — | [`packages/util/timeout/src/index.ts`](../packages/util/timeout/src/index.ts) |
 | `@deepseek-ai/dsh-tool-testkit` | — | [`packages/test-support/tool-testkit/src/index.ts`](../packages/test-support/tool-testkit/src/index.ts) |

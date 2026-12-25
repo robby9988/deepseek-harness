@@ -277,6 +277,24 @@ export interface SkillProviderControl {
   readonly invalidate: () => void
 }
 
+/** Policy decision returned for a resolved skill name. */
+export interface SkillPolicyDecision {
+  /** When `false`, the skill is hidden from `list()`, `snapshot()`, and `get()`. */
+  readonly enabled?: boolean
+  /** Override whether models can see and invoke this skill in `<available_skills>` / `skill` tool. */
+  readonly modelInvocable?: boolean
+  /** Override whether humans can explicitly invoke this skill via `/<name>`. */
+  readonly userInvocable?: boolean
+}
+
+/** Reversible policy hook registered on `ctx.skills` to adjust skill visibility or invocation controls. */
+export interface SkillPolicyOverride {
+  /** Unique policy name for diagnostics. */
+  readonly name: string
+  /** Evaluate policy overrides for one resolved candidate. Return `undefined` to leave untouched. */
+  readonly evaluate: (skill: SkillSummary) => SkillPolicyDecision | undefined
+}
+
 /** Skill registry configuration. */
 export interface Config {
   /** Maximum number of completed cwd/provider catalogs kept in memory. */
@@ -330,6 +348,8 @@ interface CollectResult {
 class SkillLayer implements ScopeLayer {
   /** Providers registered through contexts carrying this scope, insertion-ordered. */
   readonly providers: NamedEntries<RegisteredProvider>
+  /** Policy overrides registered through contexts carrying this scope, insertion-ordered. */
+  readonly policies: NamedEntries<SkillPolicyOverride>
   /** Runtime skills registered through contexts carrying this scope. */
   readonly runtime = new Map<string, SkillDefinition>()
 
@@ -337,11 +357,14 @@ class SkillLayer implements ScopeLayer {
     this.providers = new NamedEntries(name => new Error(scope === undefined
       ? `a skill provider named "${name}" is already registered`
       : `a skill provider named "${name}" is already registered in this scope`))
+    this.policies = new NamedEntries(name => new Error(scope === undefined
+      ? `a skill policy named "${name}" is already registered`
+      : `a skill policy named "${name}" is already registered in this scope`))
   }
 
   /** Whether every contribution table in this aggregate layer is empty. */
   isEmpty(): boolean {
-    return this.providers.isEmpty() && this.runtime.size === 0
+    return this.providers.isEmpty() && this.policies.isEmpty() && this.runtime.size === 0
   }
 }
 
@@ -354,7 +377,9 @@ class SkillLayer implements ScopeLayer {
  * with the viewing scope's chain — the nearest layer's entry wins a duplicate
  * name outright, and the rank order decides duplicates only within one layer.
  * It exposes sorted invocation-neutral summaries and loads full skill bodies
- * on demand.
+ * on demand. Registered policy overrides adjust that outcome on every read:
+ * they can hide a winning skill or replace its invocation controls without
+ * touching the provider that contributed it.
  */
 export class SkillRegistry extends Service {
   static Config: Schema<Config> = z.object({
@@ -463,6 +488,39 @@ export class SkillRegistry extends Service {
   }
 
   /**
+   * Register a reversible policy override into the calling context's layer,
+   * synchronously during plugin apply: a scoped context registers for that
+   * scope alone, an unscoped context registers globally. Every winning skill
+   * of a read that merges this layer is evaluated by the policy in
+   * registration order, global layer first and the viewing scope's chain last.
+   * Registration and fiber disposal invalidate catalog caches and notify
+   * consumers, so a policy never has to stay registered to keep its decisions
+   * reversible.
+   * @param policy - policy override; its name must be unique within the calling layer.
+   * @returns the exact Cordis effect disposer that unregisters this policy.
+   */
+  registerPolicy(policy: SkillPolicyOverride): () => void {
+    return this.layers.effect(
+      this.ctx,
+      (layer) => {
+        const undo = layer.policies.insert(policy.name, policy)
+        return () => { undo() }
+      },
+      { label: 'skills.registerPolicy()' },
+    )
+  }
+
+  /**
+   * Invalidate completed catalogs and notify consumers after a registered
+   * policy changed what it decides, for example when its persisted overrides
+   * were rewritten on disk. Policies own no registry state, so this is the one
+   * signal a policy owner needs after mutating its own inputs.
+   */
+  invalidatePolicies(): void {
+    this.invalidateCache()
+  }
+
+  /**
    * List invocation-neutral skill summaries for a workspace. Consumers apply
    * model or user invocation policy at their operational boundary. Lookup
    * options and provider candidates are readonly same-process values borrowed
@@ -483,12 +541,14 @@ export class SkillRegistry extends Service {
    */
   async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot> {
     const collected = await this.collect(options)
-    return {
-      skills: [...collected.entries.values()]
-        .map(entry => toSummary(entry.candidate))
-        .sort(compareSkillSummary),
-      complete: collected.cacheable,
+    const skills: SkillSummary[] = []
+    for (const entry of collected.entries.values()) {
+      const summary = toSummary(entry.candidate)
+      const resolved = applyPolicyDecision(summary, this.resolvePolicy(summary, options))
+      if (resolved !== undefined) skills.push(resolved)
     }
+    skills.sort(compareSkillSummary)
+    return { skills, complete: collected.cacheable }
   }
 
   /**
@@ -506,6 +566,9 @@ export class SkillRegistry extends Service {
     throwIfAborted(options.signal)
     const match = collected.entries.get(name)
     if (match === undefined) return undefined
+    // A policy that hides the skill stops the load before the provider reads the body.
+    const decision = this.resolvePolicy(toSummary(match.candidate), options)
+    if (decision?.enabled === false) return undefined
     const definition = await waitWithAbort(
       match.provider.get(match.candidate, options),
       options.signal,
@@ -516,7 +579,29 @@ export class SkillRegistry extends Service {
       this.invalidateEntry(match)
       return undefined
     }
-    return definition
+    return applyPolicyDecision(definition, decision)
+  }
+
+  /**
+   * Merge the active policies' decisions for one winning skill. Every policy
+   * observes the summary as discovered, so one policy's override cannot change
+   * what another one reads. A later override replaces an earlier one for the
+   * same invocation control, while `enabled: false` from any policy hides the
+   * skill outright.
+   * @throws when a policy's `evaluate` throws; a policy that cannot decide never passes a skill through silently.
+   */
+  private resolvePolicy(skill: SkillSummary, options: SkillViewOptions): SkillPolicyDecision | undefined {
+    let decision: SkillPolicyDecision | undefined
+    for (const layer of [this.layers.global, ...this.layers.chainLayers(options.scope)]) {
+      for (const policy of layer.policies.values()) {
+        const evaluated = policy.evaluate(skill)
+        if (evaluated === undefined) continue
+        if (evaluated.enabled === false) return { enabled: false }
+        if (evaluated.modelInvocable !== undefined) decision = { ...decision, modelInvocable: evaluated.modelInvocable }
+        if (evaluated.userInvocable !== undefined) decision = { ...decision, userInvocable: evaluated.userInvocable }
+      }
+    }
+    return decision
   }
 
   private async collect(options: SkillViewOptions): Promise<CollectResult> {
@@ -780,6 +865,25 @@ function toSummary(skill: SkillDefinition | SkillCandidate): SkillSummary {
     source,
     provider,
     ...resourceBase !== undefined ? { resourceBase } : {},
+  }
+}
+
+/**
+ * Apply the active policies' merged decision to one winning skill.
+ * @param skill - winning summary or loaded definition, borrowed unchanged.
+ * @param decision - merged decisions of the active policies, or `undefined` when no policy decided.
+ * @returns the same object when no override applies, a copy carrying the
+ *   overridden invocation controls, or `undefined` when a policy hid the skill.
+ */
+function applyPolicyDecision<T extends SkillSummary>(skill: T, decision: SkillPolicyDecision | undefined): T | undefined {
+  if (decision === undefined) return skill
+  if (decision.enabled === false) return undefined
+  return {
+    ...skill,
+    invocation: {
+      modelInvocable: decision.modelInvocable ?? skill.invocation.modelInvocable,
+      userInvocable: decision.userInvocable ?? skill.invocation.userInvocable,
+    },
   }
 }
 

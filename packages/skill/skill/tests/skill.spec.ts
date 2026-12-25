@@ -1273,3 +1273,169 @@ describe('SkillRegistry scoped layers', () => {
     await preset.dispose()
   })
 })
+
+describe('SkillRegistry policy overrides', () => {
+  it('hides a disabled skill from every read and restores it on disposal', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const provider = new MemoryProvider([
+      memorySkill('kept', 'Kept', 10),
+      memorySkill('hidden', 'Hidden', 20),
+    ])
+    registerProvider(ctx, provider)
+    const get = vi.spyOn(provider, 'get')
+    let changes = 0
+    ctx.on('skills/change', () => { changes += 1 })
+
+    const dispose = ctx.skills.registerPolicy({
+      name: 'toggle',
+      evaluate: skill => skill.name === 'hidden' ? { enabled: false } : undefined,
+    })
+    expect(changes).toBe(1)
+    expect((await ctx.skills.snapshot()).skills.map(skill => skill.name)).toEqual(['kept'])
+    expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['kept'])
+    expect(await ctx.skills.get('hidden')).toBeUndefined()
+    expect(get).not.toHaveBeenCalled()
+
+    dispose()
+    expect(changes).toBe(2)
+    expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['hidden', 'kept'])
+    expect((await ctx.skills.get('hidden'))?.content).toBe('hidden body.')
+  })
+
+  it('applies invocation overrides to listed summaries and loaded definitions', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const provider = new MemoryProvider([
+      memorySkill('both', 'Both', 10),
+      memorySkill('model-only', 'Model only', 20),
+      memorySkill('user-only', 'User only', 30),
+      memorySkill('untouched', 'Untouched', 40),
+    ])
+    registerProvider(ctx, provider)
+    const definition = { ...memorySkill('untouched', 'Untouched', 40), content: 'untouched body.' }
+    const load = vi.spyOn(provider, 'get').mockImplementation(async (candidate) => {
+      return candidate.name === 'untouched' ? definition : { ...candidate, content: `${candidate.name} body.` }
+    })
+    ctx.skills.registerPolicy({
+      name: 'invocation',
+      evaluate: (skill) => {
+        if (skill.name === 'both') return { modelInvocable: false, userInvocable: false }
+        if (skill.name === 'model-only') return { modelInvocable: false }
+        if (skill.name === 'user-only') return { userInvocable: false }
+        return undefined
+      },
+    })
+
+    expect((await ctx.skills.list()).map(skill => [skill.name, skill.invocation])).toEqual([
+      ['both', { modelInvocable: false, userInvocable: false }],
+      ['model-only', { modelInvocable: false, userInvocable: true }],
+      ['untouched', { modelInvocable: true, userInvocable: true }],
+      ['user-only', { modelInvocable: true, userInvocable: false }],
+    ])
+    expect((await ctx.skills.get('both'))?.invocation).toEqual({ modelInvocable: false, userInvocable: false })
+    expect((await ctx.skills.get('model-only'))?.invocation).toEqual({ modelInvocable: false, userInvocable: true })
+    expect((await ctx.skills.get('user-only'))?.invocation).toEqual({ modelInvocable: true, userInvocable: false })
+    expect(await ctx.skills.get('untouched')).toBe(definition)
+    expect(load).toHaveBeenCalledTimes(4)
+  })
+
+  it('lets the nearest layer replace an override while a hidden skill stays hidden', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([
+      memorySkill('overridden', 'Overridden', 10),
+      memorySkill('hidden', 'Hidden', 20),
+    ]))
+    const observed: boolean[] = []
+    ctx.skills.registerPolicy({
+      name: 'global',
+      evaluate: (skill) => {
+        observed.push(skill.invocation.modelInvocable)
+        return skill.name === 'hidden' ? { enabled: false } : { modelInvocable: false, userInvocable: false }
+      },
+    })
+    const preset = createScope(ctx, { preset: 'policy' })
+    scopedSkills(preset.ctx).registerPolicy({
+      name: 'scoped',
+      evaluate: () => ({ modelInvocable: true }),
+    })
+    const scope = scopeOf(preset.ctx)
+
+    expect((await ctx.skills.list()).map(skill => [skill.name, skill.invocation])).toEqual([
+      ['overridden', { modelInvocable: false, userInvocable: false }],
+    ])
+    expect((await ctx.skills.list({ scope })).map(skill => [skill.name, skill.invocation])).toEqual([
+      ['overridden', { modelInvocable: true, userInvocable: false }],
+    ])
+    expect(await ctx.skills.get('hidden', { scope })).toBeUndefined()
+    // Every policy observes the discovered invocation, never an earlier policy's override.
+    expect(observed).toEqual([true, true, true, true, true])
+
+    await preset.dispose()
+    expect((await ctx.skills.list({ scope })).map(skill => skill.invocation)).toEqual([
+      { modelInvocable: false, userInvocable: false },
+    ])
+  })
+
+  it('invalidates completed catalogs when a policy owner signals changed decisions', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const provider = new MemoryProvider([memorySkill('first', 'First', 10)])
+    registerProvider(ctx, provider)
+    let hidden = false
+    ctx.skills.registerPolicy({
+      name: 'persisted',
+      evaluate: skill => hidden && skill.name === 'second' ? { enabled: false } : undefined,
+    })
+    expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['first'])
+    provider.replace([memorySkill('second', 'Second', 10)])
+    let changes = 0
+    ctx.on('skills/change', () => { changes += 1 })
+
+    hidden = true
+    ctx.skills.invalidatePolicies()
+    expect(changes).toBe(1)
+    expect(await ctx.skills.list()).toEqual([])
+    expect(await ctx.skills.get('second')).toBeUndefined()
+  })
+
+  it('refuses duplicate policy names per layer and drops a disposed fiber registration', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([memorySkill('fiber-skill', 'Fiber', 10)]))
+    const fiber = await ctx.plugin({
+      name: 'policy-fiber',
+      inject: ['skills'],
+      apply(pluginCtx: Context) {
+        pluginCtx.skills.registerPolicy({ name: 'fiber', evaluate: () => ({ enabled: false }) })
+      },
+    })
+    expect(await ctx.skills.list()).toEqual([])
+    await fiber.dispose()
+    expect((await ctx.skills.list()).map(skill => skill.name)).toEqual(['fiber-skill'])
+
+    const dispose = ctx.skills.registerPolicy({ name: 'duplicate', evaluate: () => undefined })
+    expect(() => ctx.skills.registerPolicy({ name: 'duplicate', evaluate: () => undefined }))
+      .toThrow('a skill policy named "duplicate" is already registered')
+    const preset = createScope(ctx, { preset: 'duplicate' })
+    scopedSkills(preset.ctx).registerPolicy({ name: 'duplicate', evaluate: () => undefined })
+    expect(() => scopedSkills(preset.ctx).registerPolicy({ name: 'duplicate', evaluate: () => undefined }))
+      .toThrow('a skill policy named "duplicate" is already registered in this scope')
+    dispose()
+    await preset.dispose()
+  })
+
+  it('fails the read when a policy cannot decide', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([memorySkill('guarded', 'Guarded', 10)]))
+    ctx.skills.registerPolicy({
+      name: 'broken',
+      evaluate: () => { throw new Error('policy failed') },
+    })
+
+    await expect(ctx.skills.list()).rejects.toThrow('policy failed')
+    await expect(ctx.skills.get('guarded')).rejects.toThrow('policy failed')
+  })
+})

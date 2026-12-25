@@ -143,3 +143,6 @@
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
             disabled: !!js "!ctx.get('profileContext')"
+          - id: tool-skill-market
+            name: '@deepseek-ai/dsh-skill-market/tools'
+            disabled: !!js "!ctx.get('profileContext')"

@@ -25,8 +25,12 @@ skill 家族让 agent 和用户仅在需要时发现并加载可复用的任务�
 | 包 | 职责 | ctx 键 |
 |---|---|---|
 | [`skill/`](skill/README.zh.md) | 合并任意提供方的 skill 目录、并按名称解析出胜出 skill 的注册表 | `ctx.skills` |
+| [`skill-audit/`](skill-audit/README.zh.md) | 计算 skill 树哈希、读写 `skills-lock.json` 版本 2，并在安装前审计 skill | 库，无 `ctx` |
 | [`skill-filesystem/`](skill-filesystem/README.zh.md) | 从项目、自定义与用户目录发现 skill，并监视其变更 | 注册到 `ctx.skills` |
+| [`skill-manager/`](skill-manager/README.zh.md) | 在 user、workspace 与 session 作用域安装、审计、版本化并回滚受管的 skill 树 | `ctx.skillManager` |
+| [`skill-market/`](skill-market/README.zh.md) | 检索已配置的 skill 来源、预览带审计与差异的文件树并委托已确认的安装 | `ctx.skillMarket` |
 | [`skill-office/`](skill-office/README.zh.md) | 随包提供 Word、PowerPoint 和 Excel 工作流及文件结构检查 | 注册到 `ctx.skills` |
+| [`skill-pack-pathfinder/`](skill-pack-pathfinder/README.zh.md) | 以 Skill Pack 目录结构随包提供默认仅手动调用的分层推理指南 | 注册到 `ctx.skills` |
 | [`tool-skill/`](tool-skill/README.zh.md) | 发布会话 skill 目录与面向模型的 `skill` 加载工具 | 注册到 `ctx.tools` |
 | [`tool-workspace-dependencies/`](tool-workspace-dependencies/README.zh.md) | 为 Desktop 与 SDK 载体报告内置 Office 解释器路径和版本 | 注册到 `ctx.tools` |
 

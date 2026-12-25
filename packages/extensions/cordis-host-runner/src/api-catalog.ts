@@ -4426,9 +4426,133 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'skillManager',
+    summary: 'Host service that installs, verifies, toggles, and rolls back managed skills.',
+    description: 'Host service that installs, verifies, toggles, and rolls back managed skills.',
+    methods: [
+      {
+        signature: '@Remote async list(request: ManagedSkillListRequest): Promise<InstalledSkillEntry[]>',
+        description: 'Every managed skill the caller may see, sorted by name.',
+        parameters: [{ name: 'request', description: 'Workspace whose workspace-scoped skills are included.' }],
+        returns: 'One entry per managed skill; a skill whose directory or document cannot be read is skipped.',
+      },
+      {
+        signature: '@Remote async installSkill(request: SkillInstallFilesRequest): Promise<SkillInstallResult>',
+        description: 'Install one proposed skill tree into its scope.',
+        parameters: [{ name: 'request', description: 'Proposed files, lock metadata, and the acknowledged audit digest for a risky tree.' }],
+        returns: 'The installed entry, the audit report that admitted it, and the retained copy a replacement created.',
+      },
+      {
+        signature: '@Remote async previewDiff(request: SkillDiffRequest): Promise<SkillFileDiff[]>',
+        description: 'Compare one proposal against the installed tree without writing anything.',
+        parameters: [{ name: 'request', description: 'Installed skill to compare against and the proposed files.' }],
+        returns: 'One diff per path in either tree, sorted by path; binary and oversized files carry no text.',
+      },
+      {
+        signature: '@Remote async previewFile(request: SkillFilePreviewRequest): Promise<SkillFilePreview>',
+        description: 'Bounded text view of one installed file.',
+        parameters: [{ name: 'request', description: 'Installed skill and the file\'s skill-relative path.' }],
+        returns: 'The file\'s size and binary flag, plus its text when it is text within `maxPreviewFileBytes`.',
+      },
+      {
+        signature: '@Remote async auditInstalled(request: SkillLocationRequest): Promise<InstalledSkillAuditResult>',
+        description: 'Re-audit the installed tree and compare its digest with the lock entry.',
+        parameters: [{ name: 'request', description: 'Location of the installed skill.' }],
+        returns: 'The live audit report, the locked hash when one exists, and whether the tree no longer matches it.',
+      },
+      {
+        signature: '@Remote async rollback(request: SkillRollbackRequest): Promise<SkillRollbackResult>',
+        description: 'Restore a retained pre-replacement copy.',
+        parameters: [{ name: 'request', description: 'Location of the skill and the snapshot to restore; omitted selects the newest.' }],
+        returns: 'The restored entry and the snapshot it came from.',
+      },
+      {
+        signature: '@Remote async setPolicy(request: SkillPolicyRequest): Promise<InstalledSkillEntry>',
+        description: 'Persist the visibility and model-invocation override of one managed skill.',
+        parameters: [{ name: 'request', description: 'Location of the skill and the overrides to persist.' }],
+        returns: 'The entry as it reads after the override.',
+      },
+      {
+        signature: '@Remote async listInventory(request: ManagedSkillListRequest): Promise<SkillInventorySnapshot>',
+        description: 'Combined inventory of managed skills and unmanaged local or bundled skills.',
+        parameters: [{ name: 'request', description: 'Optional workspace whose workspace-scoped skills are included.' }],
+        returns: 'Managed skills alongside unmanaged external and bundled skills sorted by name.',
+      },
+      {
+        signature: '@Remote async getGovernance(request: SkillGovernanceRequest): Promise<SkillGovernanceReport>',
+        description: 'Compute catalog token budget, aggregated session usage telemetry, routing description overlaps, and actionable entropy-reduction recommendations for the target workspace.',
+        parameters: [{ name: 'request', description: 'Optional workspace scope whose workspace-scoped skills are included.' }],
+        returns: 'The deterministic governance report.',
+      },
+      {
+        signature: '@Remote async setExternalPolicy(request: ExternalSkillPolicyRequest): Promise<ExternalSkillEntry>',
+        description: 'Persist the visibility and model-invocation override of one unmanaged local or bundled skill.',
+        parameters: [{ name: 'request', description: 'External skill name, optional workspace path, and overrides to persist.' }],
+        returns: 'The updated external skill entry including cached metadata.',
+      },
+      {
+        signature: '@Remote async auditExternal(request: ExternalSkillAuditRequest): Promise<InstalledSkillAuditResult>',
+        description: 'Run a read-only static security audit against one unmanaged local or bundled skill directory.',
+        parameters: [{ name: 'request', description: 'External skill name and optional workspace path.' }],
+        returns: 'The live audit report without modifying skill files.',
+      },
+      {
+        signature: '@Remote async uninstall(request: SkillUninstallRequest): Promise<void>',
+        description: 'Remove one managed skill, its retained copies, and its lock entry.',
+        parameters: [{ name: 'request', description: 'Location of the skill to remove.' }],
+      },
+    ],
+  },
+  {
+    key: 'skillMarket',
+    summary: 'Reads configured skill sources within bounded host limits, audits candidate trees before any write, and delegates confirmed installs to `ctx.skillManager`.',
+    description: 'Reads configured skill sources within bounded host limits, audits candidate trees before any write, and delegates confirmed installs to `ctx.skillManager`.',
+    methods: [
+      {
+        signature: 'registerAdapter(adapter: SkillSourceAdapter): void',
+        description: 'Register one source adapter; a source selects an adapter by its `kind`.',
+        parameters: [{ name: 'adapter', description: 'the adapter to register; it replaces the adapter registered for the same kind.' }],
+      },
+      {
+        signature: '@Remote listSources(): SkillMarketSourceSummary[]',
+        description: 'List the configured sources.',
+        parameters: [],
+        returns: 'one summary per configured source, carrying the reason a source is unusable.',
+      },
+      {
+        signature: '@Remote async setSources(sources: SkillMarketSourceConfig[]): Promise<void>',
+        description: 'Replace the configured sources in Settings.',
+        parameters: [{ name: 'sources', description: 'every source to configure; a source must be usable and carry a unique id.' }],
+        returns: 'nothing once Settings holds the new list.',
+        throws: ['{RemoteError} `skill-market/invalid-request` for a malformed list, `skill-market/invalid-source` for an unusable or duplicated source, and `skill-market/unavailable` when Settings cannot write this plugin.'],
+      },
+      {
+        signature: '@Remote async search(sourceId: string, query: SkillMarketQuery): Promise<SkillMarketSearchResult>',
+        description: 'Search one source\'s entries.',
+        parameters: [{ name: 'sourceId', description: 'the id of a configured source.' }, { name: 'query', description: 'the text to match, the page to return, and whether to bypass the cache.' }],
+        returns: 'one page of matching entries, the scopes each is installed in, and what the source could not describe.',
+        throws: ['{RemoteError} `skill-market/unknown-source`, `skill-market/invalid-source`, `skill-market/invalid-request` for a malformed query, and the source\'s own fetch failures.'],
+      },
+      {
+        signature: '@Remote async inspect(sourceId: string, entryId: string, request: SkillMarketInspectRequest): Promise<SkillMarketInspection>',
+        description: 'Read one entry\'s files, audit them, and compare them with an installed skill.',
+        parameters: [{ name: 'sourceId', description: 'the id of a configured source.' }, { name: 'entryId', description: 'the id of an entry that source lists.' }, { name: 'request', description: 'the scope to compare against, and whether to bypass the cache.' }],
+        returns: 'the entry, bounded file previews, the audit report, and the lock fields its source records.',
+        throws: ['{RemoteError} `skill-market/unknown-source`, `skill-market/invalid-source`, `skill-market/unknown-entry`, `skill-market/invalid-entry`, `skill-market/too-large`, and the source\'s own fetch failures.'],
+      },
+      {
+        signature: '@Remote async installSkill(sourceId: string, entryId: string, request: SkillMarketInstallRequest): Promise<SkillMarketInstallResult>',
+        description: 'Install one entry into a managed scope.',
+        parameters: [{ name: 'sourceId', description: 'the id of a configured source.' }, { name: 'entryId', description: 'the id of an entry that source lists.' }, { name: 'request', description: 'the scope, its workspace path, the model-invocation policy, and the audit digest the user acknowledged.' }],
+        returns: 'the installed entry, the audit report that admitted it, and its lock entry.',
+        throws: ['{RemoteError} the `inspect` failures, `skill-market/unavailable` when no skill manager is mounted, `skill-market/audit-blocked`, `skill-market/confirmation-required`, and the manager\'s own install failures.'],
+      },
+    ],
+  },
+  {
     key: 'skills',
     summary: 'Layered registry of skill providers, the host+per-scope shape the tools registry established.',
-    description: 'Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context\'s scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset\'s standing composition lands in that preset\'s layer. A read merges the global layer with the viewing scope\'s chain — the nearest layer\'s entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.',
+    description: 'Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context\'s scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset\'s standing composition lands in that preset\'s layer. A read merges the global layer with the viewing scope\'s chain — the nearest layer\'s entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand. Registered policy overrides adjust that outcome on every read: they can hide a winning skill or replace its invocation controls without touching the provider that contributed it.',
     methods: [
       {
         signature: 'registerProvider(create: (control: SkillProviderControl) => SkillProvider): () => void',
@@ -4441,6 +4565,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Register a borrowed readonly runtime skill into the calling context\'s layer. Project entries outrank runtime entries, which outrank user entries, within one layer. Same-name runtime entries in one layer are first-wins; a duplicate logs a warning and receives a no-op disposer so it cannot remove the winner.',
         parameters: [{ name: 'skill', description: 'the skill definition input; omitted invocation and provider fields receive defaults.' }],
         returns: 'the exact Cordis effect disposer, preserving composite teardown order and invalidating caches.',
+      },
+      {
+        signature: 'registerPolicy(policy: SkillPolicyOverride): () => void',
+        description: 'Register a reversible policy override into the calling context\'s layer, synchronously during plugin apply: a scoped context registers for that scope alone, an unscoped context registers globally. Every winning skill of a read that merges this layer is evaluated by the policy in registration order, global layer first and the viewing scope\'s chain last. Registration and fiber disposal invalidate catalog caches and notify consumers, so a policy never has to stay registered to keep its decisions reversible.',
+        parameters: [{ name: 'policy', description: 'policy override; its name must be unique within the calling layer.' }],
+        returns: 'the exact Cordis effect disposer that unregisters this policy.',
+      },
+      {
+        signature: 'invalidatePolicies(): void',
+        description: 'Invalidate completed catalogs and notify consumers after a registered policy changed what it decides, for example when its persisted overrides were rewritten on disk. Policies own no registry state, so this is the one signal a policy owner needs after mutating its own inputs.',
+        parameters: [],
       },
       {
         signature: 'async list(options: SkillViewOptions = {}): Promise<SkillSummary[]>',
@@ -6462,6 +6597,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ns', description: 'Profile entry id.' }, { name: 'revision', description: 'The entry\'s new revision.' }],
   },
   {
+    name: 'skill-manager/changed',
+    mode: 'emit',
+    signature: '\'skill-manager/changed\'(): void',
+    summary: 'An installed skill, its lock entry, its snapshots, or its policy override changed.',
+    description: 'An installed skill, its lock entry, its snapshots, or its policy override changed. The notification carries no diff; consumers refetch the entries they display.',
+    parameters: [],
+  },
+  {
+    name: 'skill-market/changed',
+    mode: 'emit',
+    signature: '\'skill-market/changed\'(): void',
+    summary: 'The configured sources changed, or a cached listing was dropped.',
+    description: 'The configured sources changed, or a cached listing was dropped. The notification carries no diff; consumers refetch the sources they display.',
+    parameters: [],
+  },
+  {
     name: 'skills/change',
     mode: 'emit',
     signature: '\'skills/change\'(): void',
@@ -8014,6 +8165,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'every\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'ExternalSkillAuditRequest',
+    declaration: 'export type ExternalSkillAuditRequest = {\n    readonly name: string;\n    readonly workspacePath?: string;\n};',
+  },
+  {
+    name: 'ExternalSkillEntry',
+    declaration: 'export type ExternalSkillEntry = {\n    readonly name: string;\n    readonly description: string;\n    readonly source: string;\n    readonly provider: string;\n    readonly path?: string;\n    readonly enabled: boolean;\n    readonly modelInvocable: boolean;\n    readonly userInvocable: boolean;\n    readonly packGuides: readonly string[];\n    readonly lastAudit?: SkillAuditSummary;\n};',
+  },
+  {
+    name: 'ExternalSkillPolicyRequest',
+    declaration: 'export type ExternalSkillPolicyRequest = {\n    readonly name: string;\n    readonly workspacePath?: string;\n    readonly enabled: boolean;\n    readonly modelInvocable: boolean;\n};',
+  },
+  {
     name: 'FeedbackCategory',
     declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
   },
@@ -8898,6 +9061,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface InstallBundleOptions {\n    enabled?: boolean;\n    saveExact?: boolean;\n    requestId?: PluginInstallRequestId;\n    approvedBuilds?: string[];\n    registry?: Registry;\n    expected?: {\n        readonly name: string;\n        readonly version: string;\n    };\n}',
   },
   {
+    name: 'InstalledSkillAuditResult',
+    declaration: 'export type InstalledSkillAuditResult = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly report: SkillAuditReport;\n    readonly lockedHash?: string;\n    readonly tampered: boolean;\n};',
+  },
+  {
+    name: 'InstalledSkillEntry',
+    declaration: 'export type InstalledSkillEntry = {\n    readonly name: string;\n    readonly description: string;\n    readonly scope: SkillScope;\n    readonly path?: string;\n    readonly enabled: boolean;\n    readonly modelInvocable: boolean;\n    readonly userInvocable: boolean;\n    readonly lock?: SkillLockEntry;\n    readonly lastAudit?: SkillAuditSummary;\n    readonly snapshots: readonly SkillSnapshotSummary[];\n    readonly files: readonly string[];\n    readonly packGuides?: readonly string[];\n};',
+  },
+  {
     name: 'InstallSpecKind',
     declaration: 'export type InstallSpecKind = \'registry\' | \'path\' | \'git\' | \'tarball\';',
   },
@@ -9208,6 +9379,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LspRange',
     declaration: 'export interface LspRange {\n    readonly start: LspPosition;\n    readonly end: LspPosition;\n}',
+  },
+  {
+    name: 'ManagedSkillListRequest',
+    declaration: 'export type ManagedSkillListRequest = {\n    readonly workspacePath?: string;\n};',
   },
   {
     name: 'ManagementError',
@@ -11478,8 +11653,36 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SignInErrorCode = \'no-response\' | \'network\' | \'protocol\' | \'expired\' | \'storage\';',
   },
   {
+    name: 'SkillAuditFinding',
+    declaration: 'export type SkillAuditFinding = {\n    readonly severity: SkillAuditSeverity;\n    readonly ruleId: string;\n    readonly file: string;\n    readonly line: number;\n    readonly excerpt: string;\n    readonly summary: string;\n};',
+  },
+  {
+    name: 'SkillAuditReport',
+    declaration: 'export type SkillAuditReport = {\n    readonly digest: string;\n    readonly riskLevel: SkillAuditRiskLevel;\n    readonly requiresConfirmation: boolean;\n    readonly blocked: boolean;\n    readonly companionScripts: readonly string[];\n    readonly blockedBinaries: readonly string[];\n    readonly findings: readonly SkillAuditFinding[];\n};',
+  },
+  {
+    name: 'SkillAuditRiskLevel',
+    declaration: 'export type SkillAuditRiskLevel = \'clean\' | \'info\' | \'warn\' | \'high\' | \'blocked\';',
+  },
+  {
+    name: 'SkillAuditSeverity',
+    declaration: 'export type SkillAuditSeverity = \'info\' | \'warn\' | \'high\' | \'blocked\';',
+  },
+  {
+    name: 'SkillAuditSummary',
+    declaration: 'export type SkillAuditSummary = {\n    readonly riskLevel: SkillAuditRiskLevel;\n    readonly digest: string;\n    readonly companionScripts: readonly string[];\n    readonly findingCount: number;\n};',
+  },
+  {
     name: 'SkillCandidate',
     declaration: 'export interface SkillCandidate extends SkillSummary {\n    readonly rank: number;\n    readonly locator: unknown;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}',
+  },
+  {
+    name: 'SkillCatalogBudget',
+    declaration: 'export type SkillCatalogBudget = {\n    readonly activeModelSkillCount: number;\n    readonly totalInstalledCount: number;\n    readonly totalCatalogChars: number;\n    readonly estimatedTokens: number;\n    readonly budgetTokens: number;\n    readonly ratio: number;\n    readonly status: SkillCatalogBudgetStatus;\n};',
+  },
+  {
+    name: 'SkillCatalogBudgetStatus',
+    declaration: 'export type SkillCatalogBudgetStatus = \'healthy\' | \'elevated\' | \'over-budget\';',
   },
   {
     name: 'SkillCatalogSnapshot',
@@ -11490,8 +11693,52 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillDefinition extends SkillSummary {\n    readonly content: string;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}',
   },
   {
+    name: 'SkillDescriptionOverlap',
+    declaration: 'export type SkillDescriptionOverlap = {\n    readonly skillA: string;\n    readonly skillB: string;\n    readonly similarity: number;\n    readonly sharedTerms: readonly string[];\n};',
+  },
+  {
+    name: 'SkillDiffRequest',
+    declaration: 'export type SkillDiffRequest = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n    readonly files: Readonly<Record<string, string>>;\n    readonly binaryFiles?: Readonly<Record<string, string>>;\n};',
+  },
+  {
     name: 'SkillEntry',
     declaration: 'export interface SkillEntry {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly modelInvocable: boolean;\n}',
+  },
+  {
+    name: 'SkillFileDiff',
+    declaration: 'export type SkillFileDiff = {\n    readonly path: string;\n    readonly status: \'added\' | \'modified\' | \'removed\' | \'unchanged\';\n    readonly binary: boolean;\n    readonly before?: string;\n    readonly after?: string;\n};',
+  },
+  {
+    name: 'SkillFilePreview',
+    declaration: 'export type SkillFilePreview = {\n    readonly path: string;\n    readonly size: number;\n    readonly binary: boolean;\n    readonly truncated: boolean;\n    readonly content?: string;\n};',
+  },
+  {
+    name: 'SkillFilePreviewRequest',
+    declaration: 'export type SkillFilePreviewRequest = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n    readonly path: string;\n};',
+  },
+  {
+    name: 'SkillGovernanceRecommendation',
+    declaration: 'export type SkillGovernanceRecommendation = {\n    readonly id: string;\n    readonly kind: \'demote-stale\' | \'resolve-overlap\' | \'resolve-shadow\';\n    readonly skillName: string;\n    readonly relatedSkillName?: string;\n    readonly targetKind: \'managed\' | \'external\';\n    readonly scope?: SkillScope;\n    readonly workspacePath?: string;\n    readonly daysUnused?: number;\n    readonly similarity?: number;\n    readonly sharedTerms?: readonly string[];\n    readonly scopes?: readonly string[];\n    readonly suggestedAction: \'demote-to-manual\' | \'disable\';\n};',
+  },
+  {
+    name: 'SkillGovernanceReport',
+    declaration: 'export type SkillGovernanceReport = {\n    readonly generatedAt: number;\n    readonly staleAfterDays: number;\n    readonly budget: SkillCatalogBudget;\n    readonly usage: Readonly<Record<string, SkillUsageStats>>;\n    readonly overlaps: readonly SkillDescriptionOverlap[];\n    readonly recommendations: readonly SkillGovernanceRecommendation[];\n};',
+  },
+  {
+    name: 'SkillGovernanceRequest',
+    declaration: 'export type SkillGovernanceRequest = {\n    readonly workspacePath?: string;\n};',
+  },
+  {
+    name: 'SkillInstallFilesRequest',
+    declaration: 'export type SkillInstallFilesRequest = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n    readonly files: Readonly<Record<string, string>>;\n    readonly binaryFiles?: Readonly<Record<string, string>>;\n    readonly lock: Omit<SkillLockEntry, \'computedHash\' | \'installMode\'>;\n    readonly acknowledgedAuditDigest?: string;\n    readonly modelInvocable?: boolean;\n};',
+  },
+  {
+    name: 'SkillInstallResult',
+    declaration: 'export type SkillInstallResult = {\n    readonly entry: InstalledSkillEntry;\n    readonly report: SkillAuditReport;\n    readonly snapshotCreated?: SkillSnapshotSummary;\n};',
+  },
+  {
+    name: 'SkillInventorySnapshot',
+    declaration: 'export type SkillInventorySnapshot = {\n    readonly managed: readonly InstalledSkillEntry[];\n    readonly external: readonly ExternalSkillEntry[];\n};',
   },
   {
     name: 'SkillInvocationPolicy',
@@ -11506,8 +11753,72 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillListValue {\n    readonly skills: readonly SkillEntry[];\n}',
   },
   {
+    name: 'SkillLocationRequest',
+    declaration: 'export type SkillLocationRequest = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n};',
+  },
+  {
+    name: 'SkillLockEntry',
+    declaration: 'export type SkillLockEntry = {\n    readonly source: string;\n    readonly sourceType: SkillLockSourceType;\n    readonly computedHash: string;\n    readonly sourceUrl?: string;\n    readonly ref?: string;\n    readonly commit?: string;\n    readonly skillPath?: string;\n    readonly skillName?: string;\n    readonly version?: string;\n    readonly via?: string;\n    readonly computedHashScope?: \'skill-file\';\n    readonly wellKnownDigest?: string;\n    readonly installMode?: \'copy\';\n};',
+  },
+  {
+    name: 'SkillLockSourceType',
+    declaration: 'export type SkillLockSourceType = \'github\' | \'git\' | \'well-known\' | \'dsh-index\' | \'local\';',
+  },
+  {
     name: 'SkillLookupOptions',
     declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
+  },
+  {
+    name: 'SkillMarketEntry',
+    declaration: 'export type SkillMarketEntry = {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly author?: string;\n    readonly version?: string;\n    readonly tags: readonly string[];\n    readonly homepage?: string;\n    readonly sourceUrl: string;\n    readonly ref?: string;\n    readonly commit?: string;\n    readonly skillPath?: string;\n};',
+  },
+  {
+    name: 'SkillMarketInspection',
+    declaration: 'export type SkillMarketInspection = {\n    readonly entry: SkillMarketEntry;\n    readonly files: readonly SkillFilePreview[];\n    readonly diff?: readonly SkillFileDiff[];\n    readonly audit: SkillAuditReport;\n    readonly totalBytes: number;\n    readonly origin: SkillMarketOrigin;\n    readonly packGuides: readonly string[];\n};',
+  },
+  {
+    name: 'SkillMarketInspectRequest',
+    declaration: 'export type SkillMarketInspectRequest = {\n    readonly scope?: SkillScope;\n    readonly workspacePath?: string;\n    readonly refresh?: boolean;\n};',
+  },
+  {
+    name: 'SkillMarketInstallRequest',
+    declaration: 'export type SkillMarketInstallRequest = {\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n    readonly modelInvocable?: boolean;\n    readonly acknowledgedAuditDigest?: string;\n};',
+  },
+  {
+    name: 'SkillMarketInstallResult',
+    declaration: 'export type SkillMarketInstallResult = {\n    readonly entry: InstalledSkillEntry;\n    readonly audit: SkillAuditReport;\n    readonly lock: SkillLockEntry;\n    readonly snapshotCreated?: SkillSnapshotSummary;\n};',
+  },
+  {
+    name: 'SkillMarketOrigin',
+    declaration: 'export type SkillMarketOrigin = Omit<SkillLockEntry, \'computedHash\' | \'installMode\'>;',
+  },
+  {
+    name: 'SkillMarketQuery',
+    declaration: 'export type SkillMarketQuery = {\n    readonly text: string;\n    readonly offset: number;\n    readonly limit: number;\n    readonly refresh?: boolean;\n    readonly workspacePath?: string;\n};',
+  },
+  {
+    name: 'SkillMarketSearchResult',
+    declaration: 'export type SkillMarketSearchResult = {\n    readonly sourceId: string;\n    readonly entries: readonly SkillMarketEntry[];\n    readonly total: number;\n    readonly nextOffset: number | null;\n    readonly installedScopes: Readonly<Record<string, readonly SkillScope[]>>;\n    readonly warnings: readonly string[];\n};',
+  },
+  {
+    name: 'SkillMarketSourceConfig',
+    declaration: 'export type SkillMarketSourceConfig = {\n    readonly id: string;\n    readonly kind: string;\n    readonly url: string;\n    readonly title?: string;\n};',
+  },
+  {
+    name: 'SkillMarketSourceSummary',
+    declaration: 'export type SkillMarketSourceSummary = {\n    readonly id: string;\n    readonly kind: string;\n    readonly url: string;\n    readonly title?: string;\n    readonly error?: string;\n};',
+  },
+  {
+    name: 'SkillPolicyDecision',
+    declaration: 'export interface SkillPolicyDecision {\n    readonly enabled?: boolean;\n    readonly modelInvocable?: boolean;\n    readonly userInvocable?: boolean;\n}',
+  },
+  {
+    name: 'SkillPolicyOverride',
+    declaration: 'export interface SkillPolicyOverride {\n    readonly name: string;\n    readonly evaluate: (skill: SkillSummary) => SkillPolicyDecision | undefined;\n}',
+  },
+  {
+    name: 'SkillPolicyRequest',
+    declaration: 'export type SkillPolicyRequest = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n    readonly enabled: boolean;\n    readonly modelInvocable: boolean;\n};',
   },
   {
     name: 'SkillProvider',
@@ -11530,12 +11841,52 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SkillResourceBase = {\n    readonly kind: \'directory\';\n    readonly path: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'opaque\';\n    readonly description: string;\n};',
   },
   {
+    name: 'SkillRollbackRequest',
+    declaration: 'export type SkillRollbackRequest = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n    readonly snapshotId?: string;\n};',
+  },
+  {
+    name: 'SkillRollbackResult',
+    declaration: 'export type SkillRollbackResult = {\n    readonly entry: InstalledSkillEntry;\n    readonly restored: SkillSnapshotSummary;\n};',
+  },
+  {
+    name: 'SkillScope',
+    declaration: 'export type SkillScope = \'user\' | \'workspace\' | \'session\';',
+  },
+  {
+    name: 'SkillSnapshotSummary',
+    declaration: 'export type SkillSnapshotSummary = {\n    readonly id: string;\n    readonly digest: string;\n    readonly createdAt: number;\n    readonly version?: string;\n    readonly commit?: string;\n    readonly source?: string;\n};',
+  },
+  {
     name: 'SkillSource',
     declaration: 'export type SkillSource = \'project-dsh\' | \'project-agents\' | \'runtime\' | \'user-dsh\' | \'user-agents\' | \'custom\' | \'bundled\' | (string & {});',
   },
   {
+    name: 'SkillSourceAdapter',
+    declaration: 'export interface SkillSourceAdapter {\n    readonly kind: string;\n    problem(source: SkillMarketSourceConfig, options: SkillSourceOptions): string | undefined;\n    list(source: SkillMarketSourceConfig, options: SkillSourceOptions): Promise<SkillSourceListing>;\n    fetch(source: SkillMarketSourceConfig, entryId: string, options: SkillSourceOptions): Promise<SkillSourceTree>;\n}',
+  },
+  {
+    name: 'SkillSourceListing',
+    declaration: 'export interface SkillSourceListing {\n    readonly entries: readonly SkillMarketEntry[];\n    readonly warnings: readonly string[];\n}',
+  },
+  {
+    name: 'SkillSourceOptions',
+    declaration: 'export interface SkillSourceOptions {\n    readonly signal: AbortSignal;\n    readonly text: string;\n    readonly timeoutMs: number;\n    readonly maxIndexBytes: number;\n    readonly maxArchiveBytes: number;\n    readonly maxArchiveFiles: number;\n    readonly blockedHosts: readonly string[];\n}',
+  },
+  {
+    name: 'SkillSourceTree',
+    declaration: 'export interface SkillSourceTree {\n    readonly entry: SkillMarketEntry;\n    readonly files: ReadonlyMap<string, Uint8Array>;\n    readonly origin: SkillMarketOrigin;\n}',
+  },
+  {
     name: 'SkillSummary',
     declaration: 'export interface SkillSummary {\n    readonly path?: string;\n    readonly name: string;\n    readonly description: string;\n    readonly whenToUse?: string;\n    readonly invocation: SkillInvocationPolicy;\n    readonly source: SkillSource;\n    readonly provider: string;\n    readonly resourceBase?: SkillResourceBase;\n}',
+  },
+  {
+    name: 'SkillUninstallRequest',
+    declaration: 'export type SkillUninstallRequest = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n};',
+  },
+  {
+    name: 'SkillUsageStats',
+    declaration: 'export type SkillUsageStats = {\n    readonly totalCount: number;\n    readonly modelCount: number;\n    readonly manualCount: number;\n    readonly lastUsedAt: number | null;\n    readonly sessionCount: number;\n};',
   },
   {
     name: 'SkillViewOptions',

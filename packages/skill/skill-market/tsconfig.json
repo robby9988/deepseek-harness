@@ -1,0 +1,24 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    { "path": "../../../vendor/cordis" },
+    { "path": "../../../vendor/loader" },
+    { "path": "../../../vendor/schemastery" },
+    { "path": "../skill" },
+    { "path": "../skill-audit" },
+    { "path": "../skill-manager" },
+    { "path": "../../core/tools" },
+    { "path": "../../settings/settings" },
+    { "path": "../../typert/protocol" },
+    { "path": "../../util/error" },
+    { "path": "../../util/timeout" },
+    { "path": "../../util/values" }
+  ]
+}

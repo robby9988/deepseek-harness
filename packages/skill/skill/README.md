@@ -51,6 +51,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 - **On-demand loading.** Asking for one skill by name returns the full instruction body from whichever provider owns the winning candidate; the registry re-validates the loaded definition and rejects a stale selection whose name changed between discovery and load.
 - **Embedded skills.** Plugins register an in-memory skill with `ctx.skills.register(...)`; the registry fills in a default invocation policy and the `runtime` provider label. Same-name runtime registrations in one layer are first-wins with a warning.
 - **Provider registration.** A provider contributes its catalog with `ctx.skills.registerProvider(...)`; registration is synchronous, and the returned disposer removes the provider. `runtime` is a reserved provider name.
+- **Policy overrides.** A plugin registers a reversible policy with `ctx.skills.registerPolicy(...)`; on every read the active policies evaluate each winning skill and may hide it or replace its `modelInvocable` and `userInvocable` controls without touching the provider that contributed it.
 
 An invocation policy on every skill decides which surfaces may advertise and load it: `modelInvocable` for model-facing tools and catalogs, `userInvocable` for human-facing commands. The registry keeps all four combinations, so one discovery result can serve both surfaces without conflating their catalogs.
 
@@ -66,6 +67,8 @@ An invocation policy on every skill decides which surfaces may advertise and loa
 A skill that any provider reports appears in the merged catalog, and loading it by its exact kebab-case name returns the body; an invalid name returns no skill rather than throwing. A provider that fails discovery is logged and skipped, and the observation is reported incomplete so consumers can distinguish failed discovery from confirmed absence; an explicit incomplete observation still contributes its candidates. A malformed candidate, catalog observation, or loaded definition fails fast as `SkillError` with `SKILL_INVALID_DEFINITION` — the registry validates names, descriptions, invocation booleans, and provider ownership before caching or returning anything. `SkillError` also carries the `skill` tool's `SKILL_NOT_FOUND` and `SKILL_NOT_MODEL_INVOCABLE` failures and a provider's `SKILL_READ_FAILED`.
 
 Skill summaries retain the winning provider’s optional instruction-file `path` for discovery consumers that offer file previews. Listing still reads no skill body, and model-facing catalogs continue to select only their owned routing fields.
+
+A policy override adjusts every read: `enabled: false` hides the skill from `list()`, `snapshot()`, and `get()` before the provider loads a body, and `modelInvocable` / `userInvocable` replace the invocation controls of the returned summary and loaded definition. A later policy replaces an earlier override of the same control, while a skill that any policy hides stays hidden. Registration, disposal, and `ctx.skills.invalidatePolicies()` clear completed catalogs and emit `skills/change`. A policy whose `evaluate` throws fails the read instead of passing an undecided skill through.
 
 -----
 
@@ -97,9 +100,13 @@ A read (`list`/`snapshot`) collects each layer's candidates: runtime skills firs
 
 `get()` selects the winning candidate, races the provider's load against the lookup's abort signal, and rechecks cancellation after selection or a cache hit. The returned definition must match the selected candidate's name; a mismatch invalidates the cached catalogs so the next snapshot rediscovers the provider's skills. Definitions are never cached — every load asks the provider for the current body.
 
+### Policy overrides
+
+A policy is filed into the layer of its calling context's scope and evaluated per winning skill in layer order — the global layer first, then the viewing scope's chain with the nearest layer last — and in registration order within a layer. Every policy observes the summary as discovered, so one policy's override never changes what another one reads. The merged decision is applied after collection, which leaves cached candidates untouched and makes a changed decision visible on the next read; `invalidatePolicies()` lets an owner whose persisted overrides changed notify consumers immediately.
+
 ### Invalidation
 
-The registry has no TTL: only a provider calling its registration-scoped `invalidate()`, or a runtime registration or disposal, clears completed catalogs. Each invalidation bumps a revision, clears the cache, and emits the unfiltered `skills/change` event; consumers refetch with their own lookup options. `invalidate()` takes effect only while the exact registration that received it is still active, so a late callback cannot disturb a replacement provider with the same name.
+The registry has no TTL: only a provider calling its registration-scoped `invalidate()`, a policy owner calling `invalidatePolicies()`, or a runtime registration or disposal, clears completed catalogs. Each invalidation bumps a revision, clears the cache, and emits the unfiltered `skills/change` event; consumers refetch with their own lookup options. `invalidate()` takes effect only while the exact registration that received it is still active, so a late callback cannot disturb a replacement provider with the same name.
 
 </details>
 

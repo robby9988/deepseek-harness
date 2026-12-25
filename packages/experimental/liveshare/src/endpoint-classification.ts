@@ -183,6 +183,23 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'pluginMarket/readEntryDetail': 'owner-only', // owner plugin market
   'pluginMarket/search': 'owner-only', // owner plugin market
   'pluginMarket/setIndexes': 'owner-only', // owner plugin market
+  'skillManager/auditExternal': 'owner-only', // owner skill management
+  'skillManager/auditInstalled': 'owner-only', // owner skill management
+  'skillManager/getGovernance': 'owner-only', // owner skill management
+  'skillManager/installSkill': 'owner-only', // owner skill management
+  'skillManager/list': 'owner-only', // owner skill management
+  'skillManager/listInventory': 'owner-only', // owner skill management
+  'skillManager/previewDiff': 'owner-only', // owner skill management
+  'skillManager/previewFile': 'owner-only', // owner skill management
+  'skillManager/rollback': 'owner-only', // owner skill management
+  'skillManager/setExternalPolicy': 'owner-only', // owner skill management
+  'skillManager/setPolicy': 'owner-only', // owner skill management
+  'skillManager/uninstall': 'owner-only', // owner skill management
+  'skillMarket/inspect': 'owner-only', // owner skill market
+  'skillMarket/installSkill': 'owner-only', // owner skill market
+  'skillMarket/listSources': 'owner-only', // owner skill market
+  'skillMarket/search': 'owner-only', // owner skill market
+  'skillMarket/setSources': 'owner-only', // owner skill market
   'pluginRegistryProbe/fastest': 'owner-only', // owner plugin registry probe
   'connectorAccounts/cancel': 'owner-only', // owner connector accounts on the Plugins page
   'connectorAccounts/start': 'owner-only', // owner connector accounts on the Plugins page

@@ -87,6 +87,12 @@
       "path": "../../boot/plugin-market"
     },
     {
+      "path": "../../skill/skill-manager"
+    },
+    {
+      "path": "../../skill/skill-market"
+    },
+    {
       "path": "../../host/plugin-inventory"
     },
     {

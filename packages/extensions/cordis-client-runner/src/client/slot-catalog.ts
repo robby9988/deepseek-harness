@@ -4418,6 +4418,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     declaredBy: 'an entry in \'main\' (client-ui-plugin-manager), so it exists while that entry is mounted',
     occupants: [
       'client-ui-plugin-market DiscoverSection id \'discover\'',
+      'client-ui-skill-market SkillMarketSection id \'skills\'',
       'client-ui-connectors ConnectorsTab',
     ],
     replaceRisk: 'none',

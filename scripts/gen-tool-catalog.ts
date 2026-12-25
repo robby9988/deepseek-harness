@@ -95,6 +95,8 @@ import type PluginManager from '@deepseek-ai/dsh-plugin-manager'
 import * as PluginManagerTools from '@deepseek-ai/dsh-plugin-manager/tools'
 import type PluginMarket from '@deepseek-ai/dsh-plugin-market'
 import * as PluginMarketTools from '@deepseek-ai/dsh-plugin-market/tools'
+import type SkillMarket from '@deepseek-ai/dsh-skill-market'
+import * as SkillMarketTools from '@deepseek-ai/dsh-skill-market/tools'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import McpResources from '@deepseek-ai/dsh-mcp-resources'
 import { Config as McpClientConfig, createMcpToolDefinition } from '@deepseek-ai/dsh-mcp-client'
@@ -282,6 +284,18 @@ const TOOL_PACKAGES: ToolPackage[] = [
       // Schema harvest never fetches an index.
       ctx.provide('pluginMarket', {} as PluginMarket)
       await ctx.plugin(PluginMarketTools)
+    },
+  },
+  {
+    pkg: '@deepseek-ai/dsh-skill-market',
+    dir: 'skill-market',
+    source: 'packages/skill/skill-market/src/tools.ts',
+    requires: ['ctx.tools', 'ctx.skillMarket'],
+    writes: ['tool/call', 'tool/result'],
+    async mount(ctx) {
+      // Schema harvest never contacts a configured skill source.
+      ctx.provide('skillMarket', {} as SkillMarket)
+      await ctx.plugin(SkillMarketTools)
     },
   },
   {
