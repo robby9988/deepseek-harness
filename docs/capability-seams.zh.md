@@ -212,6 +212,7 @@ flowchart LR
   pkg_sandbox_windows_acl["sandbox-windows-acl"]
   pkg_skill_filesystem["skill-filesystem"]
   pkg_skill_office["skill-office"]
+  pkg_skill_pack_pathfinder["skill-pack-pathfinder"]
   pkg_skill_manager["skill-manager"]
   svc_skillManager["ctx.skillManager<br/>Managed skill lifecycle"]
   pkg_client_ui_skill_market["client-ui-skill-market"]
@@ -468,6 +469,7 @@ flowchart LR
   pkg_skill_manager --> svc_skillManager
   pkg_skill_market --> svc_skillMarket
   pkg_skill_office --> svc_skills
+  pkg_skill_pack_pathfinder --> svc_skills
   pkg_spill --> svc_spillStore
   pkg_spill_local --> svc_spillStore
   pkg_ssh --> svc_ssh
@@ -764,7 +766,7 @@ flowchart LR
 | `ctx.commands` | `core` | [`commands`](../packages/interaction/commands) | - | - | - | 插件注册直接面向人的命令，而不会把调用发送给模型。 |
 | `ctx.sessionProjections` | `core` | [`session-projection`](../packages/session/session-projection) | - | [`api-session-controller`](../packages/api/session-controller), [`tool-todo`](../packages/todo/tool-todo), [`session-title`](../packages/session/session-title) | - | 各领域注册由状态驱动的折叠单元；主动驱动过程维护每个会话的水位状态，Session controller 提供 baseline 并推送发生变化的值。 |
 | `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../packages/session/session-projection-cache) | - | [`api-session-controller`](../packages/api/session-controller), [`session-query`](../packages/session-query/session-query), [`session-reference`](../packages/context/session-reference) | - | 按会话持久保存投影单元状态的检查点（节流检查点，以及轮次／结束／分离时的必选检查点），提供缓存投影视图，并加速 prepared Session 的投影恢复。 |
-| `ctx.skills` | `seam` | [`skill`](../packages/skill/skill) | [`sandbox-windows-acl`](../packages/sandbox/sandbox-windows-acl), [`skill-filesystem`](../packages/skill/skill-filesystem), [`skill-office`](../packages/skill/skill-office) | [`tool-skill`](../packages/skill/tool-skill) | - | 合并提供方的 skill（技能）目录；tool-skill 渲染会话前缀目录，并加载完整的 skill 正文。 |
+| `ctx.skills` | `seam` | [`skill`](../packages/skill/skill) | [`sandbox-windows-acl`](../packages/sandbox/sandbox-windows-acl), [`skill-filesystem`](../packages/skill/skill-filesystem), [`skill-office`](../packages/skill/skill-office), [`skill-pack-pathfinder`](../packages/skill/skill-pack-pathfinder) | [`tool-skill`](../packages/skill/tool-skill) | - | 合并提供方的 skill（技能）目录；tool-skill 渲染会话前缀目录，并加载完整的 skill 正文。 |
 | `ctx.skillManager` | `core` | [`skill-manager`](../packages/skill/skill-manager) | - | [`client-ui-skill-market`](../packages/client/ui-skill-market) | - | 审计、安装、版本化并回滚它在用户、工作区与会话范围内管理的 skill 树；它的 skills 策略决定受管 skill 是否进入注册表。 |
 | `ctx.skillMarket` | `core` | [`skill-market`](../packages/skill/skill-market) | - | [`client-ui-skill-market`](../packages/client/ui-skill-market), `skill-market/tools` | - | 在有界上限内检索已配置的 skill 来源、预览经审计的文件树与差异，并将确认后的安装委托给 skillManager。 |
 | `ctx.upstreamSkills` | `service` | [`upstream-skills`](../packages/connector/upstream-skills) | - | - | - | 保存每个 CLI 应用插件注册的内容：从厂商 GitHub 仓库下载其入口技能索引的固定上游文件，校验并缓存，文件就位后通过 `ctx.skills` 列出入口技能。 |

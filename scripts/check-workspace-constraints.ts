@@ -229,6 +229,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // also shares its generated FFI code through a hashed runtime chunk.
   '@deepseek-ai/dsh-sandbox-windows-acl': ['lib/runner.js', 'lib/types-*.js', 'assets'],
   '@deepseek-ai/dsh-skill-office': ['assets'],
+  '@deepseek-ai/dsh-skill-pack-pathfinder': ['assets'],
   '@deepseek-ai/dsh-subprocess': ['lib/control.js'],
   // The execution environment daemon is copied alone to another machine as its own bundle.
   '@deepseek-ai/dsh-environment': ['lib/daemon.js'],

@@ -297,6 +297,9 @@
             url: https://skills.sh
             title: skills.sh
 
+    - id: skill-pack-pathfinder
+      name: '@deepseek-ai/dsh-skill-pack-pathfinder'
+
     - id: tool-skill-market
       name: '@deepseek-ai/dsh-skill-market/tools'
       disabled: true

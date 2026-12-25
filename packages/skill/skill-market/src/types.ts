@@ -96,6 +96,8 @@ export type SkillMarketQuery = {
   readonly offset: number
   readonly limit: number
   readonly refresh?: boolean
+  /** Optional workspace path used to annotate workspace-scoped installs in `installedScopes`. */
+  readonly workspacePath?: string
 }
 
 /** One page of a source's entries. */
@@ -127,6 +129,8 @@ export type SkillMarketInspection = {
   readonly audit: SkillAuditReport
   readonly totalBytes: number
   readonly origin: SkillMarketOrigin
+  /** Relative `guides/<...>.md` paths when the entry follows the layered Skill Pack layout. */
+  readonly packGuides: readonly string[]
 }
 
 /** Where and how one entry is installed. */

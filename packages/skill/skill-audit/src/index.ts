@@ -10,6 +10,7 @@ export {
   computeSkillFileHash,
   computeSkillFolderHash,
   computeSkillTreeHash,
+  detectSkillPackGuides,
   isBinaryBytes,
   isWindowsReservedDeviceName,
   normalizeSkillRelativePath,

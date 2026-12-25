@@ -4123,7 +4123,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-skill-manager`
 
-- `source`: [`packages/skill/skill-manager/src/index.ts:71`](../packages/skill/skill-manager/src/index.ts)
+- `source`: [`packages/skill/skill-manager/src/index.ts:72`](../packages/skill/skill-manager/src/index.ts)
 
 ```ts config-catalog
 /** Configuration of the skill manager service. */
@@ -4150,7 +4150,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-skill-market`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/skill/skill-market/src/index.ts:103`](../packages/skill/skill-market/src/index.ts)
+- `source`: [`packages/skill/skill-market/src/index.ts:104`](../packages/skill/skill-market/src/index.ts)
 
 ```ts config-catalog
 /** Configured sources and read limits. */
@@ -4221,6 +4221,31 @@ export interface Config {
 export type PythonEnvironment = 'workspace-dependencies' | 'user'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-office -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-skill-pack-pathfinder -->
+<a id="deepseek-aidsh-skill-pack-pathfinder"></a>
+
+## `@deepseek-ai/dsh-skill-pack-pathfinder`
+
+- `inject`: `skills`
+- `source`: [`packages/skill/skill-pack-pathfinder/src/index.ts:22`](../packages/skill/skill-pack-pathfinder/src/index.ts)
+
+```ts config-catalog
+/** Configuration after schema defaults apply. */
+export interface ResolvedConfig extends Config {
+  /** Whether the model may auto-invoke `pathfinder` without explicit `/pathfinder`. */
+  modelInvocable: boolean
+}
+
+/** Pathfinder Skill Pack configuration. */
+export interface Config {
+  /** Absolute assets directory containing the `pathfinder` skill folder; defaults to packaged assets. */
+  assetRoot?: string
+  /** Whether the model may auto-invoke `pathfinder` without explicit `/pathfinder`. @default false */
+  modelInvocable?: boolean
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-pack-pathfinder -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-speech-to-text-deepseek -->
 <a id="deepseek-aidsh-speech-to-text-deepseek"></a>

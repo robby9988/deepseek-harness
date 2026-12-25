@@ -9,15 +9,15 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rm } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { lstat, mkdir, readFile, readdir, rm } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { dshCachePath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import {
-  auditSkillTree, computeSkillFolderHash, isBinaryBytes, normalizeSkillRelativePath, parseSkillsLock,
-  readSkillDirectory, stringifySkillsLock,
+  auditSkillTree, computeSkillFolderHash, detectSkillPackGuides, isBinaryBytes, normalizeSkillRelativePath,
+  parseSkillsLock, readSkillDirectory, stringifySkillsLock,
   type SkillAuditReport, type SkillLockEntry, type SkillsLockFile, type SkillTreeInput,
 } from '@deepseek-ai/dsh-skill-audit'
 import { isSkillName, type SkillPolicyDecision, type SkillSummary } from '@deepseek-ai/dsh-skill'
@@ -26,15 +26,16 @@ import { hasPlainPrototype } from '@deepseek-ai/dsh-util-values'
 import { parseSkillDocument, type SkillDocument } from './frontmatter.ts'
 import {
   readSkillManagerState, skillStateKey, stringifySkillManagerState,
-  type ManagedSkillRecord, type SkillManagerState,
+  type ExternalSkillPolicyRecord, type ManagedSkillRecord, type SkillManagerState,
 } from './state.ts'
 import {
   copySkillSnapshot, decodeSkillTree, pathExists, swapSkillDirectory, writeSkillTree,
   type DecodedSkillTree, type SkillTreeLimits,
 } from './tree.ts'
 import type {
-  InstalledSkillAuditResult, InstalledSkillEntry, ManagedSkillListRequest, SkillAuditSummary, SkillDiffRequest,
-  SkillFileDiff, SkillFilePreview, SkillFilePreviewRequest, SkillInstallFilesRequest, SkillInstallResult,
+  ExternalSkillAuditRequest, ExternalSkillEntry, ExternalSkillPolicyRequest, InstalledSkillAuditResult,
+  InstalledSkillEntry, ManagedSkillListRequest, SkillAuditSummary, SkillDiffRequest, SkillFileDiff,
+  SkillFilePreview, SkillFilePreviewRequest, SkillInstallFilesRequest, SkillInstallResult, SkillInventorySnapshot,
   SkillLocationRequest, SkillPolicyRequest, SkillRollbackRequest, SkillRollbackResult, SkillScope,
   SkillSnapshotSummary, SkillUninstallRequest,
 } from './types.ts'
@@ -274,6 +275,8 @@ function entryOf(
   files: ReadonlyMap<string, Uint8Array>,
   lock: SkillLockEntry | undefined,
 ): InstalledSkillEntry {
+  const fileList = [...files.keys()].sort(compareNames)
+  const packGuides = detectSkillPackGuides(fileList)
   return {
     name: record.name,
     description: document.description,
@@ -285,7 +288,141 @@ function entryOf(
     ...lock === undefined ? {} : { lock },
     ...record.lastAudit === undefined ? {} : { lastAudit: record.lastAudit },
     snapshots: record.snapshots,
-    files: [...files.keys()].sort(compareNames),
+    files: fileList,
+    ...packGuides.length === 0 ? {} : { packGuides },
+  }
+}
+
+/** Whether two persisted audit summaries represent the same audit result. */
+function sameAuditSummary(left: SkillAuditSummary | undefined, right: SkillAuditSummary): boolean {
+  return left !== undefined
+    && left.digest === right.digest
+    && left.riskLevel === right.riskLevel
+    && left.findingCount === right.findingCount
+}
+
+/** Display path kept for an external or bundled skill so disabled entries stay inspectable. */
+function externalSkillPath(skill: SkillSummary): string | undefined {
+  return skill.resourceBase?.kind === 'directory' ? skill.resourceBase.path : skill.path
+}
+
+/** Local skill root directory and cached display path resolved from a live skill or policy record. */
+function resolveExternalDirectory(
+  live: SkillSummary | undefined,
+  cached: ExternalSkillPolicyRecord | undefined,
+): { readonly directory: string; readonly path: string } | undefined {
+  if (live?.resourceBase?.kind === 'directory') {
+    return { directory: live.resourceBase.path, path: live.resourceBase.path }
+  }
+  if (live?.path !== undefined) return { directory: dirname(live.path), path: live.path }
+  if (cached?.path !== undefined) {
+    const directory = basename(cached.path).toLowerCase() === 'skill.md' ? dirname(cached.path) : cached.path
+    return { directory, path: cached.path }
+  }
+  return undefined
+}
+
+/** Display metadata taken from a live external skill, falling back to its persisted record. */
+function externalMetadata(
+  live: SkillSummary | undefined,
+  cached: ExternalSkillPolicyRecord | undefined,
+): {
+  readonly description: string
+  readonly source: string
+  readonly provider: string
+  readonly path?: string
+  readonly userInvocable: boolean
+} | undefined {
+  if (live !== undefined) {
+    const path = externalSkillPath(live)
+    return {
+      description: live.description,
+      source: live.source,
+      provider: live.provider,
+      ...path === undefined ? {} : { path },
+      userInvocable: live.invocation.userInvocable,
+    }
+  }
+  if (cached === undefined) return undefined
+  return {
+    description: cached.description,
+    source: cached.source,
+    provider: cached.provider,
+    ...cached.path === undefined ? {} : { path: cached.path },
+    userInvocable: cached.userInvocable,
+  }
+}
+
+/** Assemble the client-safe entry for one persisted external skill policy record. */
+function externalEntryOf(record: ExternalSkillPolicyRecord): ExternalSkillEntry {
+  return {
+    name: record.name,
+    description: record.description,
+    source: record.source,
+    provider: record.provider,
+    ...record.path === undefined ? {} : { path: record.path },
+    enabled: record.enabled,
+    modelInvocable: record.modelInvocable ?? true,
+    userInvocable: record.userInvocable,
+    packGuides: [...record.packGuides ?? []],
+    ...record.lastAudit === undefined ? {} : { lastAudit: record.lastAudit },
+  }
+}
+
+/** Collect bounded relative paths under `<dir>/guides/` without following symlinks or throwing on read errors. */
+async function listPackGuides(dir: string, limit: number): Promise<string[]> {
+  const collected: string[] = []
+  async function walk(current: string, prefix: string): Promise<void> {
+    let entries: string[]
+    try {
+      entries = (await readdir(current)).sort(compareNames)
+    } catch (error) {
+      // Missing or unreadable guides directories simply report no Skill Pack guides.
+      void error
+      return
+    }
+    for (const name of entries) {
+      if (collected.length >= limit) return
+      const full = join(current, name)
+      const rel = `${prefix}/${name}`
+      let stats
+      try {
+        stats = await lstat(full)
+      } catch (error) {
+        // Skip entries that disappear or cannot be statted during read-only listing.
+        void error
+        continue
+      }
+      if (stats.isSymbolicLink()) continue
+      if (stats.isDirectory()) {
+        await walk(full, rel)
+      } else if (stats.isFile()) {
+        collected.push(rel)
+      }
+    }
+  }
+  await walk(join(dir, 'guides'), 'guides')
+  return detectSkillPackGuides(collected)
+}
+
+/** Reject a file tree that exceeds configured count or byte limits. */
+function assertTreeBounds(files: Readonly<Record<string, Uint8Array>>, limits: SkillTreeLimits): void {
+  const entries = Object.values(files)
+  if (entries.length > limits.maxFiles) {
+    throw new RemoteError(
+      'skill-manager/limit-exceeded',
+      `skill exceeds maxFiles (${String(entries.length)} > ${String(limits.maxFiles)})`,
+      { kind: 'files', actual: entries.length, limit: limits.maxFiles },
+    )
+  }
+  let totalBytes = 0
+  for (const bytes of entries) totalBytes += bytes.byteLength
+  if (totalBytes > limits.maxSkillBytes) {
+    throw new RemoteError(
+      'skill-manager/limit-exceeded',
+      `skill exceeds maxSkillBytes (${String(totalBytes)} > ${String(limits.maxSkillBytes)})`,
+      { kind: 'bytes', actual: totalBytes, limit: limits.maxSkillBytes },
+    )
   }
 }
 
@@ -518,6 +655,132 @@ export default class SkillManager extends TypertRemoteService {
     })
     this.announce()
     return await this.describe(this.requireRecord(location, request.name, request.scope))
+  }
+
+  /**
+   * Combined inventory of managed skills and unmanaged local or bundled skills.
+   * @param request - Optional workspace whose workspace-scoped skills are included.
+   * @returns Managed skills alongside unmanaged external and bundled skills sorted by name.
+   */
+  @Remote
+  async listInventory(request: ManagedSkillListRequest): Promise<SkillInventorySnapshot> {
+    const managed = await this.list(request)
+    const discovered = await this.listExternalDiscovered(request.workspacePath)
+    const external: ExternalSkillEntry[] = []
+    const seen = new Set<string>()
+    for (const skill of discovered) {
+      seen.add(skill.name)
+      const policy = this.state.externalPolicies?.[skill.name]
+      const packGuides = skill.resourceBase?.kind === 'directory'
+        ? await listPackGuides(skill.resourceBase.path, this.config.maxFiles)
+        : []
+      const path = externalSkillPath(skill)
+      external.push({
+        name: skill.name,
+        description: skill.description,
+        source: skill.source,
+        provider: skill.provider,
+        ...path === undefined ? {} : { path },
+        enabled: policy?.enabled ?? true,
+        modelInvocable: policy?.modelInvocable ?? skill.invocation.modelInvocable,
+        userInvocable: skill.invocation.userInvocable,
+        packGuides,
+        ...policy?.lastAudit === undefined ? {} : { lastAudit: policy.lastAudit },
+      })
+    }
+    for (const policy of Object.values(this.state.externalPolicies ?? {})) {
+      if (seen.has(policy.name) || policy.enabled) continue
+      external.push(externalEntryOf(policy))
+    }
+    return {
+      managed,
+      external: external.sort((left, right) => compareNames(left.name, right.name)),
+    }
+  }
+
+  /**
+   * Persist the visibility and model-invocation override of one unmanaged local or bundled skill.
+   * @param request - External skill name, optional workspace path, and overrides to persist.
+   * @returns The updated external skill entry including cached metadata.
+   */
+  @Remote
+  async setExternalPolicy(request: ExternalSkillPolicyRequest): Promise<ExternalSkillEntry> {
+    if (!isSkillName(request.name)) {
+      throw invalidRequest('name', `${JSON.stringify(request.name)} is not a kebab-case skill name`)
+    }
+    const discovered = await this.listExternalDiscovered(request.workspacePath)
+    const live = discovered.find(skill => skill.name === request.name)
+    const cached = this.state.externalPolicies?.[request.name]
+    const meta = externalMetadata(live, cached)
+    if (meta === undefined) throw notFound(request.name, 'user')
+    const packGuides = live?.resourceBase?.kind === 'directory'
+      ? await listPackGuides(live.resourceBase.path, this.config.maxFiles)
+      : [...cached?.packGuides ?? []]
+    const record: ExternalSkillPolicyRecord = {
+      name: request.name,
+      enabled: request.enabled,
+      modelInvocable: request.modelInvocable,
+      description: meta.description,
+      source: meta.source,
+      provider: meta.provider,
+      ...meta.path === undefined ? {} : { path: meta.path },
+      userInvocable: meta.userInvocable,
+      ...packGuides.length === 0 ? {} : { packGuides },
+      ...cached?.lastAudit === undefined ? {} : { lastAudit: cached.lastAudit },
+    }
+    await this.mutateState((draft) => {
+      draft.externalPolicies = { ...draft.externalPolicies, [request.name]: record }
+    })
+    this.announce()
+    return externalEntryOf(record)
+  }
+
+  /**
+   * Run a read-only static security audit against one unmanaged local or bundled skill directory.
+   * @param request - External skill name and optional workspace path.
+   * @returns The live audit report without modifying skill files.
+   */
+  @Remote
+  async auditExternal(request: ExternalSkillAuditRequest): Promise<InstalledSkillAuditResult> {
+    if (!isSkillName(request.name)) {
+      throw invalidRequest('name', `${JSON.stringify(request.name)} is not a kebab-case skill name`)
+    }
+    const discovered = await this.listExternalDiscovered(request.workspacePath)
+    const live = discovered.find(skill => skill.name === request.name)
+    const cached = this.state.externalPolicies?.[request.name]
+    const meta = externalMetadata(live, cached)
+    if (meta === undefined) throw notFound(request.name, 'user')
+    const target = resolveExternalDirectory(live, cached)
+    if (target === undefined) throw operationFailed('no-local-directory')
+    let rawFiles: Record<string, Uint8Array>
+    try {
+      rawFiles = await readSkillDirectory(target.directory)
+    } catch (error) {
+      throw operationFailed(`skill-unreadable: ${messageOf(error)}`)
+    }
+    assertTreeBounds(rawFiles, this.limits())
+    const report = auditSkillTree(rawFiles)
+    const summary = summarizeAudit(report)
+    if (cached === undefined || !sameAuditSummary(cached.lastAudit, summary)) {
+      const packGuides = detectSkillPackGuides(Object.keys(rawFiles))
+      const record: ExternalSkillPolicyRecord = {
+        name: request.name,
+        enabled: cached?.enabled ?? true,
+        ...cached?.modelInvocable === undefined ? {} : { modelInvocable: cached.modelInvocable },
+        description: meta.description,
+        source: meta.source,
+        provider: meta.provider,
+        path: target.path,
+        userInvocable: meta.userInvocable,
+        ...packGuides.length === 0 ? {} : { packGuides },
+        lastAudit: summary,
+      }
+      await this.mutateState((draft) => {
+        draft.externalPolicies = { ...draft.externalPolicies, [request.name]: record }
+      })
+      this.ctx.emit('skill-manager/changed')
+    }
+    return { name: request.name, scope: 'user', report, tampered: false }
   }
 
   /**
@@ -807,6 +1070,22 @@ export default class SkillManager extends TypertRemoteService {
     return { entry: entryOf(record, document, decoded.files, undefined), report }
   }
 
+  /** Active skills from `ctx.skills` that are not governed by a managed skill record. */
+  private async listExternalDiscovered(workspacePath: string | undefined): Promise<SkillSummary[]> {
+    const skills = this.ctx.get('skills')
+    if (skills === undefined) return []
+    const workspace = workspacePath === undefined ? undefined : resolve(workspacePath)
+    const discovered = await skills.list(workspace === undefined ? {} : { cwd: workspace })
+    return discovered.filter(skill => !this.isManagedSkill(skill))
+  }
+
+  /** Whether one discovered skill is owned by a managed record or in-memory session install. */
+  private isManagedSkill(skill: SkillSummary): boolean {
+    if (skill.provider === SESSION_PROVIDER) return true
+    return Object.values(this.state.skills)
+      .some(record => record.name === skill.name && policyApplies(record, skill))
+  }
+
   /** Policy decision this service contributes for one resolved skill. */
   private evaluatePolicy(skill: SkillSummary): SkillPolicyDecision | undefined {
     for (const record of Object.values(this.state.skills)) {
@@ -816,7 +1095,12 @@ export default class SkillManager extends TypertRemoteService {
         ...record.modelInvocable === undefined ? {} : { modelInvocable: record.modelInvocable },
       }
     }
-    return undefined
+    const external = this.state.externalPolicies?.[skill.name]
+    if (external === undefined) return undefined
+    return {
+      enabled: external.enabled,
+      ...external.modelInvocable === undefined ? {} : { modelInvocable: external.modelInvocable },
+    }
   }
 
   /** Re-evaluate every policy and notify listeners that managed skills changed. */

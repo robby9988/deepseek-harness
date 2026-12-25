@@ -9,7 +9,7 @@ import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import {
-  auditSkillTree, DEFAULT_BLOCKED_SKILL_HOSTS, isBinaryBytes,
+  auditSkillTree, DEFAULT_BLOCKED_SKILL_HOSTS, detectSkillPackGuides, isBinaryBytes,
   type SkillTreeInput,
 } from '@deepseek-ai/dsh-skill-audit'
 import type { SkillFileDiff, SkillFilePreview, SkillScope } from '@deepseek-ai/dsh-skill-manager/types'
@@ -70,6 +70,7 @@ const WIRE_QUERY = zod.object({
   offset: zod.number().int().min(0).default(0),
   limit: zod.number().int().min(1).max(MAX_PAGE).default(DEFAULT_PAGE),
   refresh: zod.boolean().optional(),
+  workspacePath: zod.string().optional(),
 })
 
 /** One inspect request as a Remote call sends it. */
@@ -284,7 +285,7 @@ export default class SkillMarket extends TypertRemoteService {
     if (!parsed.success) {
       throw invalidRequest('query', `offset must be a non-negative integer and limit an integer from 1 to ${String(MAX_PAGE)}`)
     }
-    const { text, offset, limit, refresh } = parsed.data
+    const { text, offset, limit, refresh, workspacePath } = parsed.data
     const { source, adapter } = this.resolve(sourceId)
     const listing = await this.cached(this.listings, this.pendingListings, `${source.id}\n${text}`, refresh ?? false, () => adapter.list(source, this.options(text)))
     const needle = text.trim().toLowerCase()
@@ -295,7 +296,7 @@ export default class SkillMarket extends TypertRemoteService {
       entries,
       total: matched.length,
       nextOffset: offset + entries.length < matched.length ? offset + entries.length : null,
-      installedScopes: await this.installedScopes(entries),
+      installedScopes: await this.installedScopes(entries, workspacePath),
       warnings: listing.warnings,
     }
   }
@@ -325,6 +326,7 @@ export default class SkillMarket extends TypertRemoteService {
       audit,
       totalBytes: totalBytes(files),
       origin: tree.origin,
+      packGuides: detectSkillPackGuides([...files.keys()]),
     }
   }
 
@@ -477,11 +479,14 @@ export default class SkillMarket extends TypertRemoteService {
   }
 
   /** The scopes each entry is already installed in, keyed by entry id. */
-  private async installedScopes(entries: readonly SkillMarketEntry[]): Promise<Record<string, readonly SkillScope[]>> {
+  private async installedScopes(
+    entries: readonly SkillMarketEntry[],
+    workspacePath?: string,
+  ): Promise<Record<string, readonly SkillScope[]>> {
     const manager = this.ctx.get('skillManager')
     if (manager === undefined) return {}
     const byName = new Map<string, SkillScope[]>()
-    for (const installed of await manager.list({})) {
+    for (const installed of await manager.list(workspacePath === undefined ? {} : { workspacePath })) {
       byName.set(installed.name, [...byName.get(installed.name) ?? [], installed.scope])
     }
     const scopes: Record<string, readonly SkillScope[]> = {}

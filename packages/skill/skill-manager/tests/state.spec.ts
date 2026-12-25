@@ -51,6 +51,20 @@ it('round-trips a complete state document', async () => {
       },
       '["session",null,"live"]': { name: 'live', scope: 'session', enabled: true, snapshots: [] },
     },
+    externalPolicies: {
+      pathfinder: {
+        name: 'pathfinder',
+        enabled: false,
+        modelInvocable: false,
+        description: 'Layered reasoning guides',
+        source: 'bundled',
+        provider: 'dsh-pathfinder',
+        path: '/pkg/assets/pathfinder',
+        userInvocable: true,
+        packGuides: ['guides/engineering-architecture.md'],
+        lastAudit: { riskLevel: 'clean', digest: 'def', companionScripts: [], findingCount: 0 },
+      },
+    },
   }
   const serialized = stringifySkillManagerState(state)
   await writeFile(file, serialized, 'utf8')

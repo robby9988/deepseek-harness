@@ -362,6 +362,7 @@
     { "path": "./packages/boot/config-editor" },
     { "path": "./packages/client/connection/tsconfig.host.json" },
     { "path": "./packages/skill/skill-office" },
+    { "path": "./packages/skill/skill-pack-pathfinder" },
     { "path": "./packages/connector/feishu" },
     { "path": "./packages/skill/tool-workspace-dependencies" },
     { "path": "./packages/connector/wecom" },

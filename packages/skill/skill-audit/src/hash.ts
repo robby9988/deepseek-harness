@@ -58,6 +58,32 @@ export function normalizeSkillRelativePath(relativePath: string): string {
 }
 
 /**
+ * Detect layered Skill Pack guide documents (`guides/<...>.md`) inside a skill file list.
+ * Normalizes path separators, ignores unsafe paths, and excludes `SKILL.md`.
+ * @param paths - candidate skill-relative paths from a directory listing, archive, or map.
+ * @returns deduplicated, lexicographically sorted guide paths using `/` separators.
+ */
+export function detectSkillPackGuides(paths: readonly string[]): string[] {
+  const guides = new Set<string>()
+  for (const rawPath of paths) {
+    let normalized: string
+    try {
+      normalized = normalizeSkillRelativePath(rawPath)
+    } catch (error) {
+      // Unsafe paths are skipped during guide discovery; auditing reports them separately.
+      void error
+      continue
+    }
+    const lower = normalized.toLowerCase()
+    const basename = lower.slice(lower.lastIndexOf('/') + 1)
+    if (normalized.startsWith('guides/') && lower.endsWith('.md') && basename !== 'skill.md') {
+      guides.add(normalized)
+    }
+  }
+  return [...guides].sort((left, right) => (left < right ? -1 : 1))
+}
+
+/**
  * Whether content bytes hold a NUL byte, which the v2 hash treats as binary.
  * @param bytes - file content.
  * @returns whether the content is binary.

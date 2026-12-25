@@ -4388,6 +4388,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The entry as it reads after the override.',
       },
       {
+        signature: '@Remote async listInventory(request: ManagedSkillListRequest): Promise<SkillInventorySnapshot>',
+        description: 'Combined inventory of managed skills and unmanaged local or bundled skills.',
+        parameters: [{ name: 'request', description: 'Optional workspace whose workspace-scoped skills are included.' }],
+        returns: 'Managed skills alongside unmanaged external and bundled skills sorted by name.',
+      },
+      {
+        signature: '@Remote async setExternalPolicy(request: ExternalSkillPolicyRequest): Promise<ExternalSkillEntry>',
+        description: 'Persist the visibility and model-invocation override of one unmanaged local or bundled skill.',
+        parameters: [{ name: 'request', description: 'External skill name, optional workspace path, and overrides to persist.' }],
+        returns: 'The updated external skill entry including cached metadata.',
+      },
+      {
+        signature: '@Remote async auditExternal(request: ExternalSkillAuditRequest): Promise<InstalledSkillAuditResult>',
+        description: 'Run a read-only static security audit against one unmanaged local or bundled skill directory.',
+        parameters: [{ name: 'request', description: 'External skill name and optional workspace path.' }],
+        returns: 'The live audit report without modifying skill files.',
+      },
+      {
         signature: '@Remote async uninstall(request: SkillUninstallRequest): Promise<void>',
         description: 'Remove one managed skill, its retained copies, and its lock entry.',
         parameters: [{ name: 'request', description: 'Location of the skill to remove.' }],
@@ -8056,6 +8074,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EveryScheduleRecord {\n    readonly id: ScheduleId;\n    readonly kind: \'every\';\n    readonly title: string;\n    readonly prompt: string;\n    readonly everySeconds: number;\n    readonly scheduledAt: string;\n}',
   },
   {
+    name: 'ExternalSkillAuditRequest',
+    declaration: 'export type ExternalSkillAuditRequest = {\n    readonly name: string;\n    readonly workspacePath?: string;\n};',
+  },
+  {
+    name: 'ExternalSkillEntry',
+    declaration: 'export type ExternalSkillEntry = {\n    readonly name: string;\n    readonly description: string;\n    readonly source: string;\n    readonly provider: string;\n    readonly path?: string;\n    readonly enabled: boolean;\n    readonly modelInvocable: boolean;\n    readonly userInvocable: boolean;\n    readonly packGuides: readonly string[];\n    readonly lastAudit?: SkillAuditSummary;\n};',
+  },
+  {
+    name: 'ExternalSkillPolicyRequest',
+    declaration: 'export type ExternalSkillPolicyRequest = {\n    readonly name: string;\n    readonly workspacePath?: string;\n    readonly enabled: boolean;\n    readonly modelInvocable: boolean;\n};',
+  },
+  {
     name: 'FeedbackCategory',
     declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
   },
@@ -8945,7 +8975,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'InstalledSkillEntry',
-    declaration: 'export type InstalledSkillEntry = {\n    readonly name: string;\n    readonly description: string;\n    readonly scope: SkillScope;\n    readonly path?: string;\n    readonly enabled: boolean;\n    readonly modelInvocable: boolean;\n    readonly userInvocable: boolean;\n    readonly lock?: SkillLockEntry;\n    readonly lastAudit?: SkillAuditSummary;\n    readonly snapshots: readonly SkillSnapshotSummary[];\n    readonly files: readonly string[];\n};',
+    declaration: 'export type InstalledSkillEntry = {\n    readonly name: string;\n    readonly description: string;\n    readonly scope: SkillScope;\n    readonly path?: string;\n    readonly enabled: boolean;\n    readonly modelInvocable: boolean;\n    readonly userInvocable: boolean;\n    readonly lock?: SkillLockEntry;\n    readonly lastAudit?: SkillAuditSummary;\n    readonly snapshots: readonly SkillSnapshotSummary[];\n    readonly files: readonly string[];\n    readonly packGuides?: readonly string[];\n};',
   },
   {
     name: 'InstallSpecKind',
@@ -11516,6 +11546,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SkillInstallResult = {\n    readonly entry: InstalledSkillEntry;\n    readonly report: SkillAuditReport;\n    readonly snapshotCreated?: SkillSnapshotSummary;\n};',
   },
   {
+    name: 'SkillInventorySnapshot',
+    declaration: 'export type SkillInventorySnapshot = {\n    readonly managed: readonly InstalledSkillEntry[];\n    readonly external: readonly ExternalSkillEntry[];\n};',
+  },
+  {
     name: 'SkillInvocationPolicy',
     declaration: 'export interface SkillInvocationPolicy {\n    readonly modelInvocable: boolean;\n    readonly userInvocable: boolean;\n}',
   },
@@ -11549,7 +11583,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillMarketInspection',
-    declaration: 'export type SkillMarketInspection = {\n    readonly entry: SkillMarketEntry;\n    readonly files: readonly SkillFilePreview[];\n    readonly diff?: readonly SkillFileDiff[];\n    readonly audit: SkillAuditReport;\n    readonly totalBytes: number;\n    readonly origin: SkillMarketOrigin;\n};',
+    declaration: 'export type SkillMarketInspection = {\n    readonly entry: SkillMarketEntry;\n    readonly files: readonly SkillFilePreview[];\n    readonly diff?: readonly SkillFileDiff[];\n    readonly audit: SkillAuditReport;\n    readonly totalBytes: number;\n    readonly origin: SkillMarketOrigin;\n    readonly packGuides: readonly string[];\n};',
   },
   {
     name: 'SkillMarketInspectRequest',
@@ -11569,7 +11603,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillMarketQuery',
-    declaration: 'export type SkillMarketQuery = {\n    readonly text: string;\n    readonly offset: number;\n    readonly limit: number;\n    readonly refresh?: boolean;\n};',
+    declaration: 'export type SkillMarketQuery = {\n    readonly text: string;\n    readonly offset: number;\n    readonly limit: number;\n    readonly refresh?: boolean;\n    readonly workspacePath?: string;\n};',
   },
   {
     name: 'SkillMarketSearchResult',

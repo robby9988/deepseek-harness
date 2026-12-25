@@ -122,7 +122,6 @@ kind: "package-reference"
 
 以下限制界定当前包边界，并非待办清单。
 
-- **检索时的工作区作用域标注**——`search` 仅标注用户与会话作用域的已安装状态；工作区安装由携带 `workspacePath` 的 `inspect` 与 `installSkill` 参与对比。
 - **含斜杠的分支引用**——分支名本身含 `/` 的 `github` tree URL 无法直接解析，请改用提交 SHA 或标签。
 - **内存归档读取**——内置适配器在提取文件期间将单个仓库归档保存在内存中，上限受 `maxArchiveBytes` 约束。
 

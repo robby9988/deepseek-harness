@@ -9,6 +9,7 @@ import {
   computeSkillFileHash,
   computeSkillFolderHash,
   computeSkillTreeHash,
+  detectSkillPackGuides,
   isBinaryBytes,
   isWindowsReservedDeviceName,
   normalizeSkillRelativePath,
@@ -242,4 +243,21 @@ it.each([
   await expect(readSkillDirectory(root)).rejects.toBeInstanceOf(SkillAuditError)
   await expect(readSkillDirectory(root)).rejects.toMatchObject({ code: 'SKILL_AUDIT_SYMLINK_ESCAPE' })
   await expect(computeSkillFolderHash(root)).rejects.toMatchObject({ code: 'SKILL_AUDIT_SYMLINK_ESCAPE' })
+})
+
+it('detects, normalizes, deduplicates, and sorts Skill Pack guides while ignoring unsafe and non-guide paths', () => {
+  expect(detectSkillPackGuides([])).toEqual([])
+  expect(detectSkillPackGuides([
+    'SKILL.md',
+    'guides/SKILL.md',
+    'guides\\zeta.MD',
+    './guides/alpha.md',
+    'guides/alpha.md',
+    'guides/nested/beta.md',
+    'guides/notes.txt',
+    'notes/other.md',
+    '../guides/escape.md',
+    '/guides/abs.md',
+    'guides/CON.md',
+  ])).toEqual(['guides/alpha.md', 'guides/nested/beta.md', 'guides/zeta.MD'])
 })

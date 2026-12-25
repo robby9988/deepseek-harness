@@ -63,6 +63,7 @@ import {
   computeSkillFileHash,
   computeSkillFolderHash,
   computeSkillTreeHash,
+  detectSkillPackGuides,
   isBinaryBytes,
   isBlockedSkillHost,
   isWindowsReservedDeviceName,
@@ -82,6 +83,7 @@ import {
 | `computeSkillFileHash(content, path?)` | Version 2 digest of one file. |
 | `readSkillDirectory(dir)` | Hashed files of a directory, keyed by relative path. |
 | `computeSkillFolderHash(dir)` | Version 2 digest of a directory. |
+| `detectSkillPackGuides(paths)` | Normalized, deduplicated, sorted `guides/<...>.md` paths excluding `SKILL.md` and unsafe paths. |
 | `parseSkillsLock(raw)` | Validated `SkillsLockFile`; throws `SkillAuditError` for a malformed one. |
 | `stringifySkillsLock(lock)` | Canonical `skills-lock.json` text. |
 | `auditSkillTree(files)` | `SkillAuditReport` for an in-memory tree. |

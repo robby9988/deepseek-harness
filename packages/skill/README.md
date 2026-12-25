@@ -30,6 +30,7 @@ The skill family lets agents and users discover and load reusable task instructi
 | [`skill-manager/`](skill-manager/README.md) | Installs, audits, versions, and rolls back managed skill trees in user, workspace, and session scope | `ctx.skillManager` |
 | [`skill-market/`](skill-market/README.md) | Searches configured skill sources, previews audited files and diffs, and delegates confirmed installs | `ctx.skillMarket` |
 | [`skill-office/`](skill-office/README.md) | Bundles Word, PowerPoint, and Excel workflows with structural file checks | registers on `ctx.skills` |
+| [`skill-pack-pathfinder/`](skill-pack-pathfinder/README.md) | Bundles manual-only layered reasoning guides in the Skill Pack layout | registers on `ctx.skills` |
 | [`tool-skill/`](tool-skill/README.md) | Publishes the session skill catalog and the model-facing `skill` loader tool | registers on `ctx.tools` |
 | [`tool-workspace-dependencies/`](tool-workspace-dependencies/README.md) | Reports bundled Office interpreter paths and versions for Desktop and SDK carriers | registers on `ctx.tools` |
 

@@ -192,12 +192,23 @@ it.each([
 it('searches one source and reports where its entries are installed', async () => {
   const entries = [entry('alpha'), entry('beta', { tags: ['pdf'] }), entry('gamma', { author: 'Ann' })]
   const list = vi.fn(async () => ({ entries, warnings: ['gamma: something'] }))
-  const { market } = await mount(
-    { sources: [SOURCE] },
-    { installed: [installed('beta', 'user'), installed('beta', 'workspace')] },
-  )
-  market.registerAdapter(fakeAdapter({ list }))
-  const result = await market.search('src', { text: 'PDF', offset: 0, limit: 10 })
+  const managerList = vi.fn(async (_request: ManagedSkillListRequest) => [installed('beta', 'user'), installed('beta', 'workspace')])
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  class Manager extends Service {
+    constructor(inner: Context) { super(inner, 'skillManager') }
+    list(request: ManagedSkillListRequest) { return managerList(request) }
+  }
+  await ctx.plugin(Manager)
+  class MountedMarket extends SkillMarket {
+    constructor(inner: Context, resolved: Config) {
+      Object.defineProperty(inner.fiber, 'entry', { value: { options: { id: 'skill-market' } } })
+      super(inner, resolved)
+    }
+  }
+  await ctx.plugin(MountedMarket, { sources: [SOURCE] })
+  ctx.skillMarket.registerAdapter(fakeAdapter({ list }))
+  const result = await ctx.skillMarket.search('src', { text: 'PDF', offset: 0, limit: 10, workspacePath: '/work' })
   expect(result).toEqual({
     sourceId: 'src',
     entries: [entries[1]],
@@ -206,6 +217,7 @@ it('searches one source and reports where its entries are installed', async () =
     installedScopes: { beta: ['user', 'workspace'] },
     warnings: ['gamma: something'],
   })
+  expect(managerList).toHaveBeenCalledWith({ workspacePath: '/work' })
   expect(list).toHaveBeenCalledWith(SOURCE, expect.objectContaining({ text: 'PDF' }))
 })
 
@@ -347,9 +359,11 @@ it('drops cached reads and announces the change when Settings updates the plugin
   expect(fetchTree).toHaveBeenCalledTimes(2)
 })
 
-it('inspects one entry: previews, audit, and size', async () => {
+it('inspects one entry: previews, audit, size, and Skill Pack guides', async () => {
   const files = {
     'SKILL.md': text(DOCUMENT),
+    'guides/architecture.md': text('# Architecture'),
+    'guides/testing.MD': text('# Testing'),
     'reference.md': text('notes'),
     'logo.png': new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]),
   }
@@ -359,11 +373,14 @@ it('inspects one entry: previews, audit, and size', async () => {
   expect(inspection.entry).toEqual(entry('alpha'))
   expect(inspection.files).toEqual([
     { path: 'SKILL.md', size: text(DOCUMENT).byteLength, binary: false, truncated: false, content: DOCUMENT },
+    { path: 'guides/architecture.md', size: 14, binary: false, truncated: false, content: '# Architecture' },
+    { path: 'guides/testing.MD', size: 9, binary: false, truncated: false, content: '# Testing' },
     { path: 'logo.png', size: 6, binary: true, truncated: false },
     { path: 'reference.md', size: 5, binary: false, truncated: false, content: 'notes' },
   ])
+  expect(inspection.packGuides).toEqual(['guides/architecture.md', 'guides/testing.MD'])
   expect(inspection.audit.riskLevel).toBe('clean')
-  expect(inspection.totalBytes).toBe(text(DOCUMENT).byteLength + 11)
+  expect(inspection.totalBytes).toBe(text(DOCUMENT).byteLength + 34)
   expect(inspection.origin).toEqual(ORIGIN)
   expect(inspection.diff).toBeUndefined()
 })

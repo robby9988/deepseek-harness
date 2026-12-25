@@ -462,6 +462,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-skill-manager` | yes | Host skill lifecycle manager: scoped installs, skills-lock v2 entries, snapshots and rollback, policy toggles, and live integrity verification |
 | `@deepseek-ai/dsh-skill-market` | yes | Configured skill sources for the skill market and the skill_market agent tool: bounded search, audited preview, and install into a managed scope |
 | `@deepseek-ai/dsh-skill-office` | yes | Bundled Word, PowerPoint, and Excel workflows and Office operation guidance |
+| `@deepseek-ai/dsh-skill-pack-pathfinder` | yes | Bundled Pathfinder layered reasoning Skill Pack with manual-only progressive guides |
 | `@deepseek-ai/dsh-tool-skill` | yes | Model-facing skill loading tool for the DeepSeek Harness |
 | `@deepseek-ai/dsh-tool-workspace-dependencies` | yes | The load_workspace_dependencies tool: absolute paths into a bundled Python, Node.js, and pnpm payload |
 

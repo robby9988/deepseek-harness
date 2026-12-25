@@ -106,6 +106,8 @@ Chokidar 会监视现有根目录中直属 bundle 和平铺条目的添加与移
 
 skill 名称为 kebab-case（`^[a-z0-9]+(?:-[a-z0-9]+)*$`）。本地提供方接受目录包（`<name>/SKILL.md`）和扁平 Markdown 文件（`<name>.md`）。嵌套递归的 `**/SKILL.md` 发现不受支持。
 
+当目录包在 `SKILL.md` 旁通过 `guides/<...>.md` 组织可选子指南时，即构成**分层 Skill Pack**。`SKILL.md` 保持为精简路由表并引用相对于 `resourceBase` 的 `guides/*.md` 路径，从而压低初始提示词开销（配合 `disable-model-invocation: true` 默认仅手动调用时为零）。[`dsh-skill-audit`](../../packages/skill/skill-audit/README.zh.md) 中的 `detectSkillPackGuides()` 在预览审查、受管安装与外部清单视图中确定性地识别这些归一化子指南路径。
+
 ```ts type-equiv
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
 type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
@@ -340,6 +342,27 @@ Host service that installs, verifies, toggles, and rolls back managed skills.
  * @returns The entry as it reads after the override.
  */
 @Remote async setPolicy(request: SkillPolicyRequest): Promise<InstalledSkillEntry>
+
+/**
+ * Combined inventory of managed skills and unmanaged local or bundled skills.
+ * @param request - Optional workspace whose workspace-scoped skills are included.
+ * @returns Managed skills alongside unmanaged external and bundled skills sorted by name.
+ */
+@Remote async listInventory(request: ManagedSkillListRequest): Promise<SkillInventorySnapshot>
+
+/**
+ * Persist the visibility and model-invocation override of one unmanaged local or bundled skill.
+ * @param request - External skill name, optional workspace path, and overrides to persist.
+ * @returns The updated external skill entry including cached metadata.
+ */
+@Remote async setExternalPolicy(request: ExternalSkillPolicyRequest): Promise<ExternalSkillEntry>
+
+/**
+ * Run a read-only static security audit against one unmanaged local or bundled skill directory.
+ * @param request - External skill name and optional workspace path.
+ * @returns The live audit report without modifying skill files.
+ */
+@Remote async auditExternal(request: ExternalSkillAuditRequest): Promise<InstalledSkillAuditResult>
 
 /**
  * Remove one managed skill, its retained copies, and its lock entry.

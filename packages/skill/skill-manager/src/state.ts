@@ -43,9 +43,23 @@ const recordSchema = z.object({
   lastAudit: auditSchema.optional(),
 })
 
+const externalPolicySchema = z.object({
+  name: z.string(),
+  enabled: z.boolean(),
+  modelInvocable: z.boolean().optional(),
+  description: z.string(),
+  source: z.string(),
+  provider: z.string(),
+  path: z.string().optional(),
+  userInvocable: z.boolean(),
+  packGuides: z.array(z.string()).optional(),
+  lastAudit: auditSchema.optional(),
+})
+
 const stateSchema = z.object({
   version: z.literal(1),
   skills: z.record(z.string(), recordSchema),
+  externalPolicies: z.record(z.string(), externalPolicySchema).optional(),
 })
 
 /** One managed skill's durable record. */
@@ -68,12 +82,38 @@ export interface ManagedSkillRecord {
   lastAudit?: SkillAuditSummary
 }
 
+/** One external or bundled skill's durable policy override and cached display metadata. */
+export interface ExternalSkillPolicyRecord {
+  /** Kebab-case skill name. */
+  name: string
+  /** Whether the skill is visible to discovery and loading. */
+  enabled: boolean
+  /** Override of the skill's `model-invocable` value. */
+  modelInvocable?: boolean
+  /** Cached routing description so a disabled skill stays visible in the UI. */
+  description: string
+  /** Cached origin bucket such as `user-dsh`, `user-agents`, or `bundled`. */
+  source: string
+  /** Cached provider name that owns the skill. */
+  provider: string
+  /** Cached directory or instruction file path, when supplied. */
+  path?: string
+  /** Cached user-invocation flag. */
+  userInvocable: boolean
+  /** Cached relative Skill Pack guide paths. */
+  packGuides?: readonly string[]
+  /** Summary of the last read-only audit run on this external skill. */
+  lastAudit?: SkillAuditSummary
+}
+
 /** Complete durable state of the manager. */
 export interface SkillManagerState {
   /** Schema version of the document. */
   version: 1
   /** Managed skill records keyed by {@link skillStateKey}. */
   skills: Record<string, ManagedSkillRecord>
+  /** Policy overrides and cached metadata for unmanaged local or bundled skills, keyed by name. */
+  externalPolicies?: Record<string, ExternalSkillPolicyRecord>
 }
 
 /**

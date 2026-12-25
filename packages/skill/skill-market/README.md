@@ -122,7 +122,6 @@ Append-only: tool results enter the conversation as ordinary tool messages and d
 
 These limits define current package boundaries, not a task backlog.
 
-- **Workspace scope annotation on search** — `search` annotates installs in user and session scope; workspace installs are compared by `inspect` and `installSkill`, which accept `workspacePath`.
 - **Branch refs with slashes** — a `github` tree URL whose branch name itself contains `/` is not parsed; use a commit SHA or tag instead.
 - **In-memory archive reads** — built-in adapters hold one repository archive in memory while extracting files, bounded by `maxArchiveBytes`.
 

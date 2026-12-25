@@ -63,6 +63,7 @@ import {
   computeSkillFileHash,
   computeSkillFolderHash,
   computeSkillTreeHash,
+  detectSkillPackGuides,
   isBinaryBytes,
   isBlockedSkillHost,
   isWindowsReservedDeviceName,
@@ -82,6 +83,7 @@ import {
 | `computeSkillFileHash(content, path?)` | 单个文件的版本 2 摘要。 |
 | `readSkillDirectory(dir)` | 目录中参与哈希的文件，按相对路径索引。 |
 | `computeSkillFolderHash(dir)` | 目录的版本 2 摘要。 |
+| `detectSkillPackGuides(paths)` | 归一化、去重并排序后的 `guides/<...>.md` 路径，排除 `SKILL.md` 与不安全路径。 |
 | `parseSkillsLock(raw)` | 通过校验的 `SkillsLockFile`；格式错误时抛出 `SkillAuditError`。 |
 | `stringifySkillsLock(lock)` | 规范的 `skills-lock.json` 文本。 |
 | `auditSkillTree(files)` | 内存中目录树的 `SkillAuditReport`。 |

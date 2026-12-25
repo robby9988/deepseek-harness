@@ -106,6 +106,8 @@ Chokidar watches existing roots for direct bundle/flat-entry additions and remov
 
 Skill names are kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`). The local provider accepts directory bundles (`<name>/SKILL.md`) and flat Markdown files (`<name>.md`). Nested recursive `**/SKILL.md` discovery is not supported.
 
+A directory bundle becomes a layered **Skill Pack** when it places optional topic guides under `guides/<...>.md` beside `SKILL.md`. `SKILL.md` stays a compact router that names relative `guides/*.md` paths resolved against `resourceBase`, keeping initial prompt overhead small (and zero when `disable-model-invocation: true` keeps the pack manual-only). `detectSkillPackGuides()` in [`dsh-skill-audit`](../../packages/skill/skill-audit/README.md) detects those normalized guide paths deterministically across inspection, managed installs, and external inventory views.
+
 ```ts type-equiv
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
 type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
@@ -340,6 +342,27 @@ Host service that installs, verifies, toggles, and rolls back managed skills.
  * @returns The entry as it reads after the override.
  */
 @Remote async setPolicy(request: SkillPolicyRequest): Promise<InstalledSkillEntry>
+
+/**
+ * Combined inventory of managed skills and unmanaged local or bundled skills.
+ * @param request - Optional workspace whose workspace-scoped skills are included.
+ * @returns Managed skills alongside unmanaged external and bundled skills sorted by name.
+ */
+@Remote async listInventory(request: ManagedSkillListRequest): Promise<SkillInventorySnapshot>
+
+/**
+ * Persist the visibility and model-invocation override of one unmanaged local or bundled skill.
+ * @param request - External skill name, optional workspace path, and overrides to persist.
+ * @returns The updated external skill entry including cached metadata.
+ */
+@Remote async setExternalPolicy(request: ExternalSkillPolicyRequest): Promise<ExternalSkillEntry>
+
+/**
+ * Run a read-only static security audit against one unmanaged local or bundled skill directory.
+ * @param request - External skill name and optional workspace path.
+ * @returns The live audit report without modifying skill files.
+ */
+@Remote async auditExternal(request: ExternalSkillAuditRequest): Promise<InstalledSkillAuditResult>
 
 /**
  * Remove one managed skill, its retained copies, and its lock entry.

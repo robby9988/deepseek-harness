@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-从 Client 把整棵 skill 树安装到用户主目录、某个工作区或当前会话，并让之后的每次变更都可回滚。每次安装都会在写入任何内容之前完成审计：被阻断的树会被拒绝，有风险的树必须带上其报告给出的审计摘要重新提交。替换 skill 时，之前的树会作为快照保留，`rollback` 可将其恢复。`list`、`previewDiff`、`previewFile`、`auditInstalled`、`setPolicy` 和 `uninstall` 覆盖其余生命周期；每次变更都会发出 `skill-manager/changed`，界面据此重新拉取。
+从 Client 把整棵 skill 树安装到用户主目录、某个工作区或当前会话，并让之后的每次变更都可回滚。每次安装都会在写入任何内容之前完成审计：被阻断的树会被拒绝，有风险的树必须带上其报告给出的审计摘要重新提交。替换 skill 时，之前的树会作为快照保留，`rollback` 可将其恢复。`list`、`listInventory`、`previewDiff`、`previewFile`、`auditInstalled`、`setPolicy`、`setExternalPolicy`、`auditExternal` 和 `uninstall` 覆盖其余生命周期；每次变更都会发出 `skill-manager/changed`，界面据此重新拉取。
 
 ## 目录
 
@@ -49,12 +49,15 @@ kind: "package-reference"
 ### Remote 方法
 
 - `list({ workspacePath? })` 返回调用方可见的全部受管 skill，按名称排序，并带上描述、作用域、路径、可见性、lock 条目、最近一次审计、保留的快照与文件路径；目录或文档无法读取的 skill 会被跳过。
+- `listInventory({ workspacePath? })` 返回 `{ managed, external }`，汇总受管 skill、从 `ctx.skills` 发现的未受管本地与内置 skill，以及保存在 `externalPolicies` 中的已停用条目。
 - `installSkill({ name, scope, workspacePath?, files, binaryFiles?, lock, acknowledgedAuditDigest?, modelInvocable? })` 审计提案、将其写入对应作用域、更新 lock，并返回条目、审计报告，以及替换时创建的快照。
 - `previewDiff({ name, scope, workspacePath?, files, binaryFiles? })` 将提案与已安装的树做比较，不写入任何内容。
 - `previewFile({ name, scope, workspacePath?, path })` 返回某个已安装文件的有界文本视图。
 - `auditInstalled({ name, scope, workspacePath? })` 重新审计已安装的树，并报告其摘要是否仍与 lock 条目一致。
+- `auditExternal({ name, workspacePath? })` 对未受管本地或内置 skill 目录运行只读安全审计，并将 `lastAudit` 摘要缓存在 `externalPolicies` 中。
 - `rollback({ name, scope, workspacePath?, snapshotId? })` 恢复一个保留的副本；省略 `snapshotId` 时选择最新的一个。
 - `setPolicy({ name, scope, workspacePath?, enabled, modelInvocable })` 持久化可见性覆盖，并返回其后读到的条目。
+- `setExternalPolicy({ name, workspacePath?, enabled, modelInvocable })` 为未受管本地或内置 skill 持久化可见性、模型自动调用覆盖及展示元数据，使停用后的 skill 仍可见且可重新启用。
 - `uninstall({ name, scope, workspacePath? })` 删除该 skill、它保留的副本与它的 lock 条目。
 
 调用失败会报告 `skill-manager/invalid-request`、`skill-manager/not-found`、`skill-manager/limit-exceeded`、`skill-manager/audit-blocked`、`skill-manager/confirmation-required`、`skill-manager/snapshot-not-found` 或 `skill-manager/operation-failed`，各自携带其[类型声明](src/types.ts)列出的详情。
@@ -69,11 +72,11 @@ kind: "package-reference"
 
 user skill 位于 `<dshHome>/skills/<name>`，workspace skill 位于 `<workspace>/.dsh/skills/<name>`；每个作用域根目录都保存一个 `skills-lock.json` 版本 2 文件。磁盘安装会先取得该 lock 文件的锁，把被替换的树复制到 `<root>/snapshots/<name>/<id>`（按 `maxSnapshotsPerSkill` 裁剪），把提案写入暂存目录并切换到位，然后一并提交 lock 与侧车状态。session 安装不写任何磁盘：它在 `ctx.skills` 上注册一个内存提供方，并把文件保存在一个映射中。
 
-侧车 `state.json` 为每个作用域与名称记录一条：作用域、workspace 路径、skill 目录、可见性覆盖，以及保留快照的摘要。服务在 `ctx.skills` 上注册一个名为 `skill-manager` 的策略；解析出的 skill 若名称有记录，且其路径（或 session 提供方）属于该记录，就采用记录的 `enabled` 与 `modelInvocable` 值。每次已提交的变更都会让注册表的策略失效并发出 `skill-manager/changed`。
+侧车 `state.json` 为受管 skill 按作用域与名称保存记录，并可选按名称保存未受管本地或内置 skill 的 `externalPolicies`。服务在 `ctx.skills` 上注册一个名为 `skill-manager` 的策略：先按名称与路径（或 session 提供方）匹配受管记录，未命中时再按名称应用 `externalPolicies`。每次策略变更都会让注册表的策略失效并发出 `skill-manager/changed`。
 
 | 文件 | 内容 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 服务本身、它的八个 Remote 方法，以及安装、回滚与策略辅助函数。 |
+| [`src/index.ts`](src/index.ts) | 服务本身、它的十一个 Remote 方法，以及安装、回滚、外部技能治理与策略辅助函数。 |
 | [`src/tree.ts`](src/tree.ts) | 带安装上限的树解码、暂存与原子切换，以及快照复制。 |
 | [`src/state.ts`](src/state.ts) | 侧车状态的 schema、原子读写，以及作用域加名称的状态键。 |
 | [`src/frontmatter.ts`](src/frontmatter.ts) | `SKILL.md` frontmatter 解析，以及注册表条目用到的字段。 |
@@ -98,7 +101,7 @@ user skill 位于 `<dshHome>/skills/<name>`，workspace skill 位于 `<workspace
 
 这些限制说明该服务何时不适合，或需要特别运维照顾。它们是当前的包约束，而不是任务清单。
 
-- **只有经本服务安装的树才受管**——由 `dsh-skill-filesystem` 发现的目录 skill 在这里没有记录，`list`、`auditInstalled`、`setPolicy` 与 `rollback` 都看不到它。
+- **外部技能保持只读**——未受管的本地与内置 skill 支持 `listInventory`、`setExternalPolicy` 与只读 `auditExternal`；替换安装、`rollback` 与 `uninstall` 仅适用于经本服务安装的受管 skill。
 - **session skill 随进程消失**——session 安装只注册内存提供方，从不写入磁盘；进程重启后该名称不复存在。
 - **保留副本是整棵树**——每个快照都是被替换目录的完整副本，裁剪只保留最新的 `maxSnapshotsPerSkill` 个，且快照无法导出或导入。
 - **作用域之间不解决冲突**——同一名称在 user、workspace 与 session 作用域是三条独立记录；模型看到哪一条由注册表的优先级决定。

@@ -71,6 +71,41 @@ export type InstalledSkillEntry = {
   readonly lastAudit?: SkillAuditSummary
   readonly snapshots: readonly SkillSnapshotSummary[]
   readonly files: readonly string[]
+  readonly packGuides?: readonly string[]
+}
+
+/** One unmanaged local or bundled skill governed via persisted policy overrides. */
+export type ExternalSkillEntry = {
+  readonly name: string
+  readonly description: string
+  readonly source: string
+  readonly provider: string
+  readonly path?: string
+  readonly enabled: boolean
+  readonly modelInvocable: boolean
+  readonly userInvocable: boolean
+  readonly packGuides: readonly string[]
+  readonly lastAudit?: SkillAuditSummary
+}
+
+/** Combined inventory of managed skills and unmanaged local or bundled skills. */
+export type SkillInventorySnapshot = {
+  readonly managed: readonly InstalledSkillEntry[]
+  readonly external: readonly ExternalSkillEntry[]
+}
+
+/** Persisted visibility and model-invocation override for one external or bundled skill. */
+export type ExternalSkillPolicyRequest = {
+  readonly name: string
+  readonly workspacePath?: string
+  readonly enabled: boolean
+  readonly modelInvocable: boolean
+}
+
+/** Read-only security audit request for one external or bundled skill. */
+export type ExternalSkillAuditRequest = {
+  readonly name: string
+  readonly workspacePath?: string
 }
 
 /** Bounded text view of one installed file. */

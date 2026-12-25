@@ -248,6 +248,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/skill/skill': { kind: 'indirect', reason: 'The provider registry delegates model rendering to dsh-tool-skill.' },
   'packages/skill/skill-audit': { kind: 'none', reason: 'Skill tree hashing, the skills-lock v2 codec, and the static audit register nothing model-facing.' },
   'packages/skill/skill-office': { kind: 'indirect', reason: 'The bundled Office provider delegates model rendering to dsh-tool-skill.' },
+  'packages/skill/skill-pack-pathfinder': { kind: 'indirect', reason: 'The bundled manual-only Pathfinder Skill Pack provider delegates model rendering to dsh-tool-skill.' },
   'packages/connector/upstream-skills': { kind: 'indirect', reason: 'The entry-skill provider delegates model rendering to dsh-tool-skill.' },
   'packages/skill/skill-filesystem': { kind: 'indirect', reason: 'The provider backend delegates model rendering to dsh-tool-skill.' },
   'packages/skill/skill-manager': { kind: 'indirect', reason: 'The Host service owns no model-facing text; the skills policy it registers only decides whether a managed skill reaches dsh-tool-skill rendering.' },
