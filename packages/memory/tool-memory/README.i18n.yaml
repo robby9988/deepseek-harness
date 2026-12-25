@@ -1,0 +1,79 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/memory/tool-memory/README.md
+/:
+  en: 55bf63834acf7cc5
+  zh: 597b0f5ed6de7811
+/deepseek-ai-dsh-tool-memory:
+  en: fd232e28c2effa41
+  zh: 01ae094a31d03f79
+/deepseek-ai-dsh-tool-memory/summary:
+  en: 233d847295924976
+  zh: 652cc2bcffb427bd
+/deepseek-ai-dsh-tool-memory/table-of-contents:
+  en: 07f3642294ee905d
+  zh: b73c83ce583f5a94
+/deepseek-ai-dsh-tool-memory/use-this-package:
+  en: 70a2abb739dafecd
+  zh: 4a8b618a0868c52b
+/deepseek-ai-dsh-tool-memory/use-this-package/configuration:
+  en: 7ed058072ae73f9f
+  zh: 91b6f00c1f700023
+/deepseek-ai-dsh-tool-memory/understand-the-implementation:
+  en: c023900e1cb7897b
+  zh: 1d2901dd9d748389
+/deepseek-ai-dsh-tool-memory/further-exploration:
+  en: f021324d1625b1ca
+  zh: 2cce27cf2f7909cc
+/deepseek-ai-dsh-tool-memory/dev-note:
+  en: 1405c48ebb59256e
+  zh: 1856b53c30669d37
+/deepseek-ai-dsh-tool-memory/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-tool-memory/model-experience/system-prompt-guidance:
+  en: 53782a305dcf507d
+  zh: dcbd09f31f0c54df
+/deepseek-ai-dsh-tool-memory/model-experience/system-prompt-guidance/what-the-model-sees:
+  en: 018153406def4343
+  zh: 0e868cbf553c1006
+/deepseek-ai-dsh-tool-memory/model-experience/system-prompt-guidance/what-the-model-sees/static-section-template:
+  en: 5d9856b32ec865c2
+  zh: e833ddefa36f5173
+/deepseek-ai-dsh-tool-memory/model-experience/system-prompt-guidance/token-effect:
+  en: 70bbb7536ec700b6
+  zh: 4b50514447e3c3a2
+/deepseek-ai-dsh-tool-memory/model-experience/system-prompt-guidance/kv-cache-effect:
+  en: e5f66f83bb68ad4e
+  zh: 06d9b4f62283689b
+/deepseek-ai-dsh-tool-memory/model-experience/baseline-reminder-injection:
+  en: cedccf675e3d18da
+  zh: 43a85c2eac3eb5e8
+/deepseek-ai-dsh-tool-memory/model-experience/baseline-reminder-injection/what-the-model-sees:
+  en: a6cd5754ee499228
+  zh: fa68743ab1137f4f
+/deepseek-ai-dsh-tool-memory/model-experience/baseline-reminder-injection/what-the-model-sees/reminder-wrapper:
+  en: a7db0f3dce6c5137
+  zh: a4da920f9f8855a4
+/deepseek-ai-dsh-tool-memory/model-experience/baseline-reminder-injection/token-effect:
+  en: def43611234daeab
+  zh: 0474da02f9035896
+/deepseek-ai-dsh-tool-memory/model-experience/baseline-reminder-injection/kv-cache-effect:
+  en: 7d0b607b45f864b9
+  zh: c24e8fb55b242d15
+/deepseek-ai-dsh-tool-memory/model-experience/memory-tools:
+  en: b160ca92da193ddb
+  zh: 337cb883c2dc3d7d
+/deepseek-ai-dsh-tool-memory/model-experience/memory-tools/what-the-model-sees:
+  en: 4ade3f4dbcd731ca
+  zh: 4d2132650f1b0b90
+/deepseek-ai-dsh-tool-memory/model-experience/memory-tools/token-effect:
+  en: 8d705826fa89ed57
+  zh: a84a95d2f6a93c20
+/deepseek-ai-dsh-tool-memory/model-experience/memory-tools/kv-cache-effect:
+  en: e3507ef15c6e36f0
+  zh: a03e4a5eec7f1fa3
+/deepseek-ai-dsh-tool-memory/known-limitations-and-deferred-work:
+  en: 6fa2bada88965e31
+  zh: 46ce327757c12da9

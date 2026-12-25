@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Commande mémoire",
+    "description": "Ajoute la commande /memory pour consulter, promouvoir, épingler, archiver et auditer les mémoires persistantes."
+  }
+}

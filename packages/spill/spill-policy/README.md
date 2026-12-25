@@ -41,6 +41,7 @@ Load a spill backend and set `maxInlineTokens` in estimated tokens:
 | Field | Default | Meaning |
 |---|---|---|
 | `maxInlineTokens` | omitted | Estimated token cap for retained text, images, image descriptions, and notices; omission disables retention |
+| `compaction` | disabled | Optional terminal-control cleanup (`stripTerminalControl`) and deterministic structure-aware compaction (`git-diff`, `test-output`, `json`, `duplicate-lines`) applied before head/tail retention while saving the full raw original at most once |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-spill-policy) is the exhaustive source for every accepted field. A negative or fractional cap fails plugin load rather than corrupting per-call behavior.
 
@@ -98,6 +99,10 @@ The browser-safe `./notice` entry owns `formatSpillNotice(omitted, ref, images)`
 | [`src/index.ts`](src/index.ts) | Plugin entry: `Config` validation, the two waterfall listeners, the shared replacement helper |
 | [`src/notice.ts`](src/notice.ts) | Browser-safe notice formatting and recognition, published as `./notice` |
 | [`src/retention.ts`](src/retention.ts) | Pure ordered text/image head-tail retention |
+| [`src/compact/config.ts`](src/compact/config.ts) | Compaction config types, defaults, and load-time validation |
+| [`src/compact/normalize.ts`](src/compact/normalize.ts) | Single-pass linear-time terminal control and carriage-return cleanup |
+| [`src/compact/compactors.ts`](src/compact/compactors.ts) | Deterministic `git-diff`, `test-output`, `json`, and `duplicate-lines` compactors |
+| [`src/compact/pipeline.ts`](src/compact/pipeline.ts) | Content preparation, savings threshold gating, and compaction banner formatting |
 
 ### Failure modes
 

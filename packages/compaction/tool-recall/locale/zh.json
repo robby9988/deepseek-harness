@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "历史回溯工具",
+    "description": "提供 history_read 与 history_search 工具，无损检索已压缩会话区间的原始记录。"
+  }
+}

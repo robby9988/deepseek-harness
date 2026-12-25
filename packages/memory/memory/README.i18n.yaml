@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/memory/memory/README.md
+/:
+  en: 93d04b4760fed500
+  zh: 3ee580243aa5fa9d
+/deepseek-ai-dsh-memory:
+  en: bbf00b4347d57138
+  zh: dc66c1ce3d7fb64d
+/deepseek-ai-dsh-memory/summary:
+  en: 3e98ee2ee3706d85
+  zh: 8928bf61bf35e98c
+/deepseek-ai-dsh-memory/table-of-contents:
+  en: 07f3642294ee905d
+  zh: b73c83ce583f5a94
+/deepseek-ai-dsh-memory/use-this-package:
+  en: aea606b3f9229984
+  zh: 9290d6ef9a9abdfc
+/deepseek-ai-dsh-memory/use-this-package/exported-surface:
+  en: 93a04a99b257dd5a
+  zh: 22958ddd6d09fde5
+/deepseek-ai-dsh-memory/use-this-package/workspace-keys-across-worktrees:
+  en: ba5acfafdc3ae895
+  zh: 2b22eae8a9deb96f
+/deepseek-ai-dsh-memory/understand-the-implementation:
+  en: aa53a2e2c587247f
+  zh: e288fb8d8a3cfb4f
+/deepseek-ai-dsh-memory/further-exploration:
+  en: cbd4b6fe4134ac91
+  zh: abf67fb5ca6a4d90
+/deepseek-ai-dsh-memory/dev-note:
+  en: 1405c48ebb59256e
+  zh: 1856b53c30669d37
+/deepseek-ai-dsh-memory/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-memory/model-experience/service-seam-and-index-format:
+  en: f00c38e3a32e6280
+  zh: 87d19361cdc9588e
+/deepseek-ai-dsh-memory/model-experience/service-seam-and-index-format/what-the-model-sees:
+  en: 0300b3241a0ffcef
+  zh: b9774f0034217e24
+/deepseek-ai-dsh-memory/model-experience/service-seam-and-index-format/token-effect:
+  en: fb6d729971f295dd
+  zh: cd2dec25b09f30fa
+/deepseek-ai-dsh-memory/model-experience/service-seam-and-index-format/kv-cache-effect:
+  en: e235f8040bad9255
+  zh: ac4823cb94010f2a
+/deepseek-ai-dsh-memory/known-limitations-and-deferred-work:
+  en: 5c98b1ffbdd807ad
+  zh: 7e668fb8ec8309b7

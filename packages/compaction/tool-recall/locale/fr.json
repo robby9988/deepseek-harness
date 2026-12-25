@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Outils de rappel d’historique",
+    "description": "Fournit les outils history_read et history_search pour consulter sans perte les segments de conversation compressés."
+  }
+}

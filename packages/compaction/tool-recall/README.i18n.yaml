@@ -1,0 +1,73 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/compaction/tool-recall/README.md
+/:
+  en: 4fa7466520a4e263
+  zh: c1f6109b2a4f452c
+/deepseek-ai-dsh-tool-recall:
+  en: d174c580ac9de21b
+  zh: e13eec45158fdffd
+/deepseek-ai-dsh-tool-recall/summary:
+  en: 43986c827c0c214b
+  zh: 513f4da7c64b1408
+/deepseek-ai-dsh-tool-recall/table-of-contents:
+  en: 07f3642294ee905d
+  zh: 6aaefcdcb13bd69f
+/deepseek-ai-dsh-tool-recall/use-this-package:
+  en: 51c1d96c4e217e52
+  zh: 7a543fd6b5f421ce
+/deepseek-ai-dsh-tool-recall/use-this-package/smallest-working-composition:
+  en: 00fe0687e5e42888
+  zh: 6b455c98d3afa3e0
+/deepseek-ai-dsh-tool-recall/use-this-package/configuration:
+  en: 2c93c4698c2dae13
+  zh: e1af4f49d0865c92
+/deepseek-ai-dsh-tool-recall/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 6eb78656420aa552
+/deepseek-ai-dsh-tool-recall/understand-the-implementation/pure-log-backed-recall:
+  en: 321376595569abf9
+  zh: 0c4cdbea516d7e01
+/deepseek-ai-dsh-tool-recall/understand-the-implementation/source-map:
+  en: 4f9542088da5f05a
+  zh: 629e2b2172efa80f
+/deepseek-ai-dsh-tool-recall/further-exploration:
+  en: 8773a687dbe2fcd2
+  zh: 0983457526699f2f
+/deepseek-ai-dsh-tool-recall/dev-note:
+  en: 1405c48ebb59256e
+  zh: aeaffe92c0f7c865
+/deepseek-ai-dsh-tool-recall/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-tool-recall/model-experience/system-prompt-section:
+  en: c17d2aa0c515f8f3
+  zh: 4b945f04dfd229ce
+/deepseek-ai-dsh-tool-recall/model-experience/system-prompt-section/what-the-model-sees:
+  en: 6360078d381fb1ed
+  zh: 2241543499c2f775
+/deepseek-ai-dsh-tool-recall/model-experience/system-prompt-section/what-the-model-sees/prompt-section-text:
+  en: 9ea36c3a11f05be9
+  zh: 9ea36c3a11f05be9
+/deepseek-ai-dsh-tool-recall/model-experience/system-prompt-section/token-effect:
+  en: 85c7c91a9e56b46b
+  zh: 3fe943ded72326a8
+/deepseek-ai-dsh-tool-recall/model-experience/system-prompt-section/kv-cache-effect:
+  en: b672ab302382c5ad
+  zh: 6a6534d800f2d54c
+/deepseek-ai-dsh-tool-recall/model-experience/history-recall-tools:
+  en: 43a7a7bcd20ec108
+  zh: 43b7636e777834cf
+/deepseek-ai-dsh-tool-recall/model-experience/history-recall-tools/what-the-model-sees:
+  en: 75c9627186e9c556
+  zh: 452e18acce7807c5
+/deepseek-ai-dsh-tool-recall/model-experience/history-recall-tools/token-effect:
+  en: ce487c10859c72fa
+  zh: 0c18ba65efd5134b
+/deepseek-ai-dsh-tool-recall/model-experience/history-recall-tools/kv-cache-effect:
+  en: 04b6716c2c07b4d8
+  zh: 9050557ea2a596b8
+/deepseek-ai-dsh-tool-recall/known-limitations-and-deferred-work:
+  en: 67a76198330e6f50
+  zh: 5abee062baa8b32f

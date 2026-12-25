@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Local persistent memory",
+    "description": "Store project and user memories as local Markdown files with drift detection and zero-hit decay."
+  }
+}

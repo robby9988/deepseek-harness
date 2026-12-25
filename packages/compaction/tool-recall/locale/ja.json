@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "履歴リコールツール",
+    "description": "圧縮された会話スパンの元の記録を無損失で参照するための history_read および history_search ツールを提供します。"
+  }
+}

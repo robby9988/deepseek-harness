@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Werkzeuge zum Verlaufsabruf",
+    "description": "Stellt die Werkzeuge history_read und history_search bereit, um komprimierte Gesprächsabschnitte verlustfrei einzusehen."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Abrufbare Kontextkomprimierung",
+    "description": "Komprimiert den Gesprächsverlauf in eingefrorene Index-Stubs und einen veränderbaren Zustandspunkt bei stabilem Präfix-Cache."
+  }
+}

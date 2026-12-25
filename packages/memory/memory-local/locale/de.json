@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Lokaler persistenter Speicher",
+    "description": "Speichert Projekt- und Benutzerspeicher als lokale Markdown-Dateien mit Drift-Erkennung und Verfall bei Nichtnutzung."
+  }
+}

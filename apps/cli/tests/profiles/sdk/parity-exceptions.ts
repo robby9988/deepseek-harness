@@ -10,10 +10,18 @@ const harnessSource = 'Desktop composes harness-dev-context to name the Harness 
 const primaryRuntime = 'Desktop always ships the primary runtime and selects it for the desktop profile; the SDK uses it only when the caller provides DSH_PRIMARY_RUNTIME or downloads it, and otherwise points the Office skills at the user Python.'
 const presetRegistry = 'Desktop mounts each Session agent from an agent preset selected through the registry; the SDK composes its agent rows directly, so its base row stays disabled.'
 const sdkTransport = 'The SDK serves JSON-RPC over stdio instead of a Web server; the rows contribute no model context.'
+const desktopMemory = 'Desktop interactive presets enable native persistent memory tools and /memory over the shared memory-local host service; the SDK keeps its tool surface stable for recorded consumers unless opted in.'
+const desktopRecallableCompaction = 'Desktop interactive presets use prefix-cache-aware recallable compaction with history_read/history_search; the SDK retains compaction-basic for recorded snapshot compatibility.'
 
 /** Every accepted difference; an entry that no longer matches an observed difference fails the comparison. */
 export const parityExceptions: readonly ParityException[] = [
+  { kind: 'tool', key: 'history_read', side: 'desktop', reason: desktopRecallableCompaction },
+  { kind: 'tool', key: 'history_search', side: 'desktop', reason: desktopRecallableCompaction },
   { kind: 'tool', key: 'list_subagent_models', side: 'desktop', reason: modelSelection },
+  { kind: 'tool', key: 'memory_delete', side: 'desktop', reason: desktopMemory },
+  { kind: 'tool', key: 'memory_read', side: 'desktop', reason: desktopMemory },
+  { kind: 'tool', key: 'memory_search', side: 'desktop', reason: desktopMemory },
+  { kind: 'tool', key: 'memory_write', side: 'desktop', reason: desktopMemory },
   { kind: 'schema', key: 'subagent:/parameters/properties/provider', reason: modelSelection },
   { kind: 'schema', key: 'subagent:/parameters/properties/model', reason: modelSelection },
   { kind: 'schema', key: 'subagent:/parameters/properties/reasoning_effort', reason: modelSelection },
@@ -23,6 +31,13 @@ export const parityExceptions: readonly ParityException[] = [
   { kind: 'section', key: 'runtime-context/app:web-surface', side: 'desktop', reason: webSurface },
   { kind: 'section', key: 'harness:source', side: 'desktop', reason: harnessSource },
   { kind: 'section', key: 'runtime-context/harness:source', side: 'desktop', reason: harnessSource },
+  { kind: 'section', key: 'tool:memory', side: 'desktop', reason: desktopMemory },
+  { kind: 'section', key: 'tool:recall', side: 'desktop', reason: desktopRecallableCompaction },
+  { kind: 'config', key: 'command-memory', side: 'desktop', reason: desktopMemory },
+  { kind: 'config', key: 'tool-memory', side: 'desktop', reason: desktopMemory },
+  { kind: 'config', key: 'compact-recallable', side: 'desktop', reason: desktopRecallableCompaction },
+  { kind: 'config', key: 'tool-recall', side: 'desktop', reason: desktopRecallableCompaction },
+  { kind: 'config', key: 'compaction-basic:/disabled', reason: desktopRecallableCompaction },
   { kind: 'config', key: 'tool-plugin-manager:/disabled',
     reason: 'Desktop gates the tool on a profile-backed Host; the SDK always boots a profile, so both expose plugin_manager.' },
   { kind: 'config', key: 'tool-plugin-market', side: 'desktop',

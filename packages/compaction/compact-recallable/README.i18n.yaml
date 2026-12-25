@@ -1,0 +1,79 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/compaction/compact-recallable/README.md
+/:
+  en: 77816af5bddbd929
+  zh: 51412297c80f2056
+/deepseek-ai-dsh-compact-recallable:
+  en: 3202b4dab26a5e21
+  zh: cb98bf1e26e78758
+/deepseek-ai-dsh-compact-recallable/summary:
+  en: edb1a98170cc6c27
+  zh: e275f65f474dac29
+/deepseek-ai-dsh-compact-recallable/table-of-contents:
+  en: 07f3642294ee905d
+  zh: 6aaefcdcb13bd69f
+/deepseek-ai-dsh-compact-recallable/use-this-package:
+  en: 9c0a4d51c4019a66
+  zh: c38f7fafcf360908
+/deepseek-ai-dsh-compact-recallable/use-this-package/smallest-working-composition:
+  en: 00fe0687e5e42888
+  zh: 6b455c98d3afa3e0
+/deepseek-ai-dsh-compact-recallable/use-this-package/configuration:
+  en: d6a5317f4db08806
+  zh: 5deec1d0c9d21b9a
+/deepseek-ai-dsh-compact-recallable/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 6eb78656420aa552
+/deepseek-ai-dsh-compact-recallable/understand-the-implementation/projection-and-async-history-reads:
+  en: bb78a024a21e15eb
+  zh: c88b3a678633dc44
+/deepseek-ai-dsh-compact-recallable/understand-the-implementation/two-phase-execution-and-crash-recovery:
+  en: af07a87e9273ad4d
+  zh: a0af05bd78b1bc9a
+/deepseek-ai-dsh-compact-recallable/understand-the-implementation/source-map:
+  en: 1d7b431ec0f13dc0
+  zh: 024acc62058ea447
+/deepseek-ai-dsh-compact-recallable/further-exploration:
+  en: dacd1e4056be944d
+  zh: 8014e0744d69a92f
+/deepseek-ai-dsh-compact-recallable/dev-note:
+  en: 1405c48ebb59256e
+  zh: aeaffe92c0f7c865
+/deepseek-ai-dsh-compact-recallable/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-compact-recallable/model-experience/conversation-history:
+  en: 2e1148dd0f39a281
+  zh: cd68c9fff63534af
+/deepseek-ai-dsh-compact-recallable/model-experience/conversation-history/what-the-model-sees:
+  en: d24b20b49b108846
+  zh: 04c82ee4a928615f
+/deepseek-ai-dsh-compact-recallable/model-experience/conversation-history/token-effect:
+  en: c11298c21de07503
+  zh: 47592352ad6551fc
+/deepseek-ai-dsh-compact-recallable/model-experience/conversation-history/kv-cache-effect:
+  en: 04cd1ada564b79c2
+  zh: 56b323e5634489d8
+/deepseek-ai-dsh-compact-recallable/model-experience/auxiliary-summarizer-requests:
+  en: 8310698f927c7c9c
+  zh: b8c5ee5dafa50bc5
+/deepseek-ai-dsh-compact-recallable/model-experience/auxiliary-summarizer-requests/what-the-model-sees:
+  en: 3b0adb8c648f6c5d
+  zh: bd50e6c92fd449ee
+/deepseek-ai-dsh-compact-recallable/model-experience/auxiliary-summarizer-requests/what-the-model-sees/stub-preamble:
+  en: 8d770dd8e65310e8
+  zh: 8d770dd8e65310e8
+/deepseek-ai-dsh-compact-recallable/model-experience/auxiliary-summarizer-requests/what-the-model-sees/state-preamble:
+  en: 59e3a6eb2bdb0ae1
+  zh: 59e3a6eb2bdb0ae1
+/deepseek-ai-dsh-compact-recallable/model-experience/auxiliary-summarizer-requests/token-effect:
+  en: e000a99477097ee1
+  zh: ae62beb75bc4de40
+/deepseek-ai-dsh-compact-recallable/model-experience/auxiliary-summarizer-requests/kv-cache-effect:
+  en: 946bf78c05d9c71c
+  zh: 89b59b10c1821d36
+/deepseek-ai-dsh-compact-recallable/known-limitations-and-deferred-work:
+  en: 06f015f41b2c02c0
+  zh: 4a1b0eb9761cb636

@@ -29,6 +29,7 @@ import type { PostToolDecision, ToolExecution, ToolExecutionToken } from '@deeps
 import { type SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
 import * as SpillPolicy from '@deepseek-ai/dsh-spill-policy'
+import { hasSpillNotice } from '@deepseek-ai/dsh-spill-policy/notice'
 import NodeRuntime, { type Config as NodeRuntimeConfig } from '@deepseek-ai/dsh-ptc-runtime-node'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
@@ -647,5 +648,111 @@ describe('disposal (HMR safety)', () => {
     const after = await executeToolFixture(ctx, exec('big'))
     expect(textOf(after.content)).toBe(body)
     expect(spill?.saves).toHaveLength(1)
+  })
+})
+
+describe('structure-aware output compaction', () => {
+  const compactionConfig: SpillPolicy.OutputCompactionConfig = {
+    enabled: true,
+    stripTerminalControl: true,
+    minBytes: 256,
+    minSavingsRatio: 0.3,
+    jsonMaxArrayItems: 4,
+    jsonMaxStringChars: 64,
+    diffMaxHunkLines: 10,
+    duplicateMinRepeat: 3,
+  }
+
+  it('validates compaction config even when maxInlineTokens is omitted', async () => {
+    await expect(setup({ compaction: { ...compactionConfig, minSavingsRatio: 1.5 } })).rejects.toThrow(/minSavingsRatio/)
+    const { ctx, spill } = await setup({ compaction: compactionConfig })
+    ctx.tools.register(textTool('ansi', '\x1b[31mhi\x1b[0m'))
+    const result = await executeToolFixture(ctx, exec('ansi'))
+    expect(textOf(result.content)).toBe('\x1b[31mhi\x1b[0m')
+    expect(spill?.saves).toHaveLength(0)
+  })
+
+  it('strips terminal control sequences losslessly below maxInlineTokens without spilling', async () => {
+    const { ctx, spill } = await setup({ maxInlineTokens: 500, compaction: compactionConfig })
+    ctx.tools.register(textTool('build', '\x1b[32mbuilding 10%\rbuilding 100%\x1b[0m\r\ndone'))
+    const result = await executeToolFixture(ctx, exec('build'))
+    expect(textOf(result.content)).toBe('building 100%\ndone')
+    expect(spill?.saves).toHaveLength(0)
+  })
+
+  it('compacts noisy test output inside the under-cap blind spot with a single raw spill', async () => {
+    const { ctx, spill } = await setup({ maxInlineTokens: 2000, compaction: compactionConfig })
+    const raw = [
+      ...Array.from({ length: 40 }, (_, i) => `\x1b[32m ✓\x1b[0m packages/pkg-${i}/tests/unit.spec.ts > verifies scenario ${i}`),
+      ' × packages/core/tests/fail.spec.ts > catches regression',
+      'AssertionError: Expected 42 Received 0',
+      'Tests  1 failed | 40 passed (41)',
+    ].join('\n')
+    ctx.tools.register(textTool('test_run', raw))
+
+    const result = await executeToolFixture(ctx, exec('test_run'))
+    const text = textOf(result.content)
+    expect(spill?.saves).toHaveLength(1)
+    expect(spill?.saves[0]?.content).toBe(raw)
+    expect(text).toContain('[... 40 passing tests folded ...]')
+    expect(text).toContain('AssertionError: Expected 42 Received 0')
+    expect(text).toContain('[Compacted (test-output):')
+    expect(hasSpillNotice(text)).toBe(true)
+    expect(estimateContent(result.content)).toBeLessThanOrEqual(2000)
+  })
+
+  it('persists full raw content once when compacted output still exceeds maxInlineTokens', async () => {
+    const { ctx, spill } = await setup({ maxInlineTokens: 120, compaction: compactionConfig })
+    const raw = JSON.stringify({
+      records: Array.from({ length: 60 }, (_, i) => ({
+        id: i,
+        description: `record-${i}-`.repeat(8),
+      })),
+    }, null, 2)
+    ctx.tools.register(textTool('api_dump', raw))
+
+    const result = await executeToolFixture(ctx, exec('api_dump'))
+    const text = textOf(result.content)
+    expect(spill?.saves).toHaveLength(1)
+    expect(spill?.saves[0]?.content).toBe(raw)
+    expect(text).toContain('[...]')
+    expect(text).toContain('[Compacted (json):')
+    expect(hasSpillNotice(text)).toBe(true)
+    expect(estimateContent(result.content)).toBeLessThanOrEqual(120)
+  })
+
+  it('keeps the original result when spillStore fails during structural compaction', async () => {
+    const { ctx, spill } = await setup({ maxInlineTokens: 2000, compaction: compactionConfig })
+    spill!.fail = true
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const raw = Array.from({ length: 30 }, (_, i) => ` ✓ suite/case-${i}.spec.ts > passes cleanly`).join('\n')
+    ctx.tools.register(textTool('test_run', raw))
+
+    const result = await executeToolFixture(ctx, exec('test_run'))
+    expect(textOf(result.content)).toBe(raw)
+    expect(warn).toHaveBeenCalled()
+  })
+
+  it('falls back to notice-only when compacted output plus banner leave no preview room', async () => {
+    const { ctx, spill } = await setup({ maxInlineTokens: 32, compaction: compactionConfig })
+    const raw = Array.from({ length: 30 }, (_, i) => ` ✓ suite/case-${i}.spec.ts > passes cleanly`).join('\n')
+    ctx.tools.register(textTool('test_run', raw))
+
+    const result = await executeToolFixture(ctx, exec('test_run'))
+    const text = textOf(result.content)
+    expect(spill?.saves).toHaveLength(1)
+    expect(spill?.saves[0]?.content).toBe(raw)
+    expect(hasSpillNotice(text)).toBe(true)
+    expect(text).not.toContain('[Compacted (')
+    expect(estimateContent(result.content)).toBeLessThanOrEqual(32)
+  })
+
+  it('never compacts or strips read tool results', async () => {
+    const { ctx, spill } = await setup({ maxInlineTokens: 2000, compaction: compactionConfig })
+    const raw = '\x1b[31mraw ansi fixture\x1b[0m'
+    ctx.tools.register(textTool('read', raw))
+    const result = await executeToolFixture(ctx, exec('read'))
+    expect(textOf(result.content)).toBe(raw)
+    expect(spill?.saves).toHaveLength(0)
   })
 })

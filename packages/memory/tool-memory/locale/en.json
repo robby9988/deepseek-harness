@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Memory tools and baseline",
+    "description": "Inject a cache-safe memory baseline and provide model tools to search, read, write, and delete persistent memories."
+  }
+}

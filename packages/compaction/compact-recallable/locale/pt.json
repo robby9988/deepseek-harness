@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Compactação recuperável",
+    "description": "Compacta o histórico da conversa em índices congelados e um ponto de controle de estado mutável preservando o cache de prefixo."
+  }
+}

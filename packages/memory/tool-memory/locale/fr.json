@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Outils et base de mémoire",
+    "description": "Injecte une base de mémoire compatible avec le cache et fournit des outils pour rechercher, lire, écrire et supprimer des mémoires."
+  }
+}

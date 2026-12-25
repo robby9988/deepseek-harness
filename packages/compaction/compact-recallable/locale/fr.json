@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Compression rappelable",
+    "description": "Compresse l’historique de conversation en index figés et en point de contrôle d’état mutable tout en préservant le cache de préfixe."
+  }
+}

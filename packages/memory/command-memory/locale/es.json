@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Comando de memoria",
+    "description": "Añade el comando /memory para inspeccionar, promover, fijar, archivar y auditar memorias persistentes."
+  }
+}
