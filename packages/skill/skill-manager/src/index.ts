@@ -1,0 +1,827 @@
+/**
+ * Host skill lifecycle manager: scoped installs of whole skill trees, retained
+ * rollback copies, policy toggles, and live integrity verification.
+ *
+ * Every public method is a Typert `@Remote` method of the `skillManager`
+ * namespace. Durable data lives in `<dshHome>/skills`, `<workspace>/.dsh/skills`,
+ * and `<stateDir>/state.json`; session-scoped skills stay in memory only.
+ * @module @deepseek-ai/dsh-skill-manager
+ */
+
+import { randomBytes } from 'node:crypto'
+import { mkdir, readFile, rm } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { dshCachePath, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import {
+  auditSkillTree, computeSkillFolderHash, isBinaryBytes, normalizeSkillRelativePath, parseSkillsLock,
+  readSkillDirectory, stringifySkillsLock,
+  type SkillAuditReport, type SkillLockEntry, type SkillsLockFile, type SkillTreeInput,
+} from '@deepseek-ai/dsh-skill-audit'
+import { isSkillName, type SkillPolicyDecision, type SkillSummary } from '@deepseek-ai/dsh-skill'
+import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { hasPlainPrototype } from '@deepseek-ai/dsh-util-values'
+import { parseSkillDocument, type SkillDocument } from './frontmatter.ts'
+import {
+  readSkillManagerState, skillStateKey, stringifySkillManagerState,
+  type ManagedSkillRecord, type SkillManagerState,
+} from './state.ts'
+import {
+  copySkillSnapshot, decodeSkillTree, pathExists, swapSkillDirectory, writeSkillTree,
+  type DecodedSkillTree, type SkillTreeLimits,
+} from './tree.ts'
+import type {
+  InstalledSkillAuditResult, InstalledSkillEntry, ManagedSkillListRequest, SkillAuditSummary, SkillDiffRequest,
+  SkillFileDiff, SkillFilePreview, SkillFilePreviewRequest, SkillInstallFilesRequest, SkillInstallResult,
+  SkillLocationRequest, SkillPolicyRequest, SkillRollbackRequest, SkillRollbackResult, SkillScope,
+  SkillSnapshotSummary, SkillUninstallRequest,
+} from './types.ts'
+
+export type * from './types.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Managed skill lifecycle: scoped installs, retained rollback copies, policy, and integrity checks. */
+    skillManager: SkillManager
+  }
+}
+
+/** Permission bits of directories the manager creates for user-owned skill data. */
+const DIRECTORY_MODE = 0o700
+/** Permission bits of files the manager writes for user-owned skill data. */
+const FILE_MODE = 0o600
+/** Lock file that records provenance and integrity hashes of one scope's skills. */
+const LOCK_FILE_NAME = 'skills-lock.json'
+/** Directory of one scope that holds retained pre-replacement copies. */
+const SNAPSHOTS_DIRECTORY = 'snapshots'
+/** Sibling prefix of a fully written tree that is not yet installed. */
+const STAGING_PREFIX = '.staging-'
+/** Skill document every managed tree must contain. */
+const SKILL_DOCUMENT = 'SKILL.md'
+/** Name of the policy this service contributes to the skill registry. */
+const POLICY_NAME = 'skill-manager'
+/** Provider label of session-scoped skills registered by this service. */
+const SESSION_PROVIDER = 'skill-manager'
+/** Source label of session-scoped skills; they have no directory on disk. */
+const SESSION_SOURCE = 'session'
+
+/** Configuration of the skill manager service. */
+export interface Config {
+  /** DSH home override; omission resolves `DSH_HOME` or `~/.dsh`. */
+  readonly dshHome?: string
+  /** Absolute directory of the durable sidecar state; omission uses `<dshHome>/cache/skill-manager`. */
+  readonly stateDir?: string
+  /** Largest accepted skill tree in bytes. */
+  readonly maxSkillBytes: number
+  /** Largest accepted file count of one skill tree. */
+  readonly maxFiles: number
+  /** Retained pre-replacement copies per skill. */
+  readonly maxSnapshotsPerSkill: number
+  /** Largest text file rendered by previews and diffs. */
+  readonly maxPreviewFileBytes: number
+}
+
+/** One session-scoped skill that never touches disk. */
+interface SessionSkill {
+  readonly files: ReadonlyMap<string, Uint8Array>
+  readonly document: SkillDocument
+  readonly dispose: () => void
+}
+
+/** Disk paths one managed skill occupies. */
+interface DiskLocation {
+  readonly root: string
+  readonly target: string
+  readonly lockFile: string
+  readonly snapshotRoot: string
+}
+
+/** Validated address of one managed skill. */
+interface ManagedLocation {
+  readonly stateKey: string
+  readonly workspacePath: string | undefined
+  readonly disk: DiskLocation | undefined
+}
+
+/** Snapshots kept for one skill and the ones pruning drops. */
+interface PrunedSnapshots {
+  readonly retained: SkillSnapshotSummary[]
+  readonly dropped: SkillSnapshotSummary[]
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
+}
+
+function invalidRequest(field: string, reason: string): RemoteError<'skill-manager/invalid-request'> {
+  return new RemoteError('skill-manager/invalid-request', `invalid ${field}: ${reason}`, { field, reason })
+}
+
+function operationFailed(reason: string): RemoteError<'skill-manager/operation-failed'> {
+  return new RemoteError('skill-manager/operation-failed', `skill operation failed: ${reason}`, { reason })
+}
+
+function notFound(name: string, scope: SkillScope): RemoteError<'skill-manager/not-found'> {
+  return new RemoteError('skill-manager/not-found', `no managed ${scope} skill named "${name}"`, { name, scope })
+}
+
+function compareNames(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function treeInput(files: ReadonlyMap<string, Uint8Array>): SkillTreeInput {
+  return Object.fromEntries(files)
+}
+
+/**
+ * Reject a request map that is not a plain record of skill-relative paths.
+ * @param value - candidate map received from a caller.
+ * @param field - request field named in the rejection.
+ * @returns the map.
+ * @throws {RemoteError} `skill-manager/invalid-request` for arrays and class instances.
+ */
+function requirePlainRecord(value: unknown, field: string): Readonly<Record<string, string>> {
+  if (!hasPlainPrototype(value) || Array.isArray(value)) {
+    throw invalidRequest(field, 'must be a plain record of skill-relative paths')
+  }
+  return value as Record<string, string>
+}
+
+/**
+ * Reject a proposal that carries no skill document.
+ * @param files - decoded proposal.
+ * @returns the UTF-8 text of `SKILL.md`.
+ * @throws {RemoteError} `skill-manager/invalid-request` when `SKILL.md` is missing.
+ */
+function requireSkillDocument(files: ReadonlyMap<string, Uint8Array>): string {
+  const raw = files.get(SKILL_DOCUMENT)
+  if (raw === undefined) throw invalidRequest('files', `a managed skill requires ${SKILL_DOCUMENT}`)
+  return Buffer.from(raw).toString('utf8')
+}
+
+/**
+ * Enforce the audit gate of an install.
+ * @param name - skill name named in the rejection.
+ * @param report - deterministic audit of the proposed files.
+ * @param acknowledged - digest the caller claims to have reviewed.
+ * @throws {RemoteError} `skill-manager/audit-blocked` or `skill-manager/confirmation-required`.
+ */
+function assertAdmitted(name: string, report: SkillAuditReport, acknowledged: string | undefined): void {
+  if (report.blocked) {
+    throw new RemoteError('skill-manager/audit-blocked', `the audit blocked skill "${name}"`, { name, report })
+  }
+  if (report.requiresConfirmation && acknowledged !== report.digest) {
+    throw new RemoteError('skill-manager/confirmation-required', `skill "${name}" needs audit confirmation`, {
+      name, report,
+    })
+  }
+}
+
+/**
+ * Reduce one audit report to the summary kept in durable state.
+ * @param report - deterministic audit of an installed or proposed tree.
+ * @returns the JSON-safe summary.
+ */
+function summarizeAudit(report: SkillAuditReport): SkillAuditSummary {
+  return {
+    riskLevel: report.riskLevel,
+    digest: report.digest,
+    companionScripts: [...report.companionScripts],
+    findingCount: report.findings.length,
+  }
+}
+
+/**
+ * Keep the newest snapshots of one skill.
+ * @param snapshots - every snapshot, oldest first.
+ * @param limit - retained snapshot count.
+ * @returns the retained snapshots and the ones to delete.
+ */
+function pruneSnapshots(snapshots: readonly SkillSnapshotSummary[], limit: number): PrunedSnapshots {
+  const retained = snapshots.slice(-limit)
+  return { retained, dropped: snapshots.slice(0, snapshots.length - retained.length) }
+}
+
+/**
+ * Whether one durable record governs a skill the registry resolved.
+ * @param record - durable record of a managed skill.
+ * @param skill - summary the registry resolved.
+ * @returns whether the record's policy applies to that skill.
+ */
+function policyApplies(record: ManagedSkillRecord, skill: SkillSummary): boolean {
+  if (record.scope === 'session') return skill.provider === SESSION_PROVIDER
+  const directory = record.path
+  if (directory === undefined || skill.path === undefined) return false
+  const inside = relative(directory, skill.path)
+  return !isAbsolute(inside) && inside !== '..' && !inside.startsWith(`..${sep}`)
+}
+
+/**
+ * Bounded text of one file side of a diff.
+ * @param bytes - file content, or `undefined` when the side is absent.
+ * @param limit - largest rendered text file.
+ * @returns the text, or `undefined` for absent, binary, and oversized sides.
+ */
+function diffText(bytes: Uint8Array | undefined, limit: number): string | undefined {
+  if (bytes === undefined || bytes.byteLength > limit || isBinaryBytes(bytes)) return undefined
+  return Buffer.from(bytes).toString('utf8')
+}
+
+/**
+ * Compare one path between an installed tree and a proposal.
+ * @param path - normalized skill-relative path.
+ * @param before - installed bytes, or `undefined` when absent.
+ * @param after - proposed bytes, or `undefined` when absent.
+ * @param limit - largest rendered text file.
+ * @returns the file's change.
+ */
+function diffOf(path: string, before: Uint8Array | undefined, after: Uint8Array | undefined, limit: number): SkillFileDiff {
+  const status = before === undefined
+    ? 'added'
+    : after === undefined
+      ? 'removed'
+      : Buffer.compare(before, after) === 0 ? 'unchanged' : 'modified'
+  const binary = (before !== undefined && isBinaryBytes(before))
+    || (after !== undefined && isBinaryBytes(after))
+  const beforeText = diffText(before, limit)
+  const afterText = diffText(after, limit)
+  return {
+    path,
+    status,
+    binary,
+    ...beforeText === undefined ? {} : { before: beforeText },
+    ...afterText === undefined ? {} : { after: afterText },
+  }
+}
+
+/**
+ * Assemble the client-safe view of one managed skill.
+ * @param record - durable record.
+ * @param document - parsed `SKILL.md` of the installed tree.
+ * @param files - installed files keyed by normalized path.
+ * @param lock - lock entry of the skill, when its scope keeps one.
+ * @returns the installed skill entry.
+ */
+function entryOf(
+  record: ManagedSkillRecord,
+  document: SkillDocument,
+  files: ReadonlyMap<string, Uint8Array>,
+  lock: SkillLockEntry | undefined,
+): InstalledSkillEntry {
+  return {
+    name: record.name,
+    description: document.description,
+    scope: record.scope,
+    ...record.path === undefined ? {} : { path: record.path },
+    enabled: record.enabled,
+    modelInvocable: record.modelInvocable ?? document.invocation.modelInvocable,
+    userInvocable: document.invocation.userInvocable,
+    ...lock === undefined ? {} : { lock },
+    ...record.lastAudit === undefined ? {} : { lastAudit: record.lastAudit },
+    snapshots: record.snapshots,
+    files: [...files.keys()].sort(compareNames),
+  }
+}
+
+/**
+ * Installed directory of a disk-scoped record.
+ * @param record - durable record of a user or workspace skill.
+ * @returns the absolute skill directory.
+ * @throws {RemoteError} `skill-manager/operation-failed` for a record that lost its path.
+ */
+function requireDirectory(record: ManagedSkillRecord): string {
+  if (record.path === undefined) throw operationFailed('state-record-missing-path')
+  return record.path
+}
+
+/**
+ * Host service that installs, verifies, toggles, and rolls back managed skills.
+ */
+export default class SkillManager extends TypertRemoteService {
+  static Config = z.object({
+    dshHome: z.string(),
+    stateDir: z.string(),
+    maxSkillBytes: z.natural().min(1).default(5 * 1024 * 1024),
+    maxFiles: z.natural().min(1).default(200),
+    maxSnapshotsPerSkill: z.natural().min(1).default(5),
+    maxPreviewFileBytes: z.natural().min(1).default(256 * 1024),
+  })
+
+  private readonly dshHome: string
+  private readonly stateDir: string
+  private readonly stateFile: string
+  private readonly session = new Map<string, SessionSkill>()
+  private state: SkillManagerState
+
+  constructor(ctx: Context, private readonly config: Config) {
+    super(ctx, 'skillManager')
+    this.dshHome = resolveDshHome(config.dshHome)
+    this.stateDir = config.stateDir ?? dshCachePath({ dshHome: this.dshHome }, 'skill-manager')
+    this.stateFile = join(this.stateDir, 'state.json')
+    this.state = readSkillManagerState(this.stateFile)
+    ctx.inject(['skills'], (scope) => {
+      scope.skills.registerPolicy({ name: POLICY_NAME, evaluate: skill => this.evaluatePolicy(skill) })
+    })
+  }
+
+  /**
+   * Every managed skill the caller may see, sorted by name.
+   * @param request - Workspace whose workspace-scoped skills are included.
+   * @returns One entry per managed skill; a skill whose directory or document cannot be read is skipped.
+   */
+  @Remote
+  async list(request: ManagedSkillListRequest): Promise<InstalledSkillEntry[]> {
+    const workspace = request.workspacePath === undefined ? undefined : resolve(request.workspacePath)
+    const records = Object.values(this.state.skills)
+      .filter(record => record.scope !== 'workspace' || record.workspacePath === workspace)
+    for (const name of this.session.keys()) {
+      if (this.state.skills[skillStateKey('session', undefined, name)] === undefined) {
+        records.push({ name, scope: 'session', enabled: true, snapshots: [] })
+      }
+    }
+    const entries: InstalledSkillEntry[] = []
+    for (const record of records) {
+      try {
+        entries.push(await this.describe(record))
+      } catch (error) {
+        this.ctx.logger.warn(`skill-manager: skipping ${record.scope} skill "${record.name}": ${messageOf(error)}`)
+      }
+    }
+    return entries.sort((left, right) => compareNames(left.name, right.name))
+  }
+
+  /**
+   * Install one proposed skill tree into its scope.
+   * @param request - Proposed files, lock metadata, and the acknowledged audit digest for a risky tree.
+   * @returns The installed entry, the audit report that admitted it, and the retained copy a replacement created.
+   */
+  @Remote
+  async install(request: SkillInstallFilesRequest): Promise<SkillInstallResult> {
+    const location = this.locate(request.scope, request.workspacePath, request.name)
+    const decoded = decodeSkillTree(
+      requirePlainRecord(request.files, 'files'),
+      request.binaryFiles === undefined ? undefined : requirePlainRecord(request.binaryFiles, 'binaryFiles'),
+      this.limits(),
+    )
+    const document = parseSkillDocument(requireSkillDocument(decoded.files), request.name)
+    const report = auditSkillTree(treeInput(decoded.files))
+    assertAdmitted(request.name, report, request.acknowledgedAuditDigest)
+    const result = location.disk === undefined
+      ? this.installInSession(request, decoded, document, report)
+      : await this.installOnDisk(request, decoded, document, report, location, location.disk)
+    this.announce()
+    return result
+  }
+
+  /**
+   * Compare one proposal against the installed tree without writing anything.
+   * @param request - Installed skill to compare against and the proposed files.
+   * @returns One diff per path in either tree, sorted by path; binary and oversized files carry no text.
+   */
+  @Remote
+  async previewDiff(request: SkillDiffRequest): Promise<SkillFileDiff[]> {
+    const location = this.locate(request.scope, request.workspacePath, request.name)
+    const installed = await this.loadFiles(this.requireRecord(location, request.name, request.scope))
+    const proposed = decodeSkillTree(
+      requirePlainRecord(request.files, 'files'),
+      request.binaryFiles === undefined ? undefined : requirePlainRecord(request.binaryFiles, 'binaryFiles'),
+      this.limits(),
+    )
+    const paths = [...new Set([...installed.keys(), ...proposed.files.keys()])].sort(compareNames)
+    return paths.map(path => diffOf(path, installed.get(path), proposed.files.get(path), this.config.maxPreviewFileBytes))
+  }
+
+  /**
+   * Bounded text view of one installed file.
+   * @param request - Installed skill and the file's skill-relative path.
+   * @returns The file's size and binary flag, plus its text when it is text within `maxPreviewFileBytes`.
+   */
+  @Remote
+  async previewFile(request: SkillFilePreviewRequest): Promise<SkillFilePreview> {
+    const location = this.locate(request.scope, request.workspacePath, request.name)
+    const files = await this.loadFiles(this.requireRecord(location, request.name, request.scope))
+    let path: string
+    try {
+      path = normalizeSkillRelativePath(request.path)
+    } catch (error) {
+      throw invalidRequest('path', `unsafe path ${JSON.stringify(request.path)}: ${messageOf(error)}`)
+    }
+    const bytes = files.get(path)
+    if (bytes === undefined) throw invalidRequest('path', `${JSON.stringify(path)} is not part of this skill`)
+    const binary = isBinaryBytes(bytes)
+    const truncated = !binary && bytes.byteLength > this.config.maxPreviewFileBytes
+    return {
+      path,
+      size: bytes.byteLength,
+      binary,
+      truncated,
+      ...binary || truncated ? {} : { content: Buffer.from(bytes).toString('utf8') },
+    }
+  }
+
+  /**
+   * Re-audit the installed tree and compare its digest with the lock entry.
+   * @param request - Location of the installed skill.
+   * @returns The live audit report, the locked hash when one exists, and whether the tree no longer matches it.
+   */
+  @Remote
+  async auditInstalled(request: SkillLocationRequest): Promise<InstalledSkillAuditResult> {
+    const location = this.locate(request.scope, request.workspacePath, request.name)
+    const record = this.requireRecord(location, request.name, request.scope)
+    const files = await this.loadFiles(record)
+    const report = auditSkillTree(treeInput(files))
+    const lockedHash = record.scope === 'session'
+      ? undefined
+      : (await this.readLock(dirname(requireDirectory(record)))).skills[record.name]?.computedHash
+    return {
+      name: record.name,
+      scope: record.scope,
+      report,
+      ...lockedHash === undefined ? {} : { lockedHash },
+      tampered: lockedHash !== undefined && lockedHash !== report.digest,
+    }
+  }
+
+  /**
+   * Restore a retained pre-replacement copy.
+   * @param request - Location of the skill and the snapshot to restore; omitted selects the newest.
+   * @returns The restored entry and the snapshot it came from.
+   */
+  @Remote
+  async rollback(request: SkillRollbackRequest): Promise<SkillRollbackResult> {
+    const location = this.locate(request.scope, request.workspacePath, request.name)
+    const disk = location.disk
+    const record = this.requireRecord(location, request.name, request.scope)
+    const restored = request.snapshotId === undefined
+      ? record.snapshots.at(-1)
+      : record.snapshots.find(candidate => candidate.id === request.snapshotId)
+    if (disk === undefined || restored === undefined) {
+      throw new RemoteError('skill-manager/snapshot-not-found', `skill "${request.name}" has no such snapshot`, {
+        name: request.name, snapshotId: request.snapshotId ?? '',
+      })
+    }
+    await mkdir(disk.root, { recursive: true, mode: DIRECTORY_MODE })
+    return await withFileLock(disk.lockFile, async () => {
+      const lock = await this.readLock(disk.root)
+      const restoredFiles = await this.readSnapshot(disk, restored)
+      const report = auditSkillTree(treeInput(restoredFiles))
+      const existing = lock.skills[request.name]
+      const restoredLock = existing === undefined ? undefined : { ...existing, computedHash: report.digest }
+      const staging = join(disk.root, `${STAGING_PREFIX}${request.name}-${randomBytes(6).toString('hex')}`)
+      await writeSkillTree(staging, restoredFiles)
+      await swapSkillDirectory(disk.target, staging, {
+        commit: async () => {
+          await this.mutateState((draft) => {
+            const stored = draft.skills[location.stateKey]
+            if (stored !== undefined) stored.lastAudit = summarizeAudit(report)
+          })
+          if (restoredLock !== undefined) {
+            const skills = { ...lock.skills, [request.name]: restoredLock }
+            await this.writeLock(disk.root, { version: 2, skills })
+          }
+        },
+        onStaleBackup: (backup, error) => {
+          this.ctx.logger.warn(`skill-manager: stale backup ${backup}: ${messageOf(error)}`)
+        },
+      })
+      const files = await this.loadFiles(record)
+      const updated = { ...record, lastAudit: summarizeAudit(report) }
+      return { entry: entryOf(updated, this.readDocument(record, files), files, restoredLock), restored }
+    })
+  }
+
+  /**
+   * Persist the visibility and model-invocation override of one managed skill.
+   * @param request - Location of the skill and the overrides to persist.
+   * @returns The entry as it reads after the override.
+   */
+  @Remote
+  async setPolicy(request: SkillPolicyRequest): Promise<InstalledSkillEntry> {
+    const location = this.locate(request.scope, request.workspacePath, request.name)
+    this.requireRecord(location, request.name, request.scope)
+    if (location.disk !== undefined && !await pathExists(location.disk.target)) {
+      throw notFound(request.name, request.scope)
+    }
+    await this.mutateState((draft) => {
+      const stored = draft.skills[location.stateKey]
+      draft.skills[location.stateKey] = {
+        ...stored ?? { name: request.name, scope: request.scope, snapshots: [] },
+        enabled: request.enabled,
+        modelInvocable: request.modelInvocable,
+      }
+    })
+    this.announce()
+    return await this.describe(this.requireRecord(location, request.name, request.scope))
+  }
+
+  /**
+   * Remove one managed skill, its retained copies, and its lock entry.
+   * @param request - Location of the skill to remove.
+   */
+  @Remote
+  async uninstall(request: SkillUninstallRequest): Promise<void> {
+    const location = this.locate(request.scope, request.workspacePath, request.name)
+    const disk = location.disk
+    if (disk === undefined) {
+      const session = this.session.get(request.name)
+      if (session === undefined) throw notFound(request.name, request.scope)
+      session.dispose()
+      this.session.delete(request.name)
+    } else {
+      await mkdir(disk.root, { recursive: true, mode: DIRECTORY_MODE })
+      await withFileLock(disk.lockFile, async () => {
+        if (!await pathExists(disk.target)) throw notFound(request.name, request.scope)
+        await rm(disk.target, { recursive: true, force: true })
+        await rm(disk.snapshotRoot, { recursive: true, force: true })
+        const lock = await this.readLock(disk.root)
+        if (lock.skills[request.name] !== undefined) {
+          const skills = Object.fromEntries(Object.entries(lock.skills).filter(([key]) => key !== request.name))
+          await this.writeLock(disk.root, { version: 2, skills })
+        }
+      })
+    }
+    await this.mutateState((draft) => {
+      draft.skills = Object.fromEntries(Object.entries(draft.skills).filter(([key]) => key !== location.stateKey))
+    })
+    this.announce()
+  }
+
+  /** Install bounds of this service. */
+  private limits(): SkillTreeLimits {
+    return { maxFiles: this.config.maxFiles, maxSkillBytes: this.config.maxSkillBytes }
+  }
+
+  /** Validate one request location and resolve the disk paths it addresses. */
+  private locate(scope: string, workspacePath: string | undefined, name: string): ManagedLocation {
+    if (!isSkillName(name)) throw invalidRequest('name', `${JSON.stringify(name)} is not a kebab-case skill name`)
+    if (scope === 'workspace') {
+      if (workspacePath === undefined || workspacePath === '') {
+        throw invalidRequest('workspacePath', 'the workspace scope requires a workspace path')
+      }
+      const resolved = resolve(workspacePath)
+      return {
+        stateKey: skillStateKey(scope, resolved, name),
+        workspacePath: resolved,
+        disk: this.diskOf(join(resolved, '.dsh', 'skills'), name),
+      }
+    }
+    if (scope !== 'user' && scope !== 'session') {
+      throw invalidRequest('scope', `${JSON.stringify(scope)} is not a managed skill scope`)
+    }
+    if (workspacePath !== undefined) {
+      throw invalidRequest('workspacePath', `the ${scope} scope takes no workspace path`)
+    }
+    return {
+      stateKey: skillStateKey(scope, undefined, name),
+      workspacePath: undefined,
+      disk: scope === 'session' ? undefined : this.diskOf(join(this.dshHome, 'skills'), name),
+    }
+  }
+
+  /** Disk paths one skill occupies inside a scope root. */
+  private diskOf(root: string, name: string): DiskLocation {
+    return {
+      root,
+      target: join(root, name),
+      lockFile: join(root, LOCK_FILE_NAME),
+      snapshotRoot: join(root, SNAPSHOTS_DIRECTORY, name),
+    }
+  }
+
+  /** Durable record of one managed skill, or a session default that is not persisted. */
+  private requireRecord(location: ManagedLocation, name: string, scope: SkillScope): ManagedSkillRecord {
+    const stored = this.state.skills[location.stateKey]
+    if (scope === 'session') {
+      if (!this.session.has(name)) throw notFound(name, scope)
+      return stored ?? { name, scope, enabled: true, snapshots: [] }
+    }
+    if (stored === undefined) throw notFound(name, scope)
+    return stored
+  }
+
+  /** Installed files of one record. */
+  private async loadFiles(record: ManagedSkillRecord): Promise<ReadonlyMap<string, Uint8Array>> {
+    if (record.scope === 'session') {
+      const session = this.session.get(record.name)
+      if (session === undefined) throw notFound(record.name, record.scope)
+      return session.files
+    }
+    const directory = requireDirectory(record)
+    try {
+      return new Map(Object.entries(await readSkillDirectory(directory)))
+    } catch (error) {
+      if (isMissing(error)) throw notFound(record.name, record.scope)
+      throw operationFailed(`skill-unreadable: ${messageOf(error)}`)
+    }
+  }
+
+  /** Parse the installed `SKILL.md` of one record. */
+  private readDocument(record: ManagedSkillRecord, files: ReadonlyMap<string, Uint8Array>): SkillDocument {
+    const raw = files.get(SKILL_DOCUMENT)
+    if (raw === undefined) throw operationFailed('skill-document-missing')
+    try {
+      return parseSkillDocument(Buffer.from(raw).toString('utf8'), record.name)
+    } catch (error) {
+      throw operationFailed(`skill-document-invalid: ${messageOf(error)}`)
+    }
+  }
+
+  /** Complete client-safe view of one record. */
+  private async describe(record: ManagedSkillRecord): Promise<InstalledSkillEntry> {
+    const files = await this.loadFiles(record)
+    const document = this.readDocument(record, files)
+    const lock = record.scope === 'session'
+      ? undefined
+      : (await this.readLock(dirname(requireDirectory(record)))).skills[record.name]
+    return entryOf(record, document, files, lock)
+  }
+
+  /** Lock document of one scope root; a missing file is an empty lock. */
+  private async readLock(root: string): Promise<SkillsLockFile> {
+    let raw: string
+    try {
+      raw = await readFile(join(root, LOCK_FILE_NAME), 'utf8')
+    } catch (error) {
+      if (isMissing(error)) return { version: 2, skills: {} }
+      throw operationFailed(`lock-unreadable: ${messageOf(error)}`)
+    }
+    try {
+      return parseSkillsLock(raw)
+    } catch (error) {
+      throw operationFailed(`lock-invalid: ${messageOf(error)}`)
+    }
+  }
+
+  /** Replace the lock document of one scope root. */
+  private async writeLock(root: string, lock: SkillsLockFile): Promise<void> {
+    await writeFileAtomic(join(root, LOCK_FILE_NAME), stringifySkillsLock(lock), {
+      mode: FILE_MODE, dirMode: DIRECTORY_MODE,
+    })
+  }
+
+  /** Read-modify-write the durable state under its own file lock. */
+  private async mutateState<T>(mutate: (state: SkillManagerState) => T): Promise<T> {
+    await mkdir(this.stateDir, { recursive: true, mode: DIRECTORY_MODE })
+    return await withFileLock(this.stateFile, async () => {
+      const draft = readSkillManagerState(this.stateFile)
+      const result = mutate(draft)
+      await writeFileAtomic(this.stateFile, stringifySkillManagerState(draft), {
+        mode: FILE_MODE, dirMode: DIRECTORY_MODE,
+      })
+      this.state = draft
+      return result
+    })
+  }
+
+  /** Retain the pre-replacement tree of one skill, when it exists. */
+  private async snapshot(disk: DiskLocation, entry: SkillLockEntry | undefined): Promise<SkillSnapshotSummary | undefined> {
+    if (!await pathExists(disk.target)) return undefined
+    let digest: string
+    try {
+      digest = await computeSkillFolderHash(disk.target)
+    } catch (error) {
+      throw operationFailed(`snapshot-unreadable: ${messageOf(error)}`)
+    }
+    const createdAt = Date.now()
+    const id = `${createdAt}-${randomBytes(4).toString('hex')}`
+    await copySkillSnapshot(disk.target, join(disk.snapshotRoot, id))
+    return {
+      id,
+      digest,
+      createdAt,
+      ...entry?.version === undefined ? {} : { version: entry.version },
+      ...entry?.commit === undefined ? {} : { commit: entry.commit },
+      ...entry?.source === undefined ? {} : { source: entry.source },
+    }
+  }
+
+  /** Read one retained copy back into memory. */
+  private async readSnapshot(disk: DiskLocation, snapshot: SkillSnapshotSummary): Promise<ReadonlyMap<string, Uint8Array>> {
+    try {
+      return new Map(Object.entries(await readSkillDirectory(join(disk.snapshotRoot, snapshot.id))))
+    } catch (error) {
+      throw operationFailed(`snapshot-unreadable: ${messageOf(error)}`)
+    }
+  }
+
+  /** Delete the snapshot directories pruning dropped. */
+  private async dropSnapshots(disk: DiskLocation, dropped: readonly SkillSnapshotSummary[]): Promise<void> {
+    for (const snapshot of dropped) {
+      try {
+        await rm(join(disk.snapshotRoot, snapshot.id), { recursive: true, force: true })
+      } catch (error) {
+        this.ctx.logger.warn(`skill-manager: stale snapshot ${snapshot.id}: ${messageOf(error)}`)
+      }
+    }
+  }
+
+  /** Install one proposal into a user or workspace scope. */
+  private async installOnDisk(
+    request: SkillInstallFilesRequest,
+    decoded: DecodedSkillTree,
+    document: SkillDocument,
+    report: SkillAuditReport,
+    location: ManagedLocation,
+    disk: DiskLocation,
+  ): Promise<SkillInstallResult> {
+    await mkdir(disk.root, { recursive: true, mode: DIRECTORY_MODE })
+    return await withFileLock(disk.lockFile, async () => {
+      const lock = await this.readLock(disk.root)
+      const snapshot = await this.snapshot(disk, lock.skills[request.name])
+      const previous = this.state.skills[location.stateKey]
+      const pruned = pruneSnapshots(
+        [...previous?.snapshots ?? [], ...snapshot === undefined ? [] : [snapshot]],
+        this.config.maxSnapshotsPerSkill,
+      )
+      const modelInvocable = request.modelInvocable ?? previous?.modelInvocable
+      const record: ManagedSkillRecord = {
+        name: request.name,
+        scope: request.scope,
+        ...location.workspacePath === undefined ? {} : { workspacePath: location.workspacePath },
+        path: disk.target,
+        enabled: previous?.enabled ?? true,
+        ...modelInvocable === undefined ? {} : { modelInvocable },
+        snapshots: pruned.retained,
+        lastAudit: summarizeAudit(report),
+      }
+      const entry: SkillLockEntry = { ...request.lock, computedHash: report.digest, installMode: 'copy' }
+      const staging = join(disk.root, `${STAGING_PREFIX}${request.name}-${randomBytes(6).toString('hex')}`)
+      await writeSkillTree(staging, decoded.files)
+      await swapSkillDirectory(disk.target, staging, {
+        commit: async () => {
+          await this.mutateState((draft) => {
+            draft.skills[location.stateKey] = record
+          })
+          await this.writeLock(disk.root, { version: 2, skills: { ...lock.skills, [request.name]: entry } })
+        },
+        onStaleBackup: (backup, error) => {
+          this.ctx.logger.warn(`skill-manager: stale backup ${backup}: ${messageOf(error)}`)
+        },
+      })
+      await this.dropSnapshots(disk, pruned.dropped)
+      return {
+        entry: entryOf(record, document, decoded.files, entry),
+        report,
+        ...snapshot === undefined ? {} : { snapshotCreated: snapshot },
+      }
+    })
+  }
+
+  /** Install one proposal into the running session without touching disk. */
+  private installInSession(
+    request: SkillInstallFilesRequest,
+    decoded: DecodedSkillTree,
+    document: SkillDocument,
+    report: SkillAuditReport,
+  ): SkillInstallResult {
+    const skills = this.ctx.get('skills')
+    if (skills === undefined) throw operationFailed('skills-unavailable')
+    this.session.get(request.name)?.dispose()
+    const dispose = skills.register({
+      name: document.name,
+      description: document.description,
+      ...document.whenToUse === undefined ? {} : { whenToUse: document.whenToUse },
+      invocation: {
+        modelInvocable: request.modelInvocable ?? document.invocation.modelInvocable,
+        userInvocable: document.invocation.userInvocable,
+      },
+      source: SESSION_SOURCE,
+      provider: SESSION_PROVIDER,
+      content: document.body,
+    })
+    this.session.set(request.name, { files: decoded.files, document, dispose })
+    const record: ManagedSkillRecord = {
+      name: request.name,
+      scope: 'session',
+      enabled: true,
+      ...request.modelInvocable === undefined ? {} : { modelInvocable: request.modelInvocable },
+      snapshots: [],
+      lastAudit: summarizeAudit(report),
+    }
+    return { entry: entryOf(record, document, decoded.files, undefined), report }
+  }
+
+  /** Policy decision this service contributes for one resolved skill. */
+  private evaluatePolicy(skill: SkillSummary): SkillPolicyDecision | undefined {
+    for (const record of Object.values(this.state.skills)) {
+      if (record.name !== skill.name || !policyApplies(record, skill)) continue
+      return {
+        enabled: record.enabled,
+        ...record.modelInvocable === undefined ? {} : { modelInvocable: record.modelInvocable },
+      }
+    }
+    return undefined
+  }
+
+  /** Re-evaluate every policy and notify listeners that managed skills changed. */
+  private announce(): void {
+    this.ctx.get('skills')?.invalidatePolicies()
+    this.ctx.emit('skill-manager/changed')
+  }
+}

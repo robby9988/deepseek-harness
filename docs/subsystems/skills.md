@@ -285,6 +285,71 @@ Host service backing `ctx.remote.skills` without activating a cold Agent.
 
 Source: [`packages/api/session-controller/src/skill-catalog.ts`](../../packages/api/session-controller/src/skill-catalog.ts)
 
+<a id="ctxskillmanager--skillmanager"></a>
+
+### `ctx.skillManager` — `SkillManager`
+
+Host service that installs, verifies, toggles, and rolls back managed skills.
+
+```ts cordis-catalog
+/**
+ * Every managed skill the caller may see, sorted by name.
+ * @param request - Workspace whose workspace-scoped skills are included.
+ * @returns One entry per managed skill; a skill whose directory or document cannot be read is skipped.
+ */
+@Remote async list(request: ManagedSkillListRequest): Promise<InstalledSkillEntry[]>
+
+/**
+ * Install one proposed skill tree into its scope.
+ * @param request - Proposed files, lock metadata, and the acknowledged audit digest for a risky tree.
+ * @returns The installed entry, the audit report that admitted it, and the retained copy a replacement created.
+ */
+@Remote async install(request: SkillInstallFilesRequest): Promise<SkillInstallResult>
+
+/**
+ * Compare one proposal against the installed tree without writing anything.
+ * @param request - Installed skill to compare against and the proposed files.
+ * @returns One diff per path in either tree, sorted by path; binary and oversized files carry no text.
+ */
+@Remote async previewDiff(request: SkillDiffRequest): Promise<SkillFileDiff[]>
+
+/**
+ * Bounded text view of one installed file.
+ * @param request - Installed skill and the file's skill-relative path.
+ * @returns The file's size and binary flag, plus its text when it is text within `maxPreviewFileBytes`.
+ */
+@Remote async previewFile(request: SkillFilePreviewRequest): Promise<SkillFilePreview>
+
+/**
+ * Re-audit the installed tree and compare its digest with the lock entry.
+ * @param request - Location of the installed skill.
+ * @returns The live audit report, the locked hash when one exists, and whether the tree no longer matches it.
+ */
+@Remote async auditInstalled(request: SkillLocationRequest): Promise<InstalledSkillAuditResult>
+
+/**
+ * Restore a retained pre-replacement copy.
+ * @param request - Location of the skill and the snapshot to restore; omitted selects the newest.
+ * @returns The restored entry and the snapshot it came from.
+ */
+@Remote async rollback(request: SkillRollbackRequest): Promise<SkillRollbackResult>
+
+/**
+ * Persist the visibility and model-invocation override of one managed skill.
+ * @param request - Location of the skill and the overrides to persist.
+ * @returns The entry as it reads after the override.
+ */
+@Remote async setPolicy(request: SkillPolicyRequest): Promise<InstalledSkillEntry>
+
+/**
+ * Remove one managed skill, its retained copies, and its lock entry.
+ * @param request - Location of the skill to remove.
+ */
+@Remote async uninstall(request: SkillUninstallRequest): Promise<void>
+```
+
+Source: [`packages/skill/skill-manager/src/index.ts`](../../packages/skill/skill-manager/src/index.ts)
+
 <a id="ctxskills--skillregistry"></a>
 
 ### `ctx.skills` — `SkillRegistry`
@@ -394,6 +459,28 @@ register(registration: UpstreamSkillsRegistration): UpstreamSkillsHandle
 ```
 
 Source: [`packages/connector/upstream-skills/src/index.ts`](../../packages/connector/upstream-skills/src/index.ts)
+
+<a id="skill-manager-events"></a>
+
+### `skill-manager/*` events
+
+<a id="skill-managerchanged--emit"></a>
+
+#### `skill-manager/changed` — emit
+
+An installed skill, its lock entry, its snapshots, or its policy override changed. The notification carries no diff; consumers refetch the entries they display.
+
+```ts cordis-catalog
+/**
+ * An installed skill, its lock entry, its snapshots, or its policy override
+ * changed. The notification carries no diff; consumers refetch the entries
+ * they display.
+ * @mode emit
+ */
+'skill-manager/changed'(): void
+```
+
+Source: [`packages/skill/skill-manager/src/types.ts`](../../packages/skill/skill-manager/src/types.ts)
 
 <a id="skills-events"></a>
 

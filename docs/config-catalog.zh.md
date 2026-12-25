@@ -4068,7 +4068,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-skill`
 
-- `source`: [`packages/skill/skill/src/index.ts:281`](../packages/skill/skill/src/index.ts)
+- `source`: [`packages/skill/skill/src/index.ts:299`](../packages/skill/skill/src/index.ts)
 
 ```ts config-catalog
 /** Skill registry configuration. */
@@ -4117,6 +4117,32 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-filesystem -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-skill-manager -->
+<a id="deepseek-aidsh-skill-manager"></a>
+
+## `@deepseek-ai/dsh-skill-manager`
+
+- `source`: [`packages/skill/skill-manager/src/index.ts:71`](../packages/skill/skill-manager/src/index.ts)
+
+```ts config-catalog
+/** Configuration of the skill manager service. */
+export interface Config {
+  /** DSH home override; omission resolves `DSH_HOME` or `~/.dsh`. */
+  readonly dshHome?: string
+  /** Absolute directory of the durable sidecar state; omission uses `<dshHome>/cache/skill-manager`. */
+  readonly stateDir?: string
+  /** Largest accepted skill tree in bytes. */
+  readonly maxSkillBytes: number
+  /** Largest accepted file count of one skill tree. */
+  readonly maxFiles: number
+  /** Retained pre-replacement copies per skill. */
+  readonly maxSnapshotsPerSkill: number
+  /** Largest text file rendered by previews and diffs. */
+  readonly maxPreviewFileBytes: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-manager -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-skill-office -->
 <a id="deepseek-aidsh-skill-office"></a>
@@ -6321,6 +6347,7 @@ export interface Config {
 | `@deepseek-ai/dsh-session-format-v3-to-v4` | — | [`packages/session/session-format-v3-to-v4/src/index.ts`](../packages/session/session-format-v3-to-v4/src/index.ts) |
 | `@deepseek-ai/dsh-session-snapshot` | — | [`packages/test-support/session-snapshot/src/index.ts`](../packages/test-support/session-snapshot/src/index.ts) |
 | `@deepseek-ai/dsh-session-title-llm` | — | [`packages/session/session-title-llm/src/index.ts`](../packages/session/session-title-llm/src/index.ts) |
+| `@deepseek-ai/dsh-skill-audit` | — | [`packages/skill/skill-audit/src/index.ts`](../packages/skill/skill-audit/src/index.ts) |
 | `@deepseek-ai/dsh-ssh-helper-runtime` | — | [`packages/ssh/ssh-helper-runtime/src/index.ts`](../packages/ssh/ssh-helper-runtime/src/index.ts) |
 | `@deepseek-ai/dsh-timeout` | — | [`packages/util/timeout/src/index.ts`](../packages/util/timeout/src/index.ts) |
 | `@deepseek-ai/dsh-tool-testkit` | — | [`packages/test-support/tool-testkit/src/index.ts`](../packages/test-support/tool-testkit/src/index.ts) |

@@ -1,9 +1,9 @@
 ---
 description: "Deterministic static security auditor, version 2 skill tree hashing, and the skills-lock.json version 2 codec for DSH skill installers."
-kind: "package-library"
+kind: "package-reference"
 ---
 
-# dsh-skill-audit
+# @deepseek-ai/dsh-skill-audit
 
 English | [中文](README.zh.md)
 

@@ -1,9 +1,9 @@
 ---
 description: "面向 DSH skill 安装器的确定性静态安全审计、版本 2 skill 树哈希与 skills-lock.json 版本 2 编解码。"
-kind: "package-library"
+kind: "package-reference"
 ---
 
-# dsh-skill-audit
+# @deepseek-ai/dsh-skill-audit
 
 [English](README.md) | 中文
 

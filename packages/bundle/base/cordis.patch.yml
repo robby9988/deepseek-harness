@@ -285,6 +285,9 @@
     - id: tool-skill
       name: '@deepseek-ai/dsh-tool-skill'
 
+    - id: skill-manager
+      name: '@deepseek-ai/dsh-skill-manager'
+
     # CLI app plugins register their entry skill and its pinned upstream files
     # with this Service, which downloads nothing until one registers.
     - id: upstream-skills

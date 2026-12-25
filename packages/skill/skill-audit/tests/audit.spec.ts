@@ -71,7 +71,7 @@ it.each(['ps1', 'bat', 'cmd', 'sh', 'bash', 'zsh', 'py', 'js', 'mjs', 'cjs', 'ts
       blockedBinaries: [],
     })
     expect(report.findings).toEqual([
-      { severity: 'warn', ruleId: 'companion-script', file: path, line: 1, excerpt: '', summary: expect.any(String) },
+      { severity: 'warn', ruleId: 'companion-script', file: path, line: 1, excerpt: '', summary: expect.any(String) as string },
     ])
   },
 )

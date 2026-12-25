@@ -111,6 +111,9 @@
       "path": "../../boot/plugin-market"
     },
     {
+      "path": "../../skill/skill-manager"
+    },
+    {
       "path": "../../document/office-kit"
     },
     {

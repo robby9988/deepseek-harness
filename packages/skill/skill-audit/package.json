@@ -2,7 +2,9 @@
   "name": "@deepseek-ai/dsh-skill-audit",
   "description": "Deterministic static security auditor, v2 directory hash engine, and skills-lock v2 codec for skills",
   "version": "0.2.3-alpha.3",
-  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/deepseek-ai/deepseek-harness.git",

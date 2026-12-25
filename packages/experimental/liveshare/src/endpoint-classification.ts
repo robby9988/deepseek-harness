@@ -178,6 +178,14 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'pluginMarket/readEntryDetail': 'owner-only', // owner plugin market
   'pluginMarket/search': 'owner-only', // owner plugin market
   'pluginMarket/setIndexes': 'owner-only', // owner plugin market
+  'skillManager/auditInstalled': 'owner-only', // owner skill management
+  'skillManager/install': 'owner-only', // owner skill management
+  'skillManager/list': 'owner-only', // owner skill management
+  'skillManager/previewDiff': 'owner-only', // owner skill management
+  'skillManager/previewFile': 'owner-only', // owner skill management
+  'skillManager/rollback': 'owner-only', // owner skill management
+  'skillManager/setPolicy': 'owner-only', // owner skill management
+  'skillManager/uninstall': 'owner-only', // owner skill management
   'pluginRegistryProbe/fastest': 'owner-only', // owner plugin registry probe
   'connectorAccounts/cancel': 'owner-only', // owner connector accounts on the Plugins page
   'connectorAccounts/start': 'owner-only', // owner connector accounts on the Plugins page

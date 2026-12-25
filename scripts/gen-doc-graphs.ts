@@ -703,6 +703,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies.',
   },
   {
+    key: 'skillManager',
+    pkg: 'skill-manager',
+    title: 'Managed skill lifecycle',
+    mode: 'core',
+    note: 'Audits, installs, versions, and rolls back the skill trees it manages in user, workspace, and session scope; its skills policy decides whether a managed skill reaches the registry.',
+  },
+  {
     key: 'upstreamSkills',
     pkg: 'upstream-skills',
     title: 'Upstream skills of CLI app plugins',

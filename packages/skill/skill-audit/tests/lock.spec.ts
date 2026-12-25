@@ -69,7 +69,7 @@ it('rejects invalid JSON with the parser failure as its cause', () => {
     parseSkillsLock('{')
   } catch (error) {
     expect(error).toBeInstanceOf(SkillAuditError)
-    expect(error).toMatchObject({ code: 'SKILL_AUDIT_INVALID_LOCK', cause: expect.any(SyntaxError) })
+    expect(error).toMatchObject({ code: 'SKILL_AUDIT_INVALID_LOCK', cause: expect.any(SyntaxError) as Error })
   }
 })
 
@@ -195,7 +195,8 @@ it('sorts keys by the order the comparison a < b defines', () => {
     },
   } as SkillsLockFile
 
-  expect(Object.keys(JSON.parse(stringifySkillsLock(lock)).skills)).toEqual(['B', 'a', 'b', '\u{1D49C}', '\uFF3A'])
+  const parsed = JSON.parse(stringifySkillsLock(lock)) as { skills: Record<string, unknown> }
+  expect(Object.keys(parsed.skills)).toEqual(['B', 'a', 'b', '\u{1D49C}', '\uFF3A'])
 })
 
 it('round-trips a lock file through the canonical form', () => {
