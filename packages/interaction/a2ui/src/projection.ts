@@ -5,9 +5,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionLogOffset as SessionLogOffsetType } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
-import { applyA2UIDataPatches } from '@deepseek-ai/dsh-util-a2ui-protocol'
+import { applyA2UIDataPatches, BUILTIN_A2UI_FUNCTIONS } from '@deepseek-ai/dsh-util-a2ui-protocol'
 import type {
-  A2UIAction, A2UICheckRule, A2UIComponentId, A2UIDynamicValue, A2UIFlatComponent, A2UISurfaceId,
+  A2UIAction, A2UICheckRule, A2UIComponentId, A2UIDynamicValue, A2UIFlatComponent, A2UIFunctionName, A2UISurfaceId,
 } from '@deepseek-ai/dsh-util-a2ui-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ContentBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -24,33 +24,70 @@ const jsonSchema: z.ZodType<JsonValue> = z.lazy(() => z.union([
   z.string(), z.number(), z.boolean(), z.null(), z.array(jsonSchema), z.record(z.string(), jsonSchema),
 ]))
 
+/** One built-in function name accepted by a restored checkpoint. */
+const functionNameSchema: z.ZodType<A2UIFunctionName> = z.string().refine(
+  (name): name is A2UIFunctionName => BUILTIN_A2UI_FUNCTIONS.has(name as A2UIFunctionName),
+  { message: 'expected a built-in A2UI function name' },
+)
+
+/** One declarative expression accepted by a restored checkpoint. */
+const dynamicValueSchema: z.ZodType<A2UIDynamicValue> = z.lazy(() => z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.object({ path: z.string() }).strict(),
+  z.object({ call: functionNameSchema, args: z.array(dynamicValueSchema) }).strict(),
+]))
+
 /** One validation rule of a restored component, narrowed to the protocol's rule type. */
 const checkSchema: z.ZodType<A2UICheckRule> = z.object({
-  condition: z.unknown(),
+  condition: dynamicValueSchema,
   message: z.string(),
   severity: z.union([z.literal('error'), z.literal('warning')]).optional(),
 }).strict().transform(check => ({
-  condition: check.condition as A2UIDynamicValue,
+  condition: check.condition,
   message: check.message,
   ...check.severity === undefined ? {} : { severity: check.severity },
 }))
+
+/** One action accepted by a restored checkpoint. */
+const actionSchema: z.ZodType<A2UIAction> = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('setData'),
+    patches: z.array(z.object({ path: z.string(), value: dynamicValueSchema }).strict()),
+  }).strict(),
+  z.object({
+    kind: z.literal('event'),
+    name: z.string().min(1),
+    context: z.record(z.string(), dynamicValueSchema).optional(),
+    includePaths: z.array(z.string()).optional(),
+    confirm: z.object({ title: z.string(), message: z.string() }).strict().optional(),
+  }).strict().transform(action => ({
+    kind: action.kind,
+    name: action.name,
+    ...action.context === undefined ? {} : { context: action.context },
+    ...action.includePaths === undefined ? {} : { includePaths: action.includePaths },
+    ...action.confirm === undefined ? {} : { confirm: action.confirm },
+  })),
+])
 
 /** One restored component, narrowed to the protocol's compiled component type. */
 const componentSchema: z.ZodType<A2UIFlatComponent> = z.object({
   id: z.string().min(1),
   type: z.string(),
   props: z.record(z.string(), jsonSchema).optional(),
-  visible: z.unknown().optional(),
+  visible: dynamicValueSchema.optional(),
   checks: z.array(checkSchema).optional(),
-  action: z.unknown().optional(),
+  action: actionSchema.optional(),
   children: z.array(z.string().min(1)).optional(),
 }).strict().transform(component => ({
   id: brandString<A2UIComponentId>(component.id),
   type: component.type,
   ...component.props === undefined ? {} : { props: component.props },
-  ...component.visible === undefined ? {} : { visible: component.visible as A2UIDynamicValue },
+  ...component.visible === undefined ? {} : { visible: component.visible },
   ...component.checks === undefined ? {} : { checks: component.checks },
-  ...component.action === undefined ? {} : { action: component.action as A2UIAction },
+  ...component.action === undefined ? {} : { action: component.action },
   ...component.children === undefined
     ? {}
     : { children: component.children.map(child => brandString<A2UIComponentId>(child)) },
@@ -250,7 +287,10 @@ function updatedSurface(current: A2UIProjectedSurface, data: A2UISurfaceUpdateEv
     const patched = applyA2UIDataPatches(dataModel, data.dataPatches)
     if (patched.ok) dataModel = patched.dataModel
   }
-  const callId = data.callId ?? current.callId
+  const callId = current.status === 'awaiting_action'
+    ? (current.callId ?? data.callId)
+    : (data.callId ?? current.callId)
+  const lastAction = data.lastAction ?? current.lastAction
   return {
     surfaceId: current.surfaceId,
     catalogId: current.catalogId,
@@ -264,7 +304,7 @@ function updatedSurface(current: A2UIProjectedSurface, data: A2UISurfaceUpdateEv
     step: data.step,
     ...(callId === undefined ? {} : { callId }),
     revision: current.revision + 1,
-    ...(current.lastAction === undefined ? {} : { lastAction: current.lastAction }),
+    ...(lastAction === undefined ? {} : { lastAction }),
   }
 }
 

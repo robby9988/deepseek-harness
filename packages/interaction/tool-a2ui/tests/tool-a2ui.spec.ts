@@ -14,7 +14,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import type { A2UISurfaceId } from '@deepseek-ai/dsh-util-a2ui-protocol'
 import * as toolA2ui from '../src/index.ts'
 
-const tree = { type: 'Column', children: [{ type: 'Text' }] }
+const tree = { type: 'Column', children: [{ type: 'Button', action: { kind: 'event', name: 'submit' } }] }
 const flat = { root: 'r0', components: [{ id: 'r0', type: 'Column' }] }
 
 function surfaceIdOf(id: string): A2UISurfaceId {
@@ -178,6 +178,13 @@ describe('render_ui', () => {
     expect(result.error?.info).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
   })
 
+  it('registers the prompt section distinguishing render_ui from ask_user_question', async () => {
+    const ctx = await setup()
+    const assembled = await ctx.systemPrompt.assemble({})
+    const sections = assembled.sections ?? []
+    expect(sections.some(section => section.name === 'tool:a2ui' && section.text.includes('ask_user_question'))).toBe(true)
+  })
+
   it('returns the dispatched action when the user acts inside the wait', async () => {
     const ctx = await setup()
     const agent = await liveAgent(ctx, 'root')
@@ -193,7 +200,7 @@ describe('render_ui', () => {
       expect(ctx.a2ui.getSurface(agent.session, surfaceIdOf('panel'))?.status).toBe('awaiting_action')
     })
     ctx.a2ui.dispatchAction(agent, {
-      surfaceId: surfaceIdOf('panel'), actionName: 'submit', sourceComponentId: 'n0',
+      surfaceId: surfaceIdOf('panel'), actionName: 'submit', sourceComponentId: 'n1',
       context: { attempt: 1 }, dataPatches: [{ path: '/draft', value: 'typed' }],
     })
 
@@ -203,7 +210,7 @@ describe('render_ui', () => {
       value: {
         status: 'action', surfaceId: 'panel', placement: 'inline', componentCount: 2,
         action: {
-          surfaceId: 'panel', actionName: 'submit', sourceComponentId: 'n0',
+          surfaceId: 'panel', actionName: 'submit', sourceComponentId: 'n1',
           context: { attempt: 1 }, dataPatches: [{ path: '/draft', value: 'typed' }],
         },
       },
@@ -226,7 +233,7 @@ describe('render_ui', () => {
       expect(ctx.a2ui.getSurface(agent.session, surfaceIdOf('panel'))?.status).toBe('awaiting_action')
     })
     ctx.a2ui.dispatchAction(agent, {
-      surfaceId: surfaceIdOf('panel'), actionName: 'submit', sourceComponentId: 'n0',
+      surfaceId: surfaceIdOf('panel'), actionName: 'submit', sourceComponentId: 'n1',
     })
 
     expect((await waiting)).toMatchObject({ isError: false, value: { status: 'action' } })
@@ -453,33 +460,26 @@ describe('update_ui', () => {
     expect(result.error?.info).toEqual({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' })
   })
 
-  it('fails when the updated surface is no longer retained', async () => {
+  it('uses updateSurface return value directly without a second getSurface read', async () => {
     const ctx = await setup()
     const agent = await liveAgent(ctx, 'root')
     await executeToolFixture(ctx, {
       signal: new AbortController().signal,
-      callId: callId('call-create-gone'),
+      callId: callId('call-create-direct'),
       name: 'render_ui',
       arguments: { surfaceId: 'panel', title: 'Panel', tree },
       agent,
     })
-    const read = ctx.a2ui.getSurface.bind(ctx.a2ui)
-    let reads = 0
-    ctx.a2ui.getSurface = (session, surfaceId) => {
-      reads += 1
-      return reads === 1 ? read(session, surfaceId) : undefined
-    }
-
+    const spy = vi.spyOn(ctx.a2ui, 'getSurface')
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal,
-      callId: callId('call-update-gone'),
+      callId: callId('call-update-direct'),
       name: 'update_ui',
       arguments: { surfaceId: 'panel', title: 'Renamed' },
       agent,
     })
-
-    ctx.a2ui.getSurface = read
-    expect(result.isError).toBe(true)
-    expect(result.error?.info).toEqual({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' })
+    expect(result).toMatchObject({ isError: false, value: { status: 'updated', revision: 2, componentCount: 2 } })
+    // Only the internal requireSurface() lookup runs; update_ui itself does not call getSurface() again.
+    expect(spy).toHaveBeenCalledTimes(1)
   })
 })

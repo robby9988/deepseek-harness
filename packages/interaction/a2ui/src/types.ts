@@ -149,6 +149,8 @@ export interface A2UISurfaceUpdateEvent {
   readonly dataPatches?: readonly A2UIDataPatch[]
   /** Replacement data model. */
   readonly replaceDataModel?: Readonly<Record<string, JsonValue>>
+  /** Most recent user action recorded alongside this update (for foreground waits). */
+  readonly lastAction?: A2UIActionRecord
 }
 
 /** Payload of the `a2ui/delete` event. */

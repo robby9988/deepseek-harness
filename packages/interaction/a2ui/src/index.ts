@@ -22,6 +22,7 @@ import {
   applyA2UIDataPatches,
   applyA2UISurfaceUpdate,
   compileA2UISurface,
+  getJsonPointer,
   type A2UICatalogDescriptor,
   type A2UICompileLimits,
   type A2UICompileOptions,
@@ -40,6 +41,10 @@ import type {
   A2UISurfaceDeleteEvent,
   A2UISurfaceUpdateEvent,
 } from './types.ts'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+
+/** Most serialized data-model bytes included in a steered action message when no `includePaths` are declared. */
+const MAX_STEERED_DATA_BYTES = 4096
 
 export type {
   A2UIActionRecord, A2UIDispatchActionInput, A2UIDispatchActionResult, A2UIProjectedSurface,
@@ -127,12 +132,12 @@ function compiledOf(surface: A2UIProjectedSurface): A2UICompiledSurface {
 /** `ctx.a2ui`: the surface catalog registry, the surface projection, and the surface writes. */
 export class A2UIService extends TypertRemoteService {
   static Config = z.object({
-    maxComponents: z.number().default(DEFAULT_A2UI_LIMITS.maxComponents),
-    maxDepth: z.number().default(DEFAULT_A2UI_LIMITS.maxDepth),
-    maxDataBytes: z.number().default(DEFAULT_A2UI_LIMITS.maxDataBytes),
-    maxExpressionDepth: z.number().default(DEFAULT_A2UI_LIMITS.maxExpressionDepth),
-    maxSurfacesPerSession: z.number().default(64),
-    defaultWaitTimeoutSeconds: z.number().default(120),
+    maxComponents: z.number().step(1).min(1).default(DEFAULT_A2UI_LIMITS.maxComponents),
+    maxDepth: z.number().step(1).min(1).default(DEFAULT_A2UI_LIMITS.maxDepth),
+    maxDataBytes: z.number().step(1).min(1).default(DEFAULT_A2UI_LIMITS.maxDataBytes),
+    maxExpressionDepth: z.number().step(1).min(0).default(DEFAULT_A2UI_LIMITS.maxExpressionDepth),
+    maxSurfacesPerSession: z.number().step(1).min(1).default(64),
+    defaultWaitTimeoutSeconds: z.number().step(1).min(1).default(120),
   })
 
   private a2uiProjectionHandle: ProjectionHandle<A2UIProjectionState> | undefined
@@ -285,12 +290,15 @@ export class A2UIService extends TypertRemoteService {
       throw new A2UIError('the surface is not valid', 'INVALID_SURFACE', compiled.issues)
     }
     const retained = this.listSurfaces(agent.session)
-    if (retained.length >= this.maxSurfacesPerSession
-      && !retained.some(surface => surface.surfaceId === compiled.surface.surfaceId)) {
+    const activeCount = retained.filter(surface => surface.status !== 'closed').length
+    const existing = retained.find(surface => surface.surfaceId === compiled.surface.surfaceId)
+    if (activeCount >= this.maxSurfacesPerSession
+      && (existing === undefined || existing.status === 'closed')) {
       throw new A2UIError(
-        `this Session already retains ${String(this.maxSurfacesPerSession)} surfaces`,
+        `this Session already retains ${String(this.maxSurfacesPerSession)} active surfaces`,
         'SURFACE_LIMIT')
     }
+    this.waits.get(agent)?.get(compiled.surface.surfaceId)?.settle({ status: 'pending' })
     const event: A2UISurfaceCreateEvent = {
       surfaceId: compiled.surface.surfaceId,
       turn: position.turn,
@@ -323,7 +331,7 @@ export class A2UIService extends TypertRemoteService {
     surfaceId: A2UISurfaceId,
     update: A2UISurfaceUpdateInput,
     options: { callId?: ToolCallId } = {},
-  ): A2UICompiledSurface {
+  ): A2UICompiledSurface & { readonly revision: number } {
     const agents = this.assertLiveRoot(agent)
     const position = this.assertOpenTurn(agents, agent)
     const current = this.requireSurface(agent.session, surfaceId)
@@ -338,16 +346,18 @@ export class A2UIService extends TypertRemoteService {
       ...(options.callId === undefined ? {} : { callId: options.callId }),
       ...(update.title === undefined ? {} : { title: update.title }),
       ...(update.placement === undefined ? {} : { placement: update.placement }),
-      ...(update.tree === undefined && update.components === undefined ? {} : {
-        root: updated.surface.root,
-        components: updated.surface.components,
-        replaceComponents: true,
-      }),
+      ...(update.tree === undefined && update.components === undefined
+        ? (update.root === undefined ? {} : { root: updated.surface.root })
+        : {
+          root: updated.surface.root,
+          components: updated.surface.components,
+          replaceComponents: true,
+        }),
       ...(update.dataPatches === undefined ? {} : { dataPatches: update.dataPatches }),
       ...(update.replaceDataModel === undefined ? {} : { replaceDataModel: update.replaceDataModel }),
     }
     agent.session.append('a2ui/update', event)
-    return updated.surface
+    return { ...updated.surface, revision: current.revision + 1 }
   }
 
   /**
@@ -442,9 +452,29 @@ export class A2UIService extends TypertRemoteService {
     const surface = this.getSurface(agent.session, input.surfaceId)
     if (surface === undefined) return { accepted: false, reason: 'not_found' }
     if (surface.status === 'closed') return { accepted: false, reason: 'closed' }
+    const component = surface.components.find(entry => entry.id === input.sourceComponentId)
+    if (component === undefined || component.action?.kind !== 'event' || component.action.name !== input.actionName) {
+      throw new A2UIError('the action does not match a declared event action on this surface', 'INVALID_ACTION', [{
+        path: 'actionName',
+        code: 'UNKNOWN_ACTION',
+        message: `${JSON.stringify(input.actionName)} is not declared on component ${JSON.stringify(input.sourceComponentId)}`,
+      }])
+    }
+    if (input.context !== undefined) {
+      const contextBytes = Buffer.byteLength(JSON.stringify(input.context), 'utf8')
+      if (contextBytes > this.limits.maxDataBytes) {
+        throw new A2UIError('the action context exceeds the configured byte bound', 'INVALID_ACTION', [{
+          path: 'context',
+          code: 'MAX_DATA_BYTES_EXCEEDED',
+          message: `the action context serializes to ${String(contextBytes)} bytes, above the ${String(this.limits.maxDataBytes)} byte limit`,
+        }])
+      }
+    }
     let dataModel = surface.dataModel
-    if (input.dataPatches !== undefined && input.dataPatches.length > 0) {
-      const patched = applyA2UIDataPatches(dataModel, input.dataPatches)
+    const dataPatches = input.dataPatches
+    const hasPatches = dataPatches !== undefined && dataPatches.length > 0
+    if (hasPatches) {
+      const patched = applyA2UIDataPatches(dataModel, dataPatches)
       if (!patched.ok) {
         throw new A2UIError('the action carries data-model edits this surface cannot accept', 'INVALID_PATCHES', patched.issues)
       }
@@ -457,18 +487,64 @@ export class A2UIService extends TypertRemoteService {
         }])
       }
       dataModel = patched.dataModel
+    }
+    const wait = this.waits.get(agent)?.get(input.surfaceId)
+    if (wait !== undefined) {
       const position = this.positionOf(agent.session)
       agent.session.append('a2ui/update', {
         surfaceId: input.surfaceId,
         turn: position.turn,
         step: position.step,
-        dataPatches: input.dataPatches,
+        ...(hasPatches ? { dataPatches } : {}),
+        lastAction: {
+          actionName: input.actionName,
+          sourceComponentId: input.sourceComponentId,
+          context: input.context ?? {},
+          time: Date.now(),
+        },
       })
-    }
-    const wait = this.waits.get(agent)?.get(input.surfaceId)
-    if (wait !== undefined) {
       wait.settle({ status: 'resolved', action: input })
       return { accepted: true, delivery: 'resolved_wait' }
+    }
+    if (hasPatches) {
+      const position = this.positionOf(agent.session)
+      agent.session.append('a2ui/update', {
+        surfaceId: input.surfaceId,
+        turn: position.turn,
+        step: position.step,
+        dataPatches,
+      })
+    }
+    const declaredIncludePaths = component.action.includePaths
+    const payload: Record<string, JsonValue> = {
+      kind: 'a2ui_user_action',
+      surfaceId: input.surfaceId,
+      actionName: input.actionName,
+      sourceComponentId: input.sourceComponentId,
+      context: input.context ?? {},
+      ...(hasPatches
+        ? {
+          patches: dataPatches.map(patch => ('remove' in patch
+            ? { path: patch.path, remove: true }
+            : { path: patch.path, value: patch.value })),
+        }
+        : {}),
+    }
+    if (declaredIncludePaths !== undefined) {
+      const included: Record<string, JsonValue> = {}
+      for (const pointer of declaredIncludePaths) {
+        const value = getJsonPointer(dataModel, pointer)
+        if (value !== undefined) {
+          Object.defineProperty(included, pointer, { value, enumerable: true, writable: true, configurable: true })
+        }
+      }
+      payload['includePaths'] = [...declaredIncludePaths]
+      payload['includedData'] = included
+    } else if (Buffer.byteLength(JSON.stringify(dataModel), 'utf8') <= MAX_STEERED_DATA_BYTES) {
+      payload['dataModel'] = dataModel
+    } else {
+      payload['dataModelTruncated'] = true
+      payload['dataModelKeys'] = Object.keys(dataModel)
     }
     const message = createUserMessage({
       source: {
@@ -480,14 +556,7 @@ export class A2UIService extends TypertRemoteService {
       },
       content: [{
         type: 'text',
-        text: JSON.stringify({
-          kind: 'a2ui_user_action',
-          surfaceId: input.surfaceId,
-          actionName: input.actionName,
-          sourceComponentId: input.sourceComponentId,
-          context: input.context ?? {},
-          dataModel,
-        }),
+        text: JSON.stringify(payload),
       }],
     })
     agent.steer(message)

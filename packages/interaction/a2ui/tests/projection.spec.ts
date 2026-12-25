@@ -171,6 +171,63 @@ describe('applyA2UISurfaceEvent', () => {
     expect(updated.surfaces[0]?.lastAction?.actionName).toBe('submit')
   })
 
+  it('preserves a waiting callId when an update arrives during awaiting_action', () => {
+    const waiting = applyA2UISurfaceEvent(empty, created(0, 'one', true, 'render_call'))
+    const updated = applyA2UISurfaceEvent(waiting, event(1, 'a2ui/update', {
+      surfaceId: brandString<A2UISurfaceId>('one'), turn: 1, step: 2, callId: brandString<ToolCallId>('update_call'), title: 'Updated',
+    }))
+    expect(updated.surfaces[0]?.callId).toBe('render_call')
+    const afterUpdateResult = applyA2UISurfaceEvent(updated, toolResult(2, 'update_call'))
+    expect(afterUpdateResult.surfaces[0]?.status).toBe('awaiting_action')
+    const afterRenderResult = applyA2UISurfaceEvent(afterUpdateResult, toolResult(3, 'render_call'))
+    expect(afterRenderResult.surfaces[0]?.status).toBe('active')
+  })
+
+  it('records lastAction carried directly by an a2ui/update event', () => {
+    const waiting = applyA2UISurfaceEvent(empty, created(0, 'one', true, 'render_call'))
+    const updated = applyA2UISurfaceEvent(waiting, event(1, 'a2ui/update', {
+      surfaceId: brandString<A2UISurfaceId>('one'),
+      turn: 1,
+      step: 2,
+      lastAction: { actionName: 'submit', sourceComponentId: 'root', context: { ok: true }, time: 42 },
+    }))
+    expect(updated.surfaces[0]?.lastAction).toEqual({
+      actionName: 'submit', sourceComponentId: 'root', context: { ok: true }, time: 42,
+    })
+  })
+
+  it('sets callId on an awaiting surface that had none and rejects invalid action schemas', () => {
+    const waiting = applyA2UISurfaceEvent(empty, created(0, 'one', true))
+    const updated = applyA2UISurfaceEvent(waiting, event(1, 'a2ui/update', {
+      surfaceId: brandString<A2UISurfaceId>('one'), turn: 1, step: 2, callId: brandString<ToolCallId>('late_call'),
+    }))
+    expect(updated.surfaces[0]?.callId).toBe('late_call')
+    expect(() => a2uiSurfaceProjectionDefinition.stateSchema.parse({
+      inheritedEventCount: 0,
+      turn: 1,
+      step: 1,
+      surfaces: {
+        surfaces: [{
+          surfaceId: 'one',
+          catalogId: 'dsh.a2ui.v1',
+          title: 'Title',
+          placement: 'inline',
+          root: 'root',
+          components: [{
+            id: 'root',
+            type: 'Button',
+            visible: { call: 'notAFunction', args: [] },
+          }],
+          dataModel: {},
+          status: 'active',
+          turn: 1,
+          step: 1,
+          revision: 1,
+        }],
+      },
+    })).toThrow()
+  })
+
   it('ignores messages that carry no usable action', () => {
     const view = applyA2UISurfaceEvent(empty, created(0, 'one'))
     expect(applyA2UISurfaceEvent(view, event(1, 'user/message', createUserMessage({
@@ -297,10 +354,10 @@ describe('a2uiSurfaceProjectionDefinition', () => {
                 { condition: true, message: 'warn', severity: 'warning' },
                 { condition: false, message: 'error' },
               ],
-              action: { kind: 'event', name: 'go' },
+              action: { kind: 'event', name: 'go', context: { x: 1 }, includePaths: ['/a'], confirm: { title: 't', message: 'm' } },
               children: ['leaf'],
             },
-            { id: 'leaf', type: 'Text' },
+            { id: 'leaf', type: 'Text', action: { kind: 'event', name: 'bare' } },
           ],
           dataModel: { a: 1 },
           status: 'active',
@@ -326,10 +383,10 @@ describe('a2uiSurfaceProjectionDefinition', () => {
         { condition: true, message: 'warn', severity: 'warning' },
         { condition: false, message: 'error' },
       ],
-      action: { kind: 'event', name: 'go' },
+      action: { kind: 'event', name: 'go', context: { x: 1 }, includePaths: ['/a'], confirm: { title: 't', message: 'm' } },
       children: ['leaf'],
     })
-    expect(surface?.components[1]).toEqual({ id: 'leaf', type: 'Text' })
+    expect(surface?.components[1]).toEqual({ id: 'leaf', type: 'Text', action: { kind: 'event', name: 'bare' } })
   })
 
   it('rejects a checkpoint that predates the position fields', () => {

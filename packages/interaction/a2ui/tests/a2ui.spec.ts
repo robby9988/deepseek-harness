@@ -8,7 +8,13 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import A2UIService, { A2UIError, type Config } from '../src/index.ts'
 import type { A2UISurfaceId } from '../src/types.ts'
 
-const tree = { type: 'Column', children: [{ type: 'Text' }] }
+const tree = {
+  type: 'Column',
+  children: [
+    { type: 'Button', action: { kind: 'event', name: 'submit' } },
+    { type: 'Button', action: { kind: 'event', name: 'go' } },
+  ],
+}
 
 /** One stub agent and the spy that records what it steered. */
 interface StubAgent {
@@ -122,6 +128,24 @@ describe('createSurface', () => {
       .toThrow(expect.objectContaining({ code: 'SURFACE_LIMIT' }))
   })
 
+  it('allows creating a new surface when the maximum is met only by closed surfaces', async () => {
+    const ctx = await setup({ maxSurfacesPerSession: 1 })
+    const { agent } = await liveAgent(ctx, 'root')
+    ctx.a2ui.createSurface(agent, { surfaceId: 'one', title: 'One', placement: 'inline', tree })
+    ctx.a2ui.deleteSurface(agent, surfaceIdOf('one'))
+    ctx.a2ui.createSurface(agent, { surfaceId: 'two', title: 'Two', placement: 'inline', tree })
+    expect(ctx.a2ui.getSurface(agent.session, surfaceIdOf('two'))?.status).toBe('active')
+  })
+
+  it('settles a stale foreground wait when createSurface replaces an existing surfaceId', async () => {
+    const ctx = await setup()
+    const { agent } = await liveAgent(ctx, 'root')
+    ctx.a2ui.createSurface(agent, { surfaceId: 'one', title: 'One', placement: 'inline', tree })
+    const waiting = ctx.a2ui.awaitAction(agent, surfaceIdOf('one'), { signal: new AbortController().signal })
+    ctx.a2ui.createSurface(agent, { surfaceId: 'one', title: 'Replaced', placement: 'inline', tree })
+    await expect(waiting).resolves.toEqual({ status: 'pending' })
+  })
+
   it('replaces a surface the Session already retains at the configured maximum', async () => {
     const ctx = await setup({ maxSurfacesPerSession: 1 })
     const { agent } = await liveAgent(ctx, 'root')
@@ -186,6 +210,16 @@ describe('updateSurface and deleteSurface', () => {
     expect(ctx.a2ui.getSurface(agent.session, surfaceIdOf('panel'))).toMatchObject({ revision: 2, callId: 'call_2' })
   })
 
+  it('persists a root-only updateSurface change in the durable log', async () => {
+    const ctx = await setup()
+    const { agent } = await liveAgent(ctx, 'root')
+    ctx.a2ui.createSurface(agent, { surfaceId: 'panel', title: 'Panel', placement: 'inline', tree })
+    const updated = ctx.a2ui.updateSurface(agent, surfaceIdOf('panel'), { root: 'n1' })
+    expect(updated.root).toBe('n1')
+    expect(updated.revision).toBe(2)
+    expect(ctx.a2ui.getSurface(agent.session, surfaceIdOf('panel'))?.root).toBe('n1')
+  })
+
   it('applies a replacement tree and data patches', async () => {
     const ctx = await setup()
     const { agent } = await liveAgent(ctx, 'root')
@@ -239,11 +273,17 @@ describe('awaitAction', () => {
   })
 
   it('uses the configured default window', async () => {
-    const ctx = await setup({ defaultWaitTimeoutSeconds: 0 })
-    const { agent } = await liveAgent(ctx, 'root')
-    ctx.a2ui.createSurface(agent, { surfaceId: 'panel', title: 'Panel', placement: 'inline', tree })
-    await expect(ctx.a2ui.awaitAction(agent, surfaceIdOf('panel'), { signal: new AbortController().signal }))
-      .resolves.toEqual({ status: 'pending' })
+    vi.useFakeTimers()
+    try {
+      const ctx = await setup({ defaultWaitTimeoutSeconds: 1 })
+      const { agent } = await liveAgent(ctx, 'root')
+      ctx.a2ui.createSurface(agent, { surfaceId: 'panel', title: 'Panel', placement: 'inline', tree })
+      const waiting = ctx.a2ui.awaitAction(agent, surfaceIdOf('panel'), { signal: new AbortController().signal })
+      await vi.advanceTimersByTimeAsync(1000)
+      await expect(waiting).resolves.toEqual({ status: 'pending' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('settles a wait this surface already holds before taking the next one', async () => {
@@ -266,9 +306,9 @@ describe('awaitAction', () => {
     ctx.a2ui.createSurface(agent, { surfaceId: 'two', title: 'Two', placement: 'inline', tree })
     const first = ctx.a2ui.awaitAction(agent, surfaceIdOf('one'), { signal: new AbortController().signal })
     const second = ctx.a2ui.awaitAction(agent, surfaceIdOf('two'), { signal: new AbortController().signal })
-    ctx.a2ui.dispatchAction(agent, { surfaceId: surfaceIdOf('one'), actionName: 'go', sourceComponentId: 'n1' })
+    ctx.a2ui.dispatchAction(agent, { surfaceId: surfaceIdOf('one'), actionName: 'go', sourceComponentId: 'n2' })
     await expect(first).resolves.toMatchObject({ status: 'resolved' })
-    ctx.a2ui.dispatchAction(agent, { surfaceId: surfaceIdOf('two'), actionName: 'go', sourceComponentId: 'n1' })
+    ctx.a2ui.dispatchAction(agent, { surfaceId: surfaceIdOf('two'), actionName: 'go', sourceComponentId: 'n2' })
     await expect(second).resolves.toMatchObject({ status: 'resolved' })
   })
 
@@ -314,7 +354,7 @@ describe('dispatchAction', () => {
   it('refuses an unknown and a closed surface', async () => {
     const ctx = await setup()
     const { agent } = await liveAgent(ctx, 'root')
-    const input = { surfaceId: surfaceIdOf('ghost'), actionName: 'go', sourceComponentId: 'n1' }
+    const input = { surfaceId: surfaceIdOf('ghost'), actionName: 'go', sourceComponentId: 'n2' }
     expect(ctx.a2ui.dispatchAction(agent, input)).toEqual({ accepted: false, reason: 'not_found' })
     ctx.a2ui.createSurface(agent, { surfaceId: 'panel', title: 'Panel', placement: 'inline', tree })
     ctx.a2ui.deleteSurface(agent, surfaceIdOf('panel'))
@@ -331,7 +371,7 @@ describe('dispatchAction', () => {
       ctx.a2ui.dispatchAction(agent, {
         surfaceId: surfaceIdOf('panel'),
         actionName: 'go',
-        sourceComponentId: 'n1',
+        sourceComponentId: 'n2',
         dataPatches: [{ path: '/draft', value: 'x'.repeat(64) }],
       })
     } catch (thrown) {
@@ -368,7 +408,7 @@ describe('dispatchAction', () => {
     const { agent } = await liveAgent(ctx, 'root')
     ctx.a2ui.createSurface(agent, { surfaceId: 'panel', title: 'Panel', placement: 'inline', tree })
     expect(ctx.a2ui.dispatchAction(agent, {
-      surfaceId: surfaceIdOf('panel'), actionName: 'go', sourceComponentId: 'n1', dataPatches: [],
+      surfaceId: surfaceIdOf('panel'), actionName: 'go', sourceComponentId: 'n2', dataPatches: [],
     })).toEqual({ accepted: true, delivery: 'steered' })
   })
 
@@ -377,8 +417,75 @@ describe('dispatchAction', () => {
     const { agent } = await liveAgent(ctx, 'root')
     ctx.a2ui.createSurface(agent, { surfaceId: 'panel', title: 'Panel', placement: 'inline', tree })
     expect(() => ctx.a2ui.dispatchAction(agent, {
-      surfaceId: surfaceIdOf('panel'), actionName: 'go', sourceComponentId: 'n1',
+      surfaceId: surfaceIdOf('panel'), actionName: 'go', sourceComponentId: 'n2',
       dataPatches: [{ path: 'bad', value: 1 }],
     })).toThrow(expect.objectContaining({ code: 'INVALID_PATCHES' }))
+  })
+
+  it('rejects undeclared actions and oversized contexts', async () => {
+    const ctx = await setup({ maxDataBytes: 32 })
+    const { agent } = await liveAgent(ctx, 'root')
+    ctx.a2ui.createSurface(agent, { surfaceId: 'panel', title: 'Panel', placement: 'inline', tree })
+    expect(() => ctx.a2ui.dispatchAction(agent, {
+      surfaceId: surfaceIdOf('panel'), actionName: 'nope', sourceComponentId: 'n1',
+    })).toThrow(expect.objectContaining({ code: 'INVALID_ACTION' }))
+    expect(() => ctx.a2ui.dispatchAction(agent, {
+      surfaceId: surfaceIdOf('panel'), actionName: 'submit', sourceComponentId: 'n1',
+      context: { big: 'x'.repeat(64) },
+    })).toThrow(expect.objectContaining({ code: 'INVALID_ACTION' }))
+  })
+
+  it('records lastAction on resolved_wait and bounds steered dataModel payloads', async () => {
+    const ctx = await setup()
+    const { agent, steer } = await liveAgent(ctx, 'root')
+    ctx.a2ui.createSurface(agent, {
+      surfaceId: 'scoped',
+      title: 'Scoped',
+      placement: 'inline',
+      dataModel: { wanted: 42, huge: 'x'.repeat(5000) },
+      tree: {
+        type: 'Column',
+        children: [
+          { type: 'Button', id: 'pick', action: { kind: 'event', name: 'pick', includePaths: ['/wanted', '/missing'] } },
+          { type: 'Button', id: 'all', action: { kind: 'event', name: 'all' } },
+        ],
+      },
+    })
+    ctx.a2ui.dispatchAction(agent, {
+      surfaceId: surfaceIdOf('scoped'),
+      actionName: 'pick',
+      sourceComponentId: 'pick',
+      dataPatches: [{ path: '/gone', remove: true }],
+    })
+    const scopedMsg = steer.mock.calls[0]?.[0] as { content: [{ text: string }] }
+    expect(JSON.parse(scopedMsg.content[0].text)).toMatchObject({
+      includePaths: ['/wanted', '/missing'],
+      includedData: { '/wanted': 42 },
+      patches: [{ path: '/gone', remove: true }],
+    })
+    ctx.a2ui.dispatchAction(agent, {
+      surfaceId: surfaceIdOf('scoped'),
+      actionName: 'all',
+      sourceComponentId: 'all',
+    })
+    const bigMsg = steer.mock.calls[1]?.[0] as { content: [{ text: string }] }
+    expect(JSON.parse(bigMsg.content[0].text)).toMatchObject({
+      dataModelTruncated: true,
+    })
+
+    const waiting = ctx.a2ui.awaitAction(agent, surfaceIdOf('scoped'), { signal: new AbortController().signal })
+    ctx.a2ui.dispatchAction(agent, {
+      surfaceId: surfaceIdOf('scoped'),
+      actionName: 'pick',
+      sourceComponentId: 'pick',
+      context: { picked: true },
+      dataPatches: [{ path: '/wanted', value: 99 }],
+    })
+    await expect(waiting).resolves.toMatchObject({ status: 'resolved' })
+    expect(ctx.a2ui.getSurface(agent.session, surfaceIdOf('scoped'))?.lastAction).toMatchObject({
+      actionName: 'pick',
+      sourceComponentId: 'pick',
+      context: { picked: true },
+    })
   })
 })

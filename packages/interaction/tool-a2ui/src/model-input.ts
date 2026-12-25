@@ -112,9 +112,11 @@ function readChecks(value: unknown, path: string): readonly A2UICheckRule[] {
     const message = entry['message']
     if (typeof message !== 'string') reject(`${rulePath}.message`, 'must be a string')
     const condition = readDynamicValue(entry['condition'], `${rulePath}.condition`, 0)
-    return entry['severity'] === 'warning'
-      ? { condition, message, severity: 'warning' }
-      : { condition, message }
+    const severity = entry['severity']
+    if (severity !== undefined && severity !== 'error' && severity !== 'warning') {
+      reject(`${rulePath}.severity`, 'must be error or warning')
+    }
+    return severity === undefined ? { condition, message } : { condition, message, severity }
   })
 }
 
@@ -154,7 +156,7 @@ function readAction(value: unknown, path: string): A2UIAction {
   }
   const declaredPaths = value['includePaths']
   let includePaths: readonly string[] | undefined
-  if (declaredPaths !== undefined) includePaths = readChildIds(declaredPaths, `${path}.includePaths`)
+  if (declaredPaths !== undefined) includePaths = readStringArray(declaredPaths, `${path}.includePaths`, 'JSON pointers')
   const declaredConfirm = value['confirm']
   let confirm: { readonly title: string; readonly message: string } | undefined
   if (declaredConfirm !== undefined) {
@@ -174,14 +176,15 @@ function readAction(value: unknown, path: string): A2UIAction {
 }
 
 /**
- * Read one list of component ids.
+ * Read one list of strings.
  * @param value - raw member value.
  * @param path - member path inside the submitted arguments.
- * @returns the declared ids.
+ * @param kind - human label describing the expected items.
+ * @returns the declared strings.
  * @throws {ToolArgsError} when the member is not a list of strings.
  */
-function readChildIds(value: unknown, path: string): readonly string[] {
-  if (!Array.isArray(value)) reject(path, 'must be an array of component ids')
+function readStringArray(value: unknown, path: string, kind: string): readonly string[] {
+  if (!Array.isArray(value)) reject(path, `must be an array of ${kind}`)
   return value.map((entry, index) => {
     if (typeof entry !== 'string') reject(`${path}[${String(index)}]`, 'must be a string')
     return entry
@@ -286,7 +289,7 @@ export function readComponents(value: unknown, path: string): readonly A2UIFlatC
       ...members.visible === undefined ? {} : { visible: members.visible },
       ...members.checks.length === 0 ? {} : { checks: members.checks },
       ...members.action === undefined ? {} : { action: members.action },
-      ...declaredChildren === undefined ? {} : { children: readChildIds(declaredChildren, `${itemPath}.children`) },
+      ...declaredChildren === undefined ? {} : { children: readStringArray(declaredChildren, `${itemPath}.children`, 'component ids') },
     }
   })
 }

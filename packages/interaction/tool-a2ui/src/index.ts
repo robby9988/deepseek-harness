@@ -42,6 +42,12 @@ export const Config: z<Config> = z.object({
 export const name = 'tool-a2ui'
 export const inject = ['tools', 'a2ui']
 
+/** Prompt guidance distinguishing `render_ui` from `ask_user_question`. */
+const A2UI_PROMPT_TEXT = 'Use `render_ui` for rich interactive surfaces (calculators, dashboards, tables, charts, live parameter forms, or multi-field workflows). Use `ask_user_question` for short scalar clarification choices.'
+
+/** Order placed right after `TOOL_REPORT` (2900) and before `MCP_SERVERS` (3100). */
+const A2UI_PROMPT_ORDER = 2950
+
 /**
  * The live calling agent a surface write needs.
  * @param exec - execution identity of this call.
@@ -74,9 +80,10 @@ function toToolError(thrown: unknown): unknown {
 export function renderUiTool(ctx: Context, maxWaitTimeoutSeconds: number, defaultPlacement: A2UIPlacement): ToolDefinition {
   return defineTool({
     name: 'render_ui',
-    description: 'Render one interactive surface in the conversation. Use it to collect input, confirm a plan, '
-      + 'or show structured results the user can act on. Set waitForAction to hold this call until the user '
-      + 'triggers an action; otherwise the surface stays active and later actions reach you as user messages.',
+    description: 'Render one interactive surface in the conversation for rich UI such as calculators, dashboards, '
+      + 'tables, charts, or live parameter forms. Prefer ask_user_question for short scalar clarification choices. '
+      + 'Set waitForAction to hold this call until the user triggers an action; otherwise the surface stays active '
+      + 'and later actions reach you as user messages.',
     parameters: {
       surfaceId: { type: 'string', required: true, description: 'Session-unique surface id; reuse it to replace the surface.' },
       title: { type: 'string', required: true, description: 'Short human-facing title of the surface.' },
@@ -187,7 +194,7 @@ export function updateUiTool(ctx: Context): ToolDefinition {
       root: { type: 'string', description: 'Replacement root component id of a flat component list.' },
       components: {
         type: 'array',
-        description: 'Components upserted by id, or the whole replacement list.',
+        description: 'Components upserted by id.',
         items: { type: 'object', additionalProperties: true },
       },
       dataPatches: {
@@ -242,13 +249,12 @@ export function updateUiTool(ctx: Context): ToolDefinition {
         ...args.dataPatches === undefined ? {} : { dataPatches: readDataPatches(args.dataPatches, 'dataPatches') },
         ...args.replaceDataModel === undefined ? {} : { replaceDataModel: args.replaceDataModel },
       }
+      let surface
       try {
-        ctx.a2ui.updateSurface(agent, surfaceId, update, { callId: exec.callId })
+        surface = ctx.a2ui.updateSurface(agent, surfaceId, update, { callId: exec.callId })
       } catch (thrown) {
         throw toToolError(thrown)
       }
-      const surface = ctx.a2ui.getSurface(agent.session, surfaceId)
-      if (surface === undefined) throw new ToolContextUnavailableError(`surface ${args.surfaceId} is no longer retained`)
       return Promise.resolve({
         status: 'updated',
         surfaceId: args.surfaceId,
@@ -267,4 +273,12 @@ export function updateUiTool(ctx: Context): ToolDefinition {
 export function apply(ctx: Context, config: Config = {}): void {
   ctx.tools.register(renderUiTool(ctx, config.maxWaitTimeoutSeconds ?? 300, config.defaultPlacement ?? 'inline'))
   ctx.tools.register(updateUiTool(ctx))
+  ctx.inject(['systemPrompt'], (scope) => {
+    scope.systemPrompt.section({
+      name: 'tool:a2ui',
+      order: A2UI_PROMPT_ORDER,
+      text: A2UI_PROMPT_TEXT,
+      retirement: 'The render_ui and update_ui tools are no longer available. Their guidance no longer applies.',
+    })
+  })
 }
