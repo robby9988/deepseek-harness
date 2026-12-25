@@ -4394,6 +4394,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Managed skills alongside unmanaged external and bundled skills sorted by name.',
       },
       {
+        signature: '@Remote async getGovernance(request: SkillGovernanceRequest): Promise<SkillGovernanceReport>',
+        description: 'Compute catalog token budget, aggregated session usage telemetry, routing description overlaps, and actionable entropy-reduction recommendations for the target workspace.',
+        parameters: [{ name: 'request', description: 'Optional workspace scope whose workspace-scoped skills are included.' }],
+        returns: 'The deterministic governance report.',
+      },
+      {
         signature: '@Remote async setExternalPolicy(request: ExternalSkillPolicyRequest): Promise<ExternalSkillEntry>',
         description: 'Persist the visibility and model-invocation override of one unmanaged local or bundled skill.',
         parameters: [{ name: 'request', description: 'External skill name, optional workspace path, and overrides to persist.' }],
@@ -11510,12 +11516,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SkillCandidate extends SkillSummary {\n    readonly rank: number;\n    readonly locator: unknown;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}',
   },
   {
+    name: 'SkillCatalogBudget',
+    declaration: 'export type SkillCatalogBudget = {\n    readonly activeModelSkillCount: number;\n    readonly totalInstalledCount: number;\n    readonly totalCatalogChars: number;\n    readonly estimatedTokens: number;\n    readonly budgetTokens: number;\n    readonly ratio: number;\n    readonly status: SkillCatalogBudgetStatus;\n};',
+  },
+  {
+    name: 'SkillCatalogBudgetStatus',
+    declaration: 'export type SkillCatalogBudgetStatus = \'healthy\' | \'elevated\' | \'over-budget\';',
+  },
+  {
     name: 'SkillCatalogSnapshot',
     declaration: 'export interface SkillCatalogSnapshot {\n    readonly skills: SkillSummary[];\n    readonly complete: boolean;\n}',
   },
   {
     name: 'SkillDefinition',
     declaration: 'export interface SkillDefinition extends SkillSummary {\n    readonly content: string;\n    readonly metadata?: Readonly<Record<string, unknown>>;\n}',
+  },
+  {
+    name: 'SkillDescriptionOverlap',
+    declaration: 'export type SkillDescriptionOverlap = {\n    readonly skillA: string;\n    readonly skillB: string;\n    readonly similarity: number;\n    readonly sharedTerms: readonly string[];\n};',
   },
   {
     name: 'SkillDiffRequest',
@@ -11536,6 +11554,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillFilePreviewRequest',
     declaration: 'export type SkillFilePreviewRequest = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n    readonly path: string;\n};',
+  },
+  {
+    name: 'SkillGovernanceRecommendation',
+    declaration: 'export type SkillGovernanceRecommendation = {\n    readonly id: string;\n    readonly kind: \'demote-stale\' | \'resolve-overlap\' | \'resolve-shadow\';\n    readonly skillName: string;\n    readonly relatedSkillName?: string;\n    readonly targetKind: \'managed\' | \'external\';\n    readonly scope?: SkillScope;\n    readonly workspacePath?: string;\n    readonly daysUnused?: number;\n    readonly similarity?: number;\n    readonly sharedTerms?: readonly string[];\n    readonly scopes?: readonly string[];\n    readonly suggestedAction: \'demote-to-manual\' | \'disable\';\n};',
+  },
+  {
+    name: 'SkillGovernanceReport',
+    declaration: 'export type SkillGovernanceReport = {\n    readonly generatedAt: number;\n    readonly staleAfterDays: number;\n    readonly budget: SkillCatalogBudget;\n    readonly usage: Readonly<Record<string, SkillUsageStats>>;\n    readonly overlaps: readonly SkillDescriptionOverlap[];\n    readonly recommendations: readonly SkillGovernanceRecommendation[];\n};',
+  },
+  {
+    name: 'SkillGovernanceRequest',
+    declaration: 'export type SkillGovernanceRequest = {\n    readonly workspacePath?: string;\n};',
   },
   {
     name: 'SkillInstallFilesRequest',
@@ -11692,6 +11722,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SkillUninstallRequest',
     declaration: 'export type SkillUninstallRequest = {\n    readonly name: string;\n    readonly scope: SkillScope;\n    readonly workspacePath?: string;\n};',
+  },
+  {
+    name: 'SkillUsageStats',
+    declaration: 'export type SkillUsageStats = {\n    readonly totalCount: number;\n    readonly modelCount: number;\n    readonly manualCount: number;\n    readonly lastUsedAt: number | null;\n    readonly sessionCount: number;\n};',
   },
   {
     name: 'SkillViewOptions',

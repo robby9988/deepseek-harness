@@ -180,6 +180,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'pluginMarket/setIndexes': 'owner-only', // owner plugin market
   'skillManager/auditExternal': 'owner-only', // owner skill management
   'skillManager/auditInstalled': 'owner-only', // owner skill management
+  'skillManager/getGovernance': 'owner-only', // owner skill management
   'skillManager/installSkill': 'owner-only', // owner skill management
   'skillManager/list': 'owner-only', // owner skill management
   'skillManager/listInventory': 'owner-only', // owner skill management

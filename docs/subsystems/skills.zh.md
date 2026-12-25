@@ -108,6 +108,8 @@ skill 名称为 kebab-case（`^[a-z0-9]+(?:-[a-z0-9]+)*$`）。本地提供方�
 
 当目录包在 `SKILL.md` 旁通过 `guides/<...>.md` 组织可选子指南时，即构成**分层 Skill Pack**。`SKILL.md` 保持为精简路由表并引用相对于 `resourceBase` 的 `guides/*.md` 路径，从而压低初始提示词开销（配合 `disable-model-invocation: true` 默认仅手动调用时为零）。[`dsh-skill-audit`](../../packages/skill/skill-audit/README.zh.md) 中的 `detectSkillPackGuides()` 在预览审查、受管安装与外部清单视图中确定性地识别这些归一化子指南路径。
 
+[`dsh-skill-manager`](../../packages/skill/skill-manager/README.zh.md) 在此基础上提供仅宿主侧的 `skillUsage` 会话用量遥测（从 `user/message` 的 `skill-invocation` 与 `tool/call` 的 `skill` 事件同步折叠，不修改 `SessionProjectionMap`）以及 `getGovernance()`，用于按 `catalogTokenBudget` 估算活跃 `<available_skills>` token 占用、标记长期未触发的自动调用条目、检测拉丁文与中文描述重叠，并给出可逆的多作用域遮蔽治理建议。
+
 ```ts type-equiv
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
 type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
@@ -349,6 +351,14 @@ Host service that installs, verifies, toggles, and rolls back managed skills.
  * @returns Managed skills alongside unmanaged external and bundled skills sorted by name.
  */
 @Remote async listInventory(request: ManagedSkillListRequest): Promise<SkillInventorySnapshot>
+
+/**
+ * Compute catalog token budget, aggregated session usage telemetry, routing description overlaps,
+ * and actionable entropy-reduction recommendations for the target workspace.
+ * @param request - Optional workspace scope whose workspace-scoped skills are included.
+ * @returns The deterministic governance report.
+ */
+@Remote async getGovernance(request: SkillGovernanceRequest): Promise<SkillGovernanceReport>
 
 /**
  * Persist the visibility and model-invocation override of one unmanaged local or bundled skill.

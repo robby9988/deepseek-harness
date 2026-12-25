@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Install a whole skill tree from a Client into the user home, one workspace, or the running session, and keep every later change reversible. Each install is audited before anything is written: a blocked tree is refused, and a risky tree must be re-sent with the audit digest its report names. Replacing a skill retains the previous tree as a snapshot that `rollback` restores. `list`, `listInventory`, `previewDiff`, `previewFile`, `auditInstalled`, `setPolicy`, `setExternalPolicy`, `auditExternal`, and `uninstall` cover the rest of the lifecycle, and every change emits `skill-manager/changed` so a UI can refetch.
+Install a whole skill tree from a Client into the user home, one workspace, or the running session, and keep every later change reversible. Each install is audited before anything is written: a blocked tree is refused, and a risky tree must be re-sent with the audit digest its report names. Replacing a skill retains the previous tree as a snapshot that `rollback` restores. `list`, `listInventory`, `getGovernance`, `previewDiff`, `previewFile`, `auditInstalled`, `setPolicy`, `setExternalPolicy`, `auditExternal`, and `uninstall` cover the rest of the lifecycle, and every change emits `skill-manager/changed` so a UI can refetch.
 
 ## Table of Contents
 
@@ -45,11 +45,16 @@ Choose it when a product surface owns skill installation: a proposed tree arrive
 | `maxFiles` | `200` | Largest accepted file count of one tree. |
 | `maxSnapshotsPerSkill` | `5` | Retained pre-replacement copies per skill. |
 | `maxPreviewFileBytes` | `262144` | Largest text file rendered by previews and diffs. |
+| `catalogTokenBudget` | `2000` | Target estimated token budget for active model-invocable `<available_skills>` entries. |
+| `staleAfterDays` | `30` | Days without invocation before an auto-invocable skill is flagged as stale. |
+| `overlapThreshold` | `0.45` | Jaccard similarity threshold for flagging routing description overlaps. |
+| `maxTrackedSessions` | `500` | Maximum number of per-session `skillUsage` rollups persisted in `state.json`. |
 
 ### Remote methods
 
 - `list({ workspacePath? })` returns every managed skill the caller may see, sorted by name, with its description, scope, path, visibility, lock entry, last audit, retained snapshots, and file paths; a skill whose directory or document cannot be read is skipped.
 - `listInventory({ workspacePath? })` returns `{ managed, external }`, combining managed skills with unmanaged local and bundled skills discovered from `ctx.skills` plus disabled entries retained in `externalPolicies`.
+- `getGovernance({ workspacePath? })` returns the catalog token budget, aggregated per-skill invocation statistics from the host-only `skillUsage` session projection merged with durable rollups, description overlaps, and actionable stale/overlap/shadow recommendations.
 - `installSkill({ name, scope, workspacePath?, files, binaryFiles?, lock, acknowledgedAuditDigest?, modelInvocable? })` audits the proposal, writes it into its scope, updates the lock, and returns the entry, the audit report, and the snapshot a replacement created.
 - `previewDiff({ name, scope, workspacePath?, files, binaryFiles? })` compares a proposal with the installed tree without writing anything.
 - `previewFile({ name, scope, workspacePath?, path })` returns a bounded text view of one installed file.
@@ -72,11 +77,13 @@ A failed call reports `skill-manager/invalid-request`, `skill-manager/not-found`
 
 A user skill lives in `<dshHome>/skills/<name>` and a workspace skill in `<workspace>/.dsh/skills/<name>`; each scope root keeps a `skills-lock.json` version 2 file. A disk install takes that lock file's lock, copies a replaced tree into `<root>/snapshots/<name>/<id>` (pruning to `maxSnapshotsPerSkill`), writes the proposal into a staging directory, swaps it into place, then commits the lock and the sidecar state together. A session install writes nothing: it registers an in-memory provider on `ctx.skills` and keeps the files in a map.
 
-The sidecar `state.json` records one entry per scope and name for managed skills and optional `externalPolicies` keyed by skill name for unmanaged local or bundled skills. The service registers one `skill-manager` policy on `ctx.skills`; a managed skill record matches first by name and path (or session provider), and otherwise `externalPolicies` applies by name. Every policy change invalidates the registry's policies and emits `skill-manager/changed`.
+The sidecar `state.json` records one entry per scope and name for managed skills (including optional `installedAt`), optional `externalPolicies` keyed by skill name for unmanaged local or bundled skills, and optional bounded `sessionUsage` rollups keyed by session id. When `sessionProjections` and `sessions` are mounted, the service optionally registers the host-only `skillUsage` projection unit (no wire view, keeping its handle private) and overwrites each session's rollup on `turn/end` and session disposal. The service registers one `skill-manager` policy on `ctx.skills`; a managed skill record matches first by name and path (or session provider), and otherwise `externalPolicies` applies by name. Every policy change invalidates the registry's policies and emits `skill-manager/changed`.
 
 | File | What it holds |
 |---|---|
-| [`src/index.ts`](src/index.ts) | The service, its eleven Remote methods, and the install, rollback, external governance, and policy helpers. |
+| [`src/index.ts`](src/index.ts) | The service, its twelve Remote methods, optional `skillUsage` projection registration, and the install, rollback, external governance, and policy helpers. |
+| [`src/governance.ts`](src/governance.ts) | Pure catalog token estimation, usage aggregation, session rollup pruning, overlap detection, and recommendation builders. |
+| [`src/usage-projection.ts`](src/usage-projection.ts) | Host-only `skillUsage` Session Projection definition and strict Zod state schema. |
 | [`src/tree.ts`](src/tree.ts) | Tree decoding with install bounds, staging and atomic swap, and snapshot copies. |
 | [`src/state.ts`](src/state.ts) | The sidecar state schema, its atomic read and write, and the scope-and-name state key. |
 | [`src/frontmatter.ts`](src/frontmatter.ts) | `SKILL.md` frontmatter parsing and the fields the registry entry uses. |

@@ -59,9 +59,11 @@ export type * from '@deepseek-ai/dsh-skill-market/types'
 export type {} from '@deepseek-ai/dsh-skill-market/remote'
 export type {
   ExternalSkillAuditRequest, ExternalSkillEntry, ExternalSkillPolicyRequest, InstalledSkillAuditResult,
-  InstalledSkillEntry, ManagedSkillListRequest, SkillAuditSummary, SkillDiffRequest, SkillFileDiff, SkillFilePreview,
-  SkillFilePreviewRequest, SkillInstallFilesRequest, SkillInstallResult, SkillInventorySnapshot, SkillLocationRequest,
-  SkillPolicyRequest, SkillRollbackRequest, SkillRollbackResult, SkillScope, SkillSnapshotSummary, SkillUninstallRequest,
+  InstalledSkillEntry, ManagedSkillListRequest, SkillAuditSummary, SkillCatalogBudget, SkillCatalogBudgetStatus,
+  SkillDescriptionOverlap, SkillDiffRequest, SkillFileDiff, SkillFilePreview, SkillFilePreviewRequest,
+  SkillGovernanceRecommendation, SkillGovernanceReport, SkillGovernanceRequest, SkillInstallFilesRequest,
+  SkillInstallResult, SkillInventorySnapshot, SkillLocationRequest, SkillPolicyRequest, SkillRollbackRequest,
+  SkillRollbackResult, SkillScope, SkillSnapshotSummary, SkillUninstallRequest, SkillUsageStats,
 } from '@deepseek-ai/dsh-skill-manager/types'
 export type {
   MarketCompatibility, MarketIndexSummary, MarketInstallation, MarketInstallationStatus, MarketListingEntry, MarketListingVersion,

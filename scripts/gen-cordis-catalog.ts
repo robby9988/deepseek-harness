@@ -1349,6 +1349,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   InstalledSkillAuditResult: 'live audit of a managed skill is owned by packages/skill/skill-manager/README.md',
   ExternalSkillEntry: 'unmanaged local or bundled skill record is owned by packages/skill/skill-manager/README.md',
   SkillInventorySnapshot: 'combined managed and external skill inventory is owned by packages/skill/skill-manager/README.md',
+  SkillGovernanceRequest: 'skill catalog governance request is owned by packages/skill/skill-manager/README.md',
+  SkillGovernanceReport: 'skill catalog governance report is owned by packages/skill/skill-manager/README.md',
   ExternalSkillPolicyRequest: 'external skill visibility request is owned by packages/skill/skill-manager/README.md',
   ExternalSkillAuditRequest: 'external skill read-only audit request is owned by packages/skill/skill-manager/README.md',
   ManagedSkillListRequest: 'managed skill list request is owned by packages/skill/skill-manager/README.md',

@@ -212,3 +212,65 @@ export type SkillUninstallRequest = {
   readonly scope: SkillScope
   readonly workspacePath?: string
 }
+
+/** Optional workspace scope for computing a skill catalog governance report. */
+export type SkillGovernanceRequest = {
+  readonly workspacePath?: string
+}
+
+/** Aggregated invocation telemetry for one skill across live and persisted sessions. */
+export type SkillUsageStats = {
+  readonly totalCount: number
+  readonly modelCount: number
+  readonly manualCount: number
+  readonly lastUsedAt: number | null
+  readonly sessionCount: number
+}
+
+/** Budget classification for model-invocable `<available_skills>` entries. */
+export type SkillCatalogBudgetStatus = 'healthy' | 'elevated' | 'over-budget'
+
+/** Estimated token footprint of the active model-invocable skill catalog. */
+export type SkillCatalogBudget = {
+  readonly activeModelSkillCount: number
+  readonly totalInstalledCount: number
+  readonly totalCatalogChars: number
+  readonly estimatedTokens: number
+  readonly budgetTokens: number
+  readonly ratio: number
+  readonly status: SkillCatalogBudgetStatus
+}
+
+/** Pair of active model-invocable skills whose routing descriptions share significant terms. */
+export type SkillDescriptionOverlap = {
+  readonly skillA: string
+  readonly skillB: string
+  readonly similarity: number
+  readonly sharedTerms: readonly string[]
+}
+
+/** One actionable Muse entropy-reduction or conflict-resolution recommendation. */
+export type SkillGovernanceRecommendation = {
+  readonly id: string
+  readonly kind: 'demote-stale' | 'resolve-overlap' | 'resolve-shadow'
+  readonly skillName: string
+  readonly relatedSkillName?: string
+  readonly targetKind: 'managed' | 'external'
+  readonly scope?: SkillScope
+  readonly workspacePath?: string
+  readonly daysUnused?: number
+  readonly similarity?: number
+  readonly sharedTerms?: readonly string[]
+  readonly scopes?: readonly string[]
+  readonly suggestedAction: 'demote-to-manual' | 'disable'
+}
+
+/** Complete catalog budget, usage telemetry, overlap, and recommendation snapshot. */
+export type SkillGovernanceReport = {
+  readonly generatedAt: number
+  readonly staleAfterDays: number
+  readonly budget: SkillCatalogBudget
+  readonly usage: Readonly<Record<string, SkillUsageStats>>
+  readonly overlaps: readonly SkillDescriptionOverlap[]
+  readonly recommendations: readonly SkillGovernanceRecommendation[]
+}

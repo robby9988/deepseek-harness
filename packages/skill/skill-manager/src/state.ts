@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import type { SkillAuditRiskLevel } from '@deepseek-ai/dsh-skill-audit'
 import type { SkillAuditSummary, SkillScope, SkillSnapshotSummary } from './types.ts'
+import { skillUsageProjectionStateSchema, type SkillUsageProjectionState } from './usage-projection.ts'
 
 const RISK_LEVELS = ['clean', 'info', 'warn', 'high', 'blocked'] as const satisfies readonly SkillAuditRiskLevel[]
 const SCOPES = ['user', 'workspace', 'session'] as const satisfies readonly SkillScope[]
@@ -41,6 +42,7 @@ const recordSchema = z.object({
   modelInvocable: z.boolean().optional(),
   snapshots: z.array(snapshotSchema),
   lastAudit: auditSchema.optional(),
+  installedAt: z.number().nonnegative().optional(),
 })
 
 const externalPolicySchema = z.object({
@@ -60,6 +62,7 @@ const stateSchema = z.object({
   version: z.literal(1),
   skills: z.record(z.string(), recordSchema),
   externalPolicies: z.record(z.string(), externalPolicySchema).optional(),
+  sessionUsage: z.record(z.string(), skillUsageProjectionStateSchema).optional(),
 })
 
 /** One managed skill's durable record. */
@@ -80,6 +83,8 @@ export interface ManagedSkillRecord {
   snapshots: readonly SkillSnapshotSummary[]
   /** Summary of the audit that last wrote this skill. */
   lastAudit?: SkillAuditSummary
+  /** Unix epoch ms when this record was last installed or updated. */
+  installedAt?: number
 }
 
 /** One external or bundled skill's durable policy override and cached display metadata. */
@@ -114,6 +119,8 @@ export interface SkillManagerState {
   skills: Record<string, ManagedSkillRecord>
   /** Policy overrides and cached metadata for unmanaged local or bundled skills, keyed by name. */
   externalPolicies?: Record<string, ExternalSkillPolicyRecord>
+  /** Durable per-session `skillUsage` projection rollups keyed by session id. */
+  sessionUsage?: Record<string, SkillUsageProjectionState>
 }
 
 /**

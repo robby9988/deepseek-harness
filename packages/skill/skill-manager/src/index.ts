@@ -20,10 +20,16 @@ import {
   parseSkillsLock, readSkillDirectory, stringifySkillsLock,
   type SkillAuditReport, type SkillLockEntry, type SkillsLockFile, type SkillTreeInput,
 } from '@deepseek-ai/dsh-skill-audit'
+import type { Session, SessionStore } from '@deepseek-ai/dsh-session'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { isSkillName, type SkillPolicyDecision, type SkillSummary } from '@deepseek-ai/dsh-skill'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { hasPlainPrototype } from '@deepseek-ai/dsh-util-values'
 import { parseSkillDocument, type SkillDocument } from './frontmatter.ts'
+import {
+  aggregateSkillUsage, buildGovernanceRecommendations, computeCatalogBudget,
+  detectDescriptionOverlaps, pruneSessionUsage, type GovernanceSkillCandidate,
+} from './governance.ts'
 import {
   readSkillManagerState, skillStateKey, stringifySkillManagerState,
   type ExternalSkillPolicyRecord, type ManagedSkillRecord, type SkillManagerState,
@@ -32,12 +38,14 @@ import {
   copySkillSnapshot, decodeSkillTree, pathExists, swapSkillDirectory, writeSkillTree,
   type DecodedSkillTree, type SkillTreeLimits,
 } from './tree.ts'
+import { skillUsageProjectionDefinition, type SkillUsageProjectionState } from './usage-projection.ts'
 import type {
   ExternalSkillAuditRequest, ExternalSkillEntry, ExternalSkillPolicyRequest, InstalledSkillAuditResult,
   InstalledSkillEntry, ManagedSkillListRequest, SkillAuditSummary, SkillDiffRequest, SkillFileDiff,
-  SkillFilePreview, SkillFilePreviewRequest, SkillInstallFilesRequest, SkillInstallResult, SkillInventorySnapshot,
-  SkillLocationRequest, SkillPolicyRequest, SkillRollbackRequest, SkillRollbackResult, SkillScope,
-  SkillSnapshotSummary, SkillUninstallRequest,
+  SkillFilePreview, SkillFilePreviewRequest, SkillGovernanceReport, SkillGovernanceRequest,
+  SkillInstallFilesRequest, SkillInstallResult, SkillInventorySnapshot, SkillLocationRequest,
+  SkillPolicyRequest, SkillRollbackRequest, SkillRollbackResult, SkillScope, SkillSnapshotSummary,
+  SkillUninstallRequest,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -82,6 +90,14 @@ export interface Config {
   readonly maxSnapshotsPerSkill: number
   /** Largest text file rendered by previews and diffs. */
   readonly maxPreviewFileBytes: number
+  /** Target estimated token budget for active model-invocable `<available_skills>` entries. */
+  readonly catalogTokenBudget: number
+  /** Days without invocation before an auto-invocable skill is flagged as stale. */
+  readonly staleAfterDays: number
+  /** Jaccard similarity cutoff for flagging routing description overlaps. */
+  readonly overlapThreshold: number
+  /** Maximum number of per-session usage rollups persisted in `state.json`. */
+  readonly maxTrackedSessions: number
 }
 
 /** One session-scoped skill that never touches disk. */
@@ -448,6 +464,10 @@ export default class SkillManager extends TypertRemoteService {
     maxFiles: z.natural().min(1).default(200),
     maxSnapshotsPerSkill: z.natural().min(1).default(5),
     maxPreviewFileBytes: z.natural().min(1).default(256 * 1024),
+    catalogTokenBudget: z.natural().min(100).default(2000),
+    staleAfterDays: z.natural().min(1).default(30),
+    overlapThreshold: z.number().min(0.1).max(1).default(0.45),
+    maxTrackedSessions: z.natural().min(10).default(500),
   })
 
   private readonly dshHome: string
@@ -455,6 +475,8 @@ export default class SkillManager extends TypertRemoteService {
   private readonly stateFile: string
   private readonly session = new Map<string, SessionSkill>()
   private state: SkillManagerState
+  private usageHandle: ProjectionHandle<SkillUsageProjectionState> | undefined
+  private usageSessions: SessionStore | undefined
 
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'skillManager')
@@ -464,6 +486,9 @@ export default class SkillManager extends TypertRemoteService {
     this.state = readSkillManagerState(this.stateFile)
     ctx.inject(['skills'], (scope) => {
       scope.skills.registerPolicy({ name: POLICY_NAME, evaluate: skill => this.evaluatePolicy(skill) })
+    })
+    ctx.inject(['sessionProjections', 'sessions'], (inner) => {
+      this.attachUsageProjection(inner)
     })
   }
 
@@ -695,6 +720,71 @@ export default class SkillManager extends TypertRemoteService {
     return {
       managed,
       external: external.sort((left, right) => compareNames(left.name, right.name)),
+    }
+  }
+
+  /**
+   * Compute catalog token budget, aggregated session usage telemetry, routing description overlaps,
+   * and actionable entropy-reduction recommendations for the target workspace.
+   * @param request - Optional workspace scope whose workspace-scoped skills are included.
+   * @returns The deterministic governance report.
+   */
+  @Remote
+  async getGovernance(request: SkillGovernanceRequest): Promise<SkillGovernanceReport> {
+    const inventory = await this.listInventory(request)
+    const workspace = request.workspacePath === undefined ? undefined : resolve(request.workspacePath)
+    const candidates: GovernanceSkillCandidate[] = [
+      ...inventory.managed.map((entry): GovernanceSkillCandidate => {
+        const wsPath = entry.scope === 'workspace' ? workspace : undefined
+        const stored = this.state.skills[skillStateKey(entry.scope, wsPath, entry.name)]
+        return {
+          name: entry.name,
+          description: entry.description,
+          enabled: entry.enabled,
+          modelInvocable: entry.modelInvocable,
+          targetKind: 'managed',
+          scope: entry.scope,
+          ...wsPath === undefined ? {} : { workspacePath: wsPath },
+          ...stored?.installedAt === undefined ? {} : { installedAt: stored.installedAt },
+        }
+      }),
+      ...inventory.external.map((entry): GovernanceSkillCandidate => ({
+        name: entry.name,
+        description: entry.description,
+        enabled: entry.enabled,
+        modelInvocable: entry.modelInvocable,
+        targetKind: 'external',
+        sourceLabel: entry.source,
+        ...workspace === undefined ? {} : { workspacePath: workspace },
+      })),
+    ]
+    const liveUsage: Record<string, SkillUsageProjectionState> = {}
+    if (this.usageHandle !== undefined && this.usageSessions !== undefined) {
+      for (const session of this.usageSessions.list()) {
+        const snapshot = this.usageHandle.stateOf(session)
+        if (Object.keys(snapshot.skills).length > 0) {
+          liveUsage[String(session.id)] = snapshot
+        }
+      }
+    }
+    const usage = aggregateSkillUsage(this.state.sessionUsage ?? {}, liveUsage)
+    const budget = computeCatalogBudget(candidates, this.config.catalogTokenBudget)
+    const overlaps = detectDescriptionOverlaps(candidates, this.config.overlapThreshold)
+    const now = Date.now()
+    const recommendations = buildGovernanceRecommendations({
+      candidates,
+      usage,
+      overlaps,
+      now,
+      staleAfterDays: this.config.staleAfterDays,
+    })
+    return {
+      generatedAt: now,
+      staleAfterDays: this.config.staleAfterDays,
+      budget,
+      usage,
+      overlaps,
+      recommendations,
     }
   }
 
@@ -1012,6 +1102,7 @@ export default class SkillManager extends TypertRemoteService {
         ...modelInvocable === undefined ? {} : { modelInvocable },
         snapshots: pruned.retained,
         lastAudit: summarizeAudit(report),
+        installedAt: Date.now(),
       }
       const entry: SkillLockEntry = { ...request.lock, computedHash: report.digest, installMode: 'copy' }
       const staging = join(disk.root, `${STAGING_PREFIX}${request.name}-${randomBytes(6).toString('hex')}`)
@@ -1107,5 +1198,75 @@ export default class SkillManager extends TypertRemoteService {
   private announce(): void {
     this.ctx.get('skills')?.invalidatePolicies()
     this.ctx.emit('skill-manager/changed')
+  }
+
+  /** Optionally register the host-only `skillUsage` projection and persist session rollups on turn end and disposal. */
+  private attachUsageProjection(inner: Context): void {
+    let active = true
+    let handle: ProjectionHandle<SkillUsageProjectionState> | undefined
+    const pendingPersists = new Set<Promise<void>>()
+
+    const persistSession = (session: Session): void => {
+      if (!active || handle === undefined) return
+      const snapshot = handle.stateOf(session)
+      if (Object.keys(snapshot.skills).length === 0) return
+      const sessionId = String(session.id)
+      const task = this.persistSessionUsage(sessionId, snapshot)
+        .catch((error: unknown) => {
+          this.ctx.logger.warn(`skill-manager: failed to persist usage for session "${sessionId}": ${messageOf(error)}`)
+        })
+        .finally(() => {
+          pendingPersists.delete(task)
+        })
+      pendingPersists.add(task)
+    }
+
+    inner.effect(() => {
+      const offEvent = inner.on('session/event', (session, event) => {
+        if (event.type === 'turn/end') persistSession(session)
+      })
+      const offDisposed = inner.on('session/disposed', (session) => {
+        persistSession(session)
+      })
+      void inner.sessionProjections.register(skillUsageProjectionDefinition).then(
+        (acquired) => {
+          if (!active) {
+            void acquired.dispose()
+            return
+          }
+          handle = acquired
+          this.usageHandle = acquired
+          this.usageSessions = inner.sessions
+        },
+        (error: unknown) => {
+          this.ctx.logger.warn(`skill-manager: failed to register skillUsage projection: ${messageOf(error)}`)
+        },
+      )
+      return async () => {
+        active = false
+        offEvent()
+        offDisposed()
+        if (handle !== undefined && this.usageHandle === handle) {
+          this.usageHandle = undefined
+          this.usageSessions = undefined
+        }
+        if (handle !== undefined) {
+          const toDispose = handle
+          handle = undefined
+          await toDispose.dispose()
+        }
+        await Promise.allSettled(pendingPersists)
+      }
+    }, 'skill-manager: skillUsage projection')
+  }
+
+  /** Replace one session's usage rollup in durable state and enforce `maxTrackedSessions`. */
+  private async persistSessionUsage(sessionId: string, snapshot: SkillUsageProjectionState): Promise<void> {
+    await this.mutateState((draft) => {
+      draft.sessionUsage = pruneSessionUsage(
+        { ...draft.sessionUsage, [sessionId]: snapshot },
+        this.config.maxTrackedSessions,
+      )
+    })
   }
 }

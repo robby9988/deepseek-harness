@@ -4121,7 +4121,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-skill-manager`
 
-- `source`: [`packages/skill/skill-manager/src/index.ts:72`](../packages/skill/skill-manager/src/index.ts)
+- `source`: [`packages/skill/skill-manager/src/index.ts:80`](../packages/skill/skill-manager/src/index.ts)
 
 ```ts config-catalog
 /** Configuration of the skill manager service. */
@@ -4138,6 +4138,14 @@ export interface Config {
   readonly maxSnapshotsPerSkill: number
   /** Largest text file rendered by previews and diffs. */
   readonly maxPreviewFileBytes: number
+  /** Target estimated token budget for active model-invocable `<available_skills>` entries. */
+  readonly catalogTokenBudget: number
+  /** Days without invocation before an auto-invocable skill is flagged as stale. */
+  readonly staleAfterDays: number
+  /** Jaccard similarity cutoff for flagging routing description overlaps. */
+  readonly overlapThreshold: number
+  /** Maximum number of per-session usage rollups persisted in `state.json`. */
+  readonly maxTrackedSessions: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-skill-manager -->

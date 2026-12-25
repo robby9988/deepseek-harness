@@ -108,6 +108,8 @@ Skill names are kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`). The local provider ac
 
 A directory bundle becomes a layered **Skill Pack** when it places optional topic guides under `guides/<...>.md` beside `SKILL.md`. `SKILL.md` stays a compact router that names relative `guides/*.md` paths resolved against `resourceBase`, keeping initial prompt overhead small (and zero when `disable-model-invocation: true` keeps the pack manual-only). `detectSkillPackGuides()` in [`dsh-skill-audit`](../../packages/skill/skill-audit/README.md) detects those normalized guide paths deterministically across inspection, managed installs, and external inventory views.
 
+[`dsh-skill-manager`](../../packages/skill/skill-manager/README.md) complements this with host-only `skillUsage` session telemetry (folded synchronously from `user/message` `skill-invocation` events and `tool/call` `skill` events without touching `SessionProjectionMap`) and `getGovernance()`, which estimates active `<available_skills>` token usage against `catalogTokenBudget`, flags stale auto-invocable entries, detects Latin and CJK description overlaps, and surfaces multi-scope shadow conflicts with reversible policy actions.
+
 ```ts type-equiv
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
 type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
@@ -349,6 +351,14 @@ Host service that installs, verifies, toggles, and rolls back managed skills.
  * @returns Managed skills alongside unmanaged external and bundled skills sorted by name.
  */
 @Remote async listInventory(request: ManagedSkillListRequest): Promise<SkillInventorySnapshot>
+
+/**
+ * Compute catalog token budget, aggregated session usage telemetry, routing description overlaps,
+ * and actionable entropy-reduction recommendations for the target workspace.
+ * @param request - Optional workspace scope whose workspace-scoped skills are included.
+ * @returns The deterministic governance report.
+ */
+@Remote async getGovernance(request: SkillGovernanceRequest): Promise<SkillGovernanceReport>
 
 /**
  * Persist the visibility and model-invocation override of one unmanaged local or bundled skill.
