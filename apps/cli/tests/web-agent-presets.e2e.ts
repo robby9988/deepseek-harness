@@ -125,6 +125,7 @@ async function bootWeb(
     { id: 'storage-json', config: { root: storageRoot } },
     // Fixed Session IDs must stay inside this boot's temporary profile root.
     { id: 'session-persistence-jsonl', config: { root: join(profileHome, 'sessions') } },
+    { id: 'memory-local', config: { root: join(profileHome, 'memory') } },
     { id: 'attachment-local', config: { dshHome: profileHome } },
     // The complete tool catalog needs a ready search route without personal credentials.
     { id: 'web', config: { searchProvider: 'web-presets-search' } },
@@ -362,7 +363,9 @@ describe('the shipped Web composition', () => {
       // the Web tools are added when its creation finds the route ready.
       expect((await toolNames(ctx, handle.agent)).filter(name => name !== 'glob' && name !== 'grep')).toEqual([
         'apply_patch', 'ask_user_question', 'bash', 'cordis_inspect', 'create_goal', 'edit',
-        'get_goal', 'job_kill', 'job_list', 'job_output', 'list_agents', 'list_subagent_models', 'plugin_manager', 'present', 'read', 'read_image',
+        'get_goal', 'history_read', 'history_search', 'job_kill', 'job_list', 'job_output',
+        'list_agents', 'list_subagent_models', 'memory_delete', 'memory_read', 'memory_search',
+        'memory_write', 'plugin_manager', 'present', 'read', 'read_image',
         'schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view',
         'send_message', 'skill',
         'subagent', 'subagent_fork', 'todo_write', 'update_goal', 'wait_agent', 'web_fetch', 'web_search',

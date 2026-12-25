@@ -299,6 +299,11 @@
     - id: goal
       name: '@deepseek-ai/dsh-goal'
 
+    - id: memory-local
+      name: '@deepseek-ai/dsh-memory-local'
+      config:
+        root: !!js dshHomePath('memory')
+
     - id: goal-round-driver
       name: '@deepseek-ai/dsh-goal-round-driver'
 

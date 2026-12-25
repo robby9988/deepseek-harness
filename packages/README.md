@@ -47,7 +47,8 @@ Every package lives in exactly one group; new packages join existing groups, and
 | [`lsp/`](lsp/README.md) | LSP capability family: seam, generic stdio provider, and the `lsp` tool |
 | [`skill/`](skill/README.md) | Skill capability family: provider registry, local provider, model-facing catalog/loader |
 | [`connector/`](connector/README.md) | Plugins connecting third-party services through existing capabilities |
-| [`compaction/`](compaction/README.md) | Compaction capability family: Service Definition + basic provider + command Consumer |
+| [`compaction/`](compaction/README.md) | Compaction capability family: Service Definition + basic/recallable providers + recall tools + command Consumer |
+| [`memory/`](memory/README.md) | Persistent memory capability family: Service Definition + local Markdown/Muse ledger provider + model tools + `/memory` command |
 | [`context/`](context/README.md) | Model-visible request context: workspace instructions, time context, references |
 | [`subagent/`](subagent/README.md) | Subagent capability family: provider-registry contract and model-facing delegation tools |
 | [`team/`](team/README.md) | Team coordination: shared task boards and model-facing task tools |

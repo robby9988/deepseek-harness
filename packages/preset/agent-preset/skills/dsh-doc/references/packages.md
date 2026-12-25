@@ -137,9 +137,11 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | Package | Config | Description |
 |---|---|---|
 | `@deepseek-ai/dsh-command-compact` | no | Human-facing slash command for explicit session compaction |
+| `@deepseek-ai/dsh-compact-recallable` | yes | Prefix-cache-aware recallable compaction backend producing frozen index stubs and a mutable state checkpoint |
 | `@deepseek-ai/dsh-compaction-basic` | yes | Token-meter-driven compaction policy and LLM summarization backend for the DeepSeek Harness |
 | `@deepseek-ai/dsh-compaction-image-offload` | no | Durable image offload for image-capable routes: replace over-budget request images with placeholders and retry |
 | `@deepseek-ai/dsh-compaction-tool-result-pruner` | yes | Replay-safe model-free head/middle/tail pruning for tool-result surface nodes |
+| `@deepseek-ai/dsh-tool-recall` | yes | Model-facing history_read and history_search tools for lossless in-session recall of compacted checkpoints |
 
 ## connector
 
@@ -360,6 +362,14 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-mcp-pwsh` | yes | Optional Windows PowerShell provider for scoped MCP discovery and approved nested tool calls |
 | `@deepseek-ai/dsh-mcp-resources` | no | Scoped MCP resource discovery and reading through shared model tools |
 | `@deepseek-ai/dsh-mcp-windows-registry` | yes | Optional Windows On-device Agent Registry discovery with pinned managed MCP launches |
+
+## memory
+
+| Package | Config | Description |
+|---|---|---|
+| `@deepseek-ai/dsh-command-memory` | no | Human-facing /memory slash command for inspecting, promoting, pinning, archiving, and auditing persistent memories |
+| `@deepseek-ai/dsh-memory-local` | yes | Local Markdown persistent memory provider with StorageDomain Muse entropy ledger for the DeepSeek Harness |
+| `@deepseek-ai/dsh-tool-memory` | yes | KV-cache-safe baseline memory injection, dual-track auto-extraction, and model-facing memory tools |
 
 ## plan
 

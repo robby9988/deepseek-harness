@@ -78,6 +78,9 @@ import * as ToolSchedule from '@deepseek-ai/dsh-tool-schedule'
 import ScheduleService from '@deepseek-ai/dsh-schedule'
 import Lsp from '@deepseek-ai/dsh-lsp'
 import * as ToolLsp from '@deepseek-ai/dsh-tool-lsp'
+import type MemoryService from '@deepseek-ai/dsh-memory'
+import * as ToolMemory from '@deepseek-ai/dsh-tool-memory'
+import * as ToolRecall from '@deepseek-ai/dsh-tool-recall'
 import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
 import * as ToolSessionQuery from '@deepseek-ai/dsh-tool-session-query'
 import * as ToolSessionList from '@deepseek-ai/dsh-tool-session-list'
@@ -587,6 +590,21 @@ const TOOL_PACKAGES: ToolPackage[] = [
       'The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@deepseek-ai/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema.',
   },
   {
+    pkg: '@deepseek-ai/dsh-tool-memory',
+    dir: 'tool-memory',
+    source: 'packages/memory/tool-memory/src/tools.ts',
+    requires: ['ctx.agents', 'ctx.memory', 'ctx.tools', 'ctx.systemPrompt', 'ctx.sessionProjections', 'ctx.workingDirectory', 'ctx.llm + ctx.sessionQuery (optional background auto-extraction)'],
+    writes: ['tool/call', 'tool/result', 'user/message (memory-baseline once per session and after compaction)', 'persistent Markdown memory files and memory_ledger domain'],
+    async mount(ctx) {
+      await ctx.plugin(AgentRegistry)
+      // Schema harvest never reads or mutates persistent memory files.
+      ctx.provide('memory', {} as MemoryService)
+      await ctx.plugin(ToolMemory)
+    },
+    note:
+      'Exposes static schemas for `memory_search`, `memory_read`, `memory_write`, and `memory_delete` so KV-cache prefixes never churn mid-conversation. Injects one frozen `MEMORY.md` baseline at session start and after compaction, and runs optional dual-track auto-extraction on compaction and idle turn intervals.',
+  },
+  {
     pkg: '@deepseek-ai/dsh-tool-ralph',
     dir: 'tool-ralph',
     source: 'packages/experimental/tool-ralph/src/index.ts',
@@ -600,6 +618,20 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap.',
+  },
+  {
+    pkg: '@deepseek-ai/dsh-tool-recall',
+    dir: 'tool-recall',
+    source: 'packages/compaction/tool-recall/src/index.ts',
+    requires: ['ctx.tools', 'ctx.systemPrompt', 'ctx.sessionQuery', 'a calling Agent'],
+    writes: ['tool/call', 'tool/result'],
+    async mount(ctx) {
+      await ctx.plugin(SessionStore)
+      await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'never' })
+      await ctx.plugin(ToolRecall)
+    },
+    note:
+      'Read-only `history_read` and `history_search` tools for verbatim recall of shadowed compaction spans, including spans behind superseded state checkpoints. Reads exclusively through `ctx.sessionQuery.readSession()` so they work even when SQLite FTS search is disabled (`openAt: never`).',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-skill',

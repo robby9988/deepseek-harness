@@ -39,7 +39,9 @@ This table connects model-visible tool names to the plugin package and service s
 | `@deepseek-ai/dsh-tool-goal` | `create_goal`, `get_goal`, `update_goal` | `ctx.tools`, `ctx.agents`, `ctx.goals`, `ctx.systemPrompt`, `a calling Agent in an authorized open turn` | `tool/call`, `goal/change for mutations`, `tool/result` | - | create, edit, pause, and resume require direct-human root authority; complete and blocked also accept the exact current goal round. The default blocked lower bound is three admitted rounds. |
 | `@deepseek-ai/dsh-tool-schedule` | `schedule_create`, `schedule_edit`, `schedule_list`, `schedule_view` | `ctx.tools`, `ctx.schedule`, `ctx.systemPrompt` | `tool/call`, `Schedule storage domain create, update, or delete`, `tool/result` | - | A preset or Agent scope mounts this package and decides which agents receive its tools. Management reads and writes Host tasks by id across Sessions. Tasks store an RFC 5545 recurrence and an existing, first-created-and-reused, or per-run-new Session target. Delegated subagents cannot call these tools. |
 | `@deepseek-ai/dsh-tool-lsp` | `lsp` | `ctx.workingDirectory`, `ctx.tools`, `ctx.lsp`, `ctx.systemPrompt` | `tool/call`, `tool/result` | - | The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@deepseek-ai/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema. |
+| `@deepseek-ai/dsh-tool-memory` | `memory_delete`, `memory_read`, `memory_search`, `memory_write` | `ctx.agents`, `ctx.memory`, `ctx.tools`, `ctx.systemPrompt`, `ctx.sessionProjections`, `ctx.workingDirectory`, `ctx.llm + ctx.sessionQuery (optional background auto-extraction)` | `tool/call`, `tool/result`, `user/message (memory-baseline once per session and after compaction)`, `persistent Markdown memory files and memory_ledger domain` | - | Exposes static schemas for `memory_search`, `memory_read`, `memory_write`, and `memory_delete` so KV-cache prefixes never churn mid-conversation. Injects one frozen `MEMORY.md` baseline at session start and after compaction, and runs optional dual-track auto-extraction on compaction and idle turn intervals. |
 | `@deepseek-ai/dsh-tool-ralph` | `ralph` | `ctx.tools`, `ctx.workflowEngine`, `ctx.subagents`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents every fresh round)` | `tool/call`, `tool/result`, `workflow and child session events during execution` | - | A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap. |
+| `@deepseek-ai/dsh-tool-recall` | `history_read`, `history_search` | `ctx.tools`, `ctx.systemPrompt`, `ctx.sessionQuery`, `a calling Agent` | `tool/call`, `tool/result` | - | Read-only `history_read` and `history_search` tools for verbatim recall of shadowed compaction spans, including spans behind superseded state checkpoints. Reads exclusively through `ctx.sessionQuery.readSession()` so they work even when SQLite FTS search is disabled (`openAt: never`). |
 | `@deepseek-ai/dsh-tool-skill` | `skill` | `ctx.workingDirectory`, `ctx.tools`, `ctx.agents`, `ctx.skills` | `tool/call`, `tool/result`, `user/message replacement catalogs via agent.inject()` | - | - |
 | `@deepseek-ai/dsh-tool-session-list` | `list_session`, `list_workspace` | `ctx.tools`, `ctx.sessions`, `ctx.sessionQuery`, `ctx.workspaceRegistry`, `ctx.sessionProjections` | `tool/call`, `tool/result` | - | Opt-in access to all Workspace and Session list metadata in the mounted runtime. Cold titles and activity use the optional projection cache; absent values become null titles and creation-time recency. No Agent is activated. |
 | `@deepseek-ai/dsh-tool-session-query` | `session_event_read`, `session_event_search`, `session_event_trace`, `session_search`, `session_trace` | `ctx.tools`, `ctx.systemPrompt`, `ctx.sessionQuery`, `ctx.agents`, `a calling Agent for workspace authority` | `tool/call`, `tool/result` | - | The five read-only tools hide provider cursors and authorize every result from the immutable calling agent session. The package is opt-in; compositions that need enforced deadlines or bounded inline output also mount the generic timeout or spill policies. |
@@ -1976,6 +1978,179 @@ Source: [`packages/lsp/tool-lsp/src/index.ts`](../packages/lsp/tool-lsp/src/inde
 
 The lsp tool keeps provider selection and language-server subprocesses behind ctx.lsp, so its model-visible schema stays stable across providers. Requires a registered provider (e.g. `@deepseek-ai/dsh-lsp-stdio`) at runtime; without one, a query returns the structured `LSP_UNAVAILABLE` error rather than changing the schema.
 
+<a id="deepseek-aidsh-tool-memory"></a>
+
+## `@deepseek-ai/dsh-tool-memory`
+
+### `memory_delete`
+
+Archive (default) or permanently delete a persistent memory entry by id.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Exact memory entry id."
+    },
+    "mode": {
+      "type": "string",
+      "description": "`archive` (default) or `delete`.",
+      "enum": [
+        "archive",
+        "delete"
+      ]
+    }
+  },
+  "required": [
+    "id"
+  ]
+}
+```
+
+Source: [`packages/memory/tool-memory/src/tools.ts`](../packages/memory/tool-memory/src/tools.ts)
+
+### `memory_read`
+
+Read the full Markdown body and metadata of one persistent memory entry by id.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "Exact memory entry id."
+    }
+  },
+  "required": [
+    "id"
+  ]
+}
+```
+
+Source: [`packages/memory/tool-memory/src/tools.ts`](../packages/memory/tool-memory/src/tools.ts)
+
+### `memory_search`
+
+Search persistent user and project memories by keywords, scope, kind, and lifecycle state.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Keywords to match across titles, summaries, and bodies."
+    },
+    "scope": {
+      "type": "string",
+      "description": "Optional scope filter (`user` or `project`).",
+      "enum": [
+        "user",
+        "project"
+      ]
+    },
+    "kind": {
+      "type": "string",
+      "description": "Optional category filter.",
+      "enum": [
+        "user",
+        "feedback",
+        "project",
+        "reference"
+      ]
+    },
+    "includeArchived": {
+      "type": "boolean",
+      "description": "Include archived memories (default false)."
+    },
+    "includeCandidates": {
+      "type": "boolean",
+      "description": "Include unpromoted candidate memories (default false)."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Maximum number of hits (capped at 10)."
+    }
+  },
+  "required": [
+    "query"
+  ]
+}
+```
+
+Source: [`packages/memory/tool-memory/src/tools.ts`](../packages/memory/tool-memory/src/tools.ts)
+
+### `memory_write`
+
+Create or update a durable user or project memory. Avoid transient errors, ports, or session progress notes.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scope": {
+      "type": "string",
+      "description": "`user` for cross-project facts or `project` for repository facts.",
+      "enum": [
+        "user",
+        "project"
+      ]
+    },
+    "kind": {
+      "type": "string",
+      "description": "Semantic category (`user`, `feedback`, `project`, or `reference`).",
+      "enum": [
+        "user",
+        "feedback",
+        "project",
+        "reference"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "description": "Concise single-line title (deduplicates within scope)."
+    },
+    "summary": {
+      "type": "string",
+      "description": "One-line summary rendered in MEMORY.md."
+    },
+    "content": {
+      "type": "string",
+      "description": "Full durable Markdown body (at least 16 characters)."
+    },
+    "verifiedPaths": {
+      "type": "array",
+      "description": "Optional file paths to monitor for drift.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "pinned": {
+      "type": "boolean",
+      "description": "Pin in MEMORY.md and exempt from decay."
+    },
+    "id": {
+      "type": "string",
+      "description": "Optional existing entry id to update in place."
+    }
+  },
+  "required": [
+    "scope",
+    "kind",
+    "title",
+    "summary",
+    "content"
+  ]
+}
+```
+
+Source: [`packages/memory/tool-memory/src/tools.ts`](../packages/memory/tool-memory/src/tools.ts)
+
+Exposes static schemas for `memory_search`, `memory_read`, `memory_write`, and `memory_delete` so KV-cache prefixes never churn mid-conversation. Injects one frozen `MEMORY.md` baseline at session start and after compaction, and runs optional dual-track auto-extraction on compaction and idle turn intervals.
+
 <a id="deepseek-aidsh-tool-ralph"></a>
 
 ## `@deepseek-ai/dsh-tool-ralph`
@@ -2006,6 +2181,88 @@ Run a foreground fresh-agent Ralph loop toward one immutable objective. Use only
 Source: [`packages/experimental/tool-ralph/src/index.ts`](../packages/experimental/tool-ralph/src/index.ts)
 
 A fixed foreground workflow starts one fresh structured child per round; the model selects only the immutable objective and an optional round cap.
+
+<a id="deepseek-aidsh-tool-recall"></a>
+
+## `@deepseek-ai/dsh-tool-recall`
+
+### `history_read`
+
+Read the original shadowed conversation transcript for one compacted checkpoint id, paginated by character budget.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "checkpoint": {
+      "oneOf": [
+        {
+          "type": "string",
+          "description": "Checkpoint id such as \"c12\" or \"12\"."
+        },
+        {
+          "type": "integer",
+          "description": "Sequence number of the owning compaction/summary event."
+        }
+      ],
+      "description": "Checkpoint id from a checkpoint footer."
+    },
+    "offset": {
+      "type": "integer",
+      "description": "Character offset into the rendered transcript. Defaults to 0."
+    },
+    "limitChars": {
+      "type": "integer",
+      "description": "Maximum characters to return, clamped to configured maxReadChars."
+    }
+  },
+  "required": [
+    "checkpoint"
+  ]
+}
+```
+
+Source: [`packages/compaction/tool-recall/src/index.ts`](../packages/compaction/tool-recall/src/index.ts)
+
+### `history_search`
+
+Search shadowed conversation spans across all committed checkpoints using case-insensitive literal matching.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "Non-empty literal text to search for (case-insensitive)."
+    },
+    "checkpoint": {
+      "oneOf": [
+        {
+          "type": "string",
+          "description": "Checkpoint id such as \"c12\" or \"12\"."
+        },
+        {
+          "type": "integer",
+          "description": "Sequence number of the owning compaction/summary event."
+        }
+      ],
+      "description": "Optional checkpoint id to restrict the scan to one shadowed span."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Maximum hits to return, clamped to configured maxSearchLimit."
+    }
+  },
+  "required": [
+    "query"
+  ]
+}
+```
+
+Source: [`packages/compaction/tool-recall/src/index.ts`](../packages/compaction/tool-recall/src/index.ts)
+
+Read-only `history_read` and `history_search` tools for verbatim recall of shadowed compaction spans, including spans behind superseded state checkpoints. Reads exclusively through `ctx.sessionQuery.readSession()` so they work even when SQLite FTS search is disabled (`openAt: never`).
 
 <a id="deepseek-aidsh-tool-skill"></a>
 

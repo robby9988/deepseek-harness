@@ -873,6 +873,63 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-trajectory -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-compact-recallable -->
+<a id="deepseek-aidsh-compact-recallable"></a>
+
+## `@deepseek-ai/dsh-compact-recallable`
+
+- `inject`: `llm` · `tokenMeter` · `sessions` · `sessionProjections` · `sessionQuery`
+- `source`: [`packages/compaction/compact-recallable/src/types.ts:54`](../packages/compaction/compact-recallable/src/types.ts)
+
+```ts config-catalog
+/** Recallable compaction configuration with an optional exact-target policy table. */
+export interface RecallableCompactionConfig extends RecallablePolicyConfig {
+  /** Exact provider/model overrides; duplicate targets fail plugin load. */
+  modelPolicies?: ModelRecallableCompactPolicyConfig[]
+  /** Enable automatic step-boundary pressure and overflow-recovery listeners. Defaults to `true`. */
+  auto?: boolean
+}
+
+/** Policy fields shared by the default policy and exact model overrides. */
+export interface RecallablePolicyConfig {
+  /** Window fraction for pressure; capped at context window minus reserved output and `headroomTokens`. Defaults to `0.8`. */
+  thresholdRatio?: number
+  /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
+  headroomTokens?: number
+  /** Recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
+  retainRatio?: number
+  /** Absolute recent-context budget; mutually exclusive with `retainRatio`. */
+  retainTokens?: number
+  /** Summary provider; set together with `summarizationModel`, or inherit the conversation target. */
+  summarizationProvider?: string
+  /** Summary model; set together with `summarizationProvider`, or inherit the conversation target. */
+  summarizationModel?: string
+  /** Provider generation cap for summarization. Defaults to the resolved `headroomTokens`; an explicit cap must be positive. */
+  maxTokens?: number
+  /** Extra attempts after the first compaction when pressure remains above threshold. Defaults to `1`. */
+  compactionRetries?: number
+  /** Maximum retries after canonical context overflow; `0` disables recovery. Defaults to `1`. */
+  maxOverflowRetries?: number
+  /** Target token size for each frozen index chunk. Integer `>= 256` and `>= stubTokens * 2`; defaults to `8000`. */
+  chunkTokens?: number
+  /** Maximum token budget for each frozen index stub. Integer `>= 64` and `<= 0.25 * chunkTokens`; defaults to `250`. */
+  stubTokens?: number
+  /** Maximum token budget for the mutable state checkpoint. Integer `>= 128`; defaults to `2048`. */
+  stateMaxTokens?: number
+  /** Number of most recent committed stubs included for chronological continuity. Integer `>= 0`; defaults to `2`. */
+  recentStubsContext?: number
+}
+
+/** Exact provider/model override merged over the default compaction policy. */
+export interface ModelRecallableCompactPolicyConfig extends RecallablePolicyConfig {
+  /** Registered provider route to match. */
+  provider: string
+  /** Exact routed model id to match within `provider`. */
+  model: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-compact-recallable -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-compaction-basic -->
 <a id="deepseek-aidsh-compaction-basic"></a>
 
@@ -3201,6 +3258,29 @@ interface SelectedServer {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-mcp-windows-registry -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-memory-local -->
+<a id="deepseek-aidsh-memory-local"></a>
+
+## `@deepseek-ai/dsh-memory-local`
+
+- `inject`: `storageDomain`
+- `source`: [`packages/memory/memory-local/src/index.ts:63`](../packages/memory/memory-local/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration for {@link LocalMemoryService}. */
+export interface Config {
+  /** Root directory storing `user/` and `projects/<workspaceKey>/` Markdown trees. */
+  root?: string
+  /** Strict UTF-8 byte budget per scope `MEMORY.md` index (integer >= 256). */
+  maxIndexBytes?: number
+  /** Inactivity window in days before zero-hit unpinned active entries archive (integer >= 1). */
+  archiveAfterDays?: number
+  /** Maximum non-archived entries permitted per scope bucket (integer >= 10). */
+  maxEntriesPerScope?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-memory-local -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-message-feedback -->
 <a id="deepseek-aidsh-message-feedback"></a>
 
@@ -4642,7 +4722,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-system-prompt`
 
 - `inject`: `sessionProjections`
-- `source`: [`packages/core/system-prompt/src/index.ts:315`](../packages/core/system-prompt/src/index.ts)
+- `source`: [`packages/core/system-prompt/src/index.ts:317`](../packages/core/system-prompt/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
@@ -5272,6 +5352,43 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-lsp -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-memory -->
+<a id="deepseek-aidsh-tool-memory"></a>
+
+## `@deepseek-ai/dsh-tool-memory`
+
+- `inject`: `agents` · `memory` · `tools` · `systemPrompt` · `sessionProjections` · `workingDirectory`
+- `source`: [`packages/memory/tool-memory/src/index.ts:53`](../packages/memory/tool-memory/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration for `@deepseek-ai/dsh-tool-memory`. */
+export interface Config {
+  /** Inject the frozen `MEMORY.md` baseline once per session and after compaction (default `true`). */
+  injectBaseline?: boolean
+  /** Hard upper bound on `memory_search` results (default `10`). */
+  maxSearchResults?: number
+  /** Background auto-extraction settings. */
+  autoExtract?: AutoExtractConfig
+}
+
+/** Optional background extraction configuration. */
+export interface AutoExtractConfig {
+  /** Enable background extraction on compaction and idle turn intervals (default `true`). */
+  enabled?: boolean
+  /** Minimum completed turns between idle-triggered extractions (default `6`). */
+  everyTurns?: number
+  /** Minimum transcript length before invoking the extractor model (default `800`). */
+  minTranscriptChars?: number
+  /** Explicit provider route override; empty reuses the session's last answered route. */
+  provider?: string
+  /** Explicit model id override; empty reuses the session's last answered route. */
+  model?: string
+  /** Max output tokens allocated to the extraction request (default `1024`). */
+  maxTokens?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-memory -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-present -->
 <a id="deepseek-aidsh-tool-present"></a>
 
@@ -5370,6 +5487,29 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-ralph -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-recall -->
+<a id="deepseek-aidsh-tool-recall"></a>
+
+## `@deepseek-ai/dsh-tool-recall`
+
+- `inject`: `tools` · `systemPrompt` · `sessionQuery`
+- `source`: [`packages/compaction/tool-recall/src/config.ts:10`](../packages/compaction/tool-recall/src/config.ts)
+
+```ts config-catalog
+/** Optional budgets governing `history_read` pagination and `history_search` snippets. */
+export interface ToolRecallConfig {
+  /** Maximum characters returned per `history_read` page. Safe integer `>= 256`; defaults to `8000`. */
+  maxReadChars?: number
+  /** Default hit limit for `history_search`. Safe integer `>= 1`; defaults to `10`. */
+  defaultSearchLimit?: number
+  /** Maximum hit limit accepted by `history_search`. Safe integer `>= defaultSearchLimit`; defaults to `50`. */
+  maxSearchLimit?: number
+  /** Target snippet window length around a `history_search` match. Safe integer `>= 20`; defaults to `160`. */
+  snippetContextChars?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-recall -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-registry-ptc -->
 <a id="deepseek-aidsh-tool-registry-ptc"></a>
@@ -6223,6 +6363,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-command-compact` | `commands` · `compaction` | [`packages/compaction/command-compact/src/index.ts`](../packages/compaction/command-compact/src/index.ts) |
 | `@deepseek-ai/dsh-command-feedback` | `commands` | [`packages/feedback/command-feedback/src/index.ts`](../packages/feedback/command-feedback/src/index.ts) |
 | `@deepseek-ai/dsh-command-goal` | `commands` · `goals` | [`packages/goal/command-goal/src/index.ts`](../packages/goal/command-goal/src/index.ts) |
+| `@deepseek-ai/dsh-command-memory` | `commands` · `memory` · `workingDirectory` | [`packages/memory/command-memory/src/index.ts`](../packages/memory/command-memory/src/index.ts) |
 | `@deepseek-ai/dsh-commands` | — | [`packages/interaction/commands/src/index.ts`](../packages/interaction/commands/src/index.ts) |
 | `@deepseek-ai/dsh-compaction-image-offload` | `agents` · `sessions` | [`packages/compaction/compaction-image-offload/src/index.ts`](../packages/compaction/compaction-image-offload/src/index.ts) |
 | `@deepseek-ai/dsh-config-editor` | `loader` · `profileContext` | [`packages/boot/config-editor/src/index.ts`](../packages/boot/config-editor/src/index.ts) |
@@ -6284,6 +6425,7 @@ Abstract service classes — a deployment loads a concrete implementation packag
 | `@deepseek-ai/dsh-fs` | `FileSystem` | — | [`packages/fs/fs/src/index.ts`](../packages/fs/fs/src/index.ts) |
 | `@deepseek-ai/dsh-host-directory-picker` | `DirectoryPicker` | — | [`packages/host/directory-picker/src/index.ts`](../packages/host/directory-picker/src/index.ts) |
 | `@deepseek-ai/dsh-jobs` | `JobRegistry` | — | [`packages/jobs/jobs/src/index.ts`](../packages/jobs/jobs/src/index.ts) |
+| `@deepseek-ai/dsh-memory` | `MemoryService` | — | [`packages/memory/memory/src/index.ts`](../packages/memory/memory/src/index.ts) |
 | `@deepseek-ai/dsh-ptc-runtime` | `PtcRuntime` | — | [`packages/ptc-runtime/ptc-runtime/src/index.ts`](../packages/ptc-runtime/ptc-runtime/src/index.ts) |
 | `@deepseek-ai/dsh-sandbox` | `SandboxProvider` | — | [`packages/sandbox/sandbox/src/index.ts`](../packages/sandbox/sandbox/src/index.ts) |
 | `@deepseek-ai/dsh-session-persistence` | `SessionPersistence` | — | [`packages/session/session-persistence/src/index.ts`](../packages/session/session-persistence/src/index.ts) |

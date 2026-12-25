@@ -2922,6 +2922,91 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'memory',
+    summary: 'Abstract persistent memory service mounted at `ctx.memory`.',
+    description: 'Abstract persistent memory service mounted at `ctx.memory`. Providers store durable user and project memories, enforce Muse entropy rules, and generate deterministic KV-cache-safe baseline snapshots.',
+    methods: [
+      {
+        signature: 'abstract resolveWorkspace(cwd: string, signal?: AbortSignal): Promise<MemoryResolvedWorkspace>',
+        description: 'Resolve the canonical workspace key and project root for `cwd`.',
+        parameters: [{ name: 'cwd', description: 'working directory inside or outside a Git repository.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'canonical workspace identity shared across linked Git worktrees.',
+      },
+      {
+        signature: 'abstract buildBaseline(cwd: string, signal?: AbortSignal): Promise<MemoryBaselineSnapshot>',
+        description: 'Run maintenance and build a frozen `MEMORY.md` baseline snapshot for `cwd`.',
+        parameters: [{ name: 'cwd', description: 'active session working directory.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'combined baseline index text, digest, included ids, and UTF-8 byte length.',
+      },
+      {
+        signature: 'abstract search(request: MemorySearchRequest, signal?: AbortSignal): Promise<MemorySearchHit[]>',
+        description: 'Search memories matching the supplied query and filters.',
+        parameters: [{ name: 'request', description: 'query string, scope/state filters, and hit-recording preference.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'ranked search hits.',
+      },
+      {
+        signature: 'abstract get(id: MemoryId, options?: MemoryGetOptions, signal?: AbortSignal): Promise<MemoryEntry | undefined>',
+        description: 'Fetch a single memory entry by id.',
+        parameters: [{ name: 'id', description: 'target memory identifier.' }, { name: 'options', description: 'optional hit-recording control (`recordHit` defaults to `true`).' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'the entry, or `undefined` when absent.',
+      },
+      {
+        signature: 'abstract write(input: MemoryWriteInput, signal?: AbortSignal): Promise<MemoryEntry>',
+        description: 'Create or update a memory entry after noise validation and path fingerprinting.',
+        parameters: [{ name: 'input', description: 'entry payload and scope metadata.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'the persisted memory entry.',
+      },
+      {
+        signature: 'abstract admitExtracted( cwd: string, candidates: readonly MemoryExtractedCandidate[], sourceSessionId?: SessionId, signal?: AbortSignal, ): Promise<MemoryAdmissionResult[]>',
+        description: 'Filter and admit auto-extracted memory candidates through the dual-track policy.',
+        parameters: [{ name: 'cwd', description: 'active session working directory.' }, { name: 'candidates', description: 'extracted candidates to evaluate.' }, { name: 'sourceSessionId', description: 'optional originating session id.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'one disposition per input candidate in order.',
+      },
+      {
+        signature: 'abstract setPinned(id: MemoryId, pinned: boolean, signal?: AbortSignal): Promise<MemoryEntry>',
+        description: 'Pin or unpin an existing entry.',
+        parameters: [{ name: 'id', description: 'target memory identifier.' }, { name: 'pinned', description: 'desired pinned state.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'the updated entry.',
+      },
+      {
+        signature: 'abstract promote(id: MemoryId, signal?: AbortSignal): Promise<MemoryEntry>',
+        description: 'Promote a `candidate`, `stale`, or `archived` entry back to `active`.',
+        parameters: [{ name: 'id', description: 'target memory identifier.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'the updated entry.',
+      },
+      {
+        signature: 'abstract archive(id: MemoryId, signal?: AbortSignal): Promise<MemoryEntry>',
+        description: 'Transition an entry to `archived`.',
+        parameters: [{ name: 'id', description: 'target memory identifier.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'the updated entry.',
+      },
+      {
+        signature: 'abstract delete(id: MemoryId, signal?: AbortSignal): Promise<boolean>',
+        description: 'Permanently delete an entry from storage and regenerate its scope index.',
+        parameters: [{ name: 'id', description: 'target memory identifier.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: '`true` if the entry existed and was deleted, `false` otherwise.',
+      },
+      {
+        signature: 'abstract list(filter?: MemoryListFilter, signal?: AbortSignal): Promise<MemoryEntry[]>',
+        description: 'List memories matching the supplied filter without incrementing hit counts.',
+        parameters: [{ name: 'filter', description: 'optional scope, workspace, kind, and state filters.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'matching entries in deterministic order.',
+      },
+      {
+        signature: 'abstract maintain(cwd: string, signal?: AbortSignal): Promise<MemoryMaintenanceReport>',
+        description: 'Reconcile disk edits, detect verified-path drift, decay zero-hit entries, and rewrite `MEMORY.md`.',
+        parameters: [{ name: 'cwd', description: 'active workspace directory.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'summary of reconciled, stale, and archived entries.',
+      },
+      {
+        signature: 'abstract dashboard(cwd: string, signal?: AbortSignal): Promise<MemoryDashboardSnapshot>',
+        description: 'Compute a human-readable dashboard snapshot for the user store and active workspace.',
+        parameters: [{ name: 'cwd', description: 'active workspace directory.' }, { name: 'signal', description: 'optional cancellation signal.' }],
+        returns: 'state counts, baseline byte size, and visible entries.',
+      },
+    ],
+  },
+  {
     key: 'messageFeedback',
     summary: 'Session-log service; cold operations never construct a Session or Agent.',
     description: 'Session-log service; cold operations never construct a Session or Agent.',
@@ -9329,6 +9414,82 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface McpToolSearchPage {\n    tools: Array<{\n        name: string;\n        description: string;\n    }>;\n    total: number;\n    nextCursor?: McpToolSearchCursor;\n}',
   },
   {
+    name: 'MemoryAdmissionResult',
+    declaration: 'export interface MemoryAdmissionResult {\n    readonly status: \'admitted\' | \'updated\' | \'rejected\';\n    readonly entry?: MemoryEntry;\n    readonly reason?: string;\n}',
+  },
+  {
+    name: 'MemoryBaselineSnapshot',
+    declaration: 'export interface MemoryBaselineSnapshot {\n    readonly workspaceKey: MemoryWorkspaceKey;\n    readonly text: string;\n    readonly digest: string;\n    readonly userEntryIds: readonly MemoryId[];\n    readonly projectEntryIds: readonly MemoryId[];\n    readonly totalBytes: number;\n}',
+  },
+  {
+    name: 'MemoryDashboardCounts',
+    declaration: 'export interface MemoryDashboardCounts {\n    readonly active: number;\n    readonly candidate: number;\n    readonly stale: number;\n    readonly archived: number;\n}',
+  },
+  {
+    name: 'MemoryDashboardSnapshot',
+    declaration: 'export interface MemoryDashboardSnapshot {\n    readonly workspaceKey: MemoryWorkspaceKey;\n    readonly projectRoot: string;\n    readonly counts: MemoryDashboardCounts;\n    readonly baselineBytes: number;\n    readonly entries: readonly MemoryEntry[];\n}',
+  },
+  {
+    name: 'MemoryEntry',
+    declaration: 'export interface MemoryEntry {\n    readonly id: MemoryId;\n    readonly scope: MemoryScope;\n    readonly workspaceKey?: MemoryWorkspaceKey;\n    readonly kind: MemoryKind;\n    readonly state: MemoryState;\n    readonly origin: MemoryOrigin;\n    readonly title: string;\n    readonly summary: string;\n    readonly content: string;\n    readonly pinned: boolean;\n    readonly hitCount: number;\n    readonly lastHitAt?: number;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n    readonly sourceSessionId?: SessionId;\n    readonly verifiedPaths: readonly VerifiedPathDigest[];\n    readonly staleReason?: string;\n}',
+  },
+  {
+    name: 'MemoryExtractedCandidate',
+    declaration: 'export interface MemoryExtractedCandidate {\n    readonly scope: MemoryScope;\n    readonly kind: MemoryKind;\n    readonly title: string;\n    readonly summary: string;\n    readonly content: string;\n    readonly confidence: \'high\' | \'low\';\n    readonly verifiedPaths?: readonly string[];\n}',
+  },
+  {
+    name: 'MemoryGetOptions',
+    declaration: 'export interface MemoryGetOptions {\n    readonly recordHit?: boolean;\n}',
+  },
+  {
+    name: 'MemoryId',
+    declaration: 'export type MemoryId = Branded<\'MemoryId\'>;',
+  },
+  {
+    name: 'MemoryKind',
+    declaration: 'export type MemoryKind = \'user\' | \'feedback\' | \'project\' | \'reference\';',
+  },
+  {
+    name: 'MemoryListFilter',
+    declaration: 'export interface MemoryListFilter {\n    readonly cwd?: string;\n    readonly workspaceKey?: MemoryWorkspaceKey;\n    readonly scope?: MemoryScope;\n    readonly kind?: MemoryKind;\n    readonly state?: MemoryState | \'all\';\n}',
+  },
+  {
+    name: 'MemoryMaintenanceReport',
+    declaration: 'export interface MemoryMaintenanceReport {\n    readonly workspaceKey: MemoryWorkspaceKey;\n    readonly checkedCount: number;\n    readonly markedStale: readonly MemoryId[];\n    readonly archivedByDecay: readonly MemoryId[];\n    readonly reconciledFromDisk: readonly MemoryId[];\n}',
+  },
+  {
+    name: 'MemoryOrigin',
+    declaration: 'export type MemoryOrigin = \'explicit\' | \'auto-high\' | \'auto-low\' | \'user\';',
+  },
+  {
+    name: 'MemoryResolvedWorkspace',
+    declaration: 'export interface MemoryResolvedWorkspace {\n    readonly workspaceKey: MemoryWorkspaceKey;\n    readonly projectRoot: string;\n    readonly sharedGitDir?: string;\n}',
+  },
+  {
+    name: 'MemoryScope',
+    declaration: 'export type MemoryScope = \'user\' | \'project\';',
+  },
+  {
+    name: 'MemorySearchHit',
+    declaration: 'export interface MemorySearchHit {\n    readonly entry: MemoryEntry;\n    readonly score: number;\n}',
+  },
+  {
+    name: 'MemorySearchRequest',
+    declaration: 'export interface MemorySearchRequest {\n    readonly query: string;\n    readonly cwd?: string;\n    readonly workspaceKey?: MemoryWorkspaceKey;\n    readonly scope?: MemoryScope;\n    readonly kind?: MemoryKind;\n    readonly includeArchived?: boolean;\n    readonly includeCandidates?: boolean;\n    readonly includeStale?: boolean;\n    readonly limit?: number;\n    readonly recordHit?: boolean;\n}',
+  },
+  {
+    name: 'MemoryState',
+    declaration: 'export type MemoryState = \'active\' | \'candidate\' | \'stale\' | \'archived\';',
+  },
+  {
+    name: 'MemoryWorkspaceKey',
+    declaration: 'export type MemoryWorkspaceKey = Branded<\'MemoryWorkspaceKey\'>;',
+  },
+  {
+    name: 'MemoryWriteInput',
+    declaration: 'export interface MemoryWriteInput {\n    readonly id?: MemoryId;\n    readonly scope: MemoryScope;\n    readonly workspaceKey?: MemoryWorkspaceKey;\n    readonly cwd?: string;\n    readonly kind: MemoryKind;\n    readonly state?: MemoryState;\n    readonly origin?: MemoryOrigin;\n    readonly title: string;\n    readonly summary: string;\n    readonly content: string;\n    readonly pinned?: boolean;\n    readonly sourceSessionId?: SessionId;\n    readonly verifiedPaths?: readonly string[];\n}',
+  },
+  {
     name: 'Mergeability',
     declaration: 'export type Mergeability = \'mergeable\' | \'conflicting\' | \'unknown\';',
   },
@@ -12383,6 +12544,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'UserMessage',
     declaration: 'export interface UserMessage extends MessageBase {\n    readonly role: \'user\';\n}',
+  },
+  {
+    name: 'VerifiedPathDigest',
+    declaration: 'export interface VerifiedPathDigest {\n    readonly path: string;\n    readonly exists: boolean;\n    readonly size?: number;\n    readonly sha256?: string;\n}',
   },
   {
     name: 'VerifiedWebhookDelivery',

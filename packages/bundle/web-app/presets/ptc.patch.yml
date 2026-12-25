@@ -45,6 +45,10 @@
             name: '@deepseek-ai/dsh-command-goal'
           - id: tool-goal
             name: '@deepseek-ai/dsh-tool-goal'
+          - id: command-memory
+            name: '@deepseek-ai/dsh-command-memory'
+          - id: tool-memory
+            name: '@deepseek-ai/dsh-tool-memory'
           - id: planning
             name: cordis:group
             group: true
@@ -73,10 +77,12 @@
               compaction: true
               toolResultPruner: true
             config:
-              - id: compaction-basic
-                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: compact-recallable
+                name: '@deepseek-ai/dsh-compact-recallable'
               - id: command-compact
                 name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-recall
+                name: '@deepseek-ai/dsh-tool-recall'
               - id: tool-result-pruner
                 name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
                 config:
