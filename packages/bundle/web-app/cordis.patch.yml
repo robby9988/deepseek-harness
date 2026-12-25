@@ -528,6 +528,9 @@
     - id: ui-trajectory
       name: '@deepseek-ai/dsh-client-ui-trajectory'
 
+    - id: ui-insights
+      name: '@deepseek-ai/dsh-client-ui-insights'
+
 # ── the agent plane moves behind agent presets ─────────────────────────────
 #
 # Every row below composes what ONE agent contributes to the host registries:

@@ -1,5 +1,5 @@
 ---
-description: "Session usage and cost overviews, day listings, context inspection, fleet lineage, and the provenance pricing engine with live price overrides, for deployments and maintainers composing or debugging session insights."
+description: "Session usage and cost overviews, day listings, context inspection, fleet lineage, and the price-source engine with live price overrides, for deployments and maintainers composing or debugging session insights."
 kind: "package-reference"
 ---
 
@@ -87,7 +87,7 @@ This section explains the design decisions behind the service; the observable be
 
 - **Ledger first, index second.** The `sessionUsageLedger` projection folds each session's settled requests into cost-evaluable cells keyed by UTC day, provider route, peak slot, and prompt band. The derived SQLite index then aggregates those cells across sessions, so one reconciliation serves every window.
 - **Costs are computed at read time.** The index stores token counts, never prices. Every query evaluates the cells against the overrides and staleness age in effect at that moment, which is what makes a Settings edit retroactive.
-- **Provenance travels with every figure.** Each priced breakdown records where its price came from and how current it is, so a surface can distinguish a verified price from a catalog fallback or an override.
+- **Price sources travel with every figure.** Each priced breakdown records where its price came from and how current it is, so a surface can distinguish a verified price from a catalog fallback or an override.
 - **A disposable, guarded index.** The database carries its own application id; a foreign or unowned file is refused before any mutating pragma, and an owned file at another schema version is rebuilt in place.
 
 ### Source map
