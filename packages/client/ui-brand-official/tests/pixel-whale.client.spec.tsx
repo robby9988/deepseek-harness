@@ -32,7 +32,7 @@ describe('pixel whale frame layer', () => {
     const canvas = view.container.querySelector('canvas')
     expect(canvas?.getAttribute('aria-hidden')).toBe('true')
     expect(canvas?.nextElementSibling?.textContent).toBe('content')
-    expect(attach).toHaveBeenCalledExactlyOnceWith(canvas, WHALE_ARTWORK, expect.stringContaining('breach-atlas'))
+    expect(attach).toHaveBeenCalledExactlyOnceWith(canvas, WHALE_ARTWORK)
     view.rerender(<PixelWhale {...light} hero><p>updated</p></PixelWhale>)
     expect(attach).toHaveBeenCalledOnce()
     view.unmount()

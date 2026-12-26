@@ -56,6 +56,19 @@ export { RiskConfirmation } from './RiskConfirmation.tsx'
 export type { RiskConfirmationProps } from './RiskConfirmation.tsx'
 export { ConnectionIndicator } from './ConnectionIndicator.tsx'
 export type { ConnectionIndicatorState } from './ConnectionIndicator.tsx'
+export {
+  MisiLogo,
+  MISI_LOGO_VIEWBOX,
+  MISI_LOGO_INK_PATHS,
+  MISI_LOGO_BLUE_PATH,
+  MISI_LOGO_RED_DOT,
+  MISI_LOGO_COMPACT_INK_PATHS,
+  MISI_LOGO_COMPACT_BLUE_PATH,
+  MISI_LOGO_COMPACT_RED_DOT,
+  MISI_WORDMARK_VIEWBOX,
+  MISI_WORDMARK_PATHS,
+} from './MisiLogo.tsx'
+export type { MisiLogoProps } from './MisiLogo.tsx'
 export { FishLogo, FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from './FishLogo.tsx'
 export { BrandWordmark } from './BrandWordmark.tsx'
 export type { BrandWordmarkProps } from './BrandWordmark.tsx'

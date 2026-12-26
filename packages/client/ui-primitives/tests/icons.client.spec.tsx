@@ -280,28 +280,45 @@ describe('product icon set', () => {
   })
 })
 
-describe('FishLogo', () => {
-  it('renders the fish path in currentColor at the native ratio', () => {
-    const { container } = render(<primitives.FishLogo />)
-    const svg = container.querySelector('svg')!
-    expect(svg.getAttribute('width')).toBe('24')
-    expect(Number(svg.getAttribute('height'))).toBeCloseTo(17.66, 1)
-    expect(svg.getAttribute('viewBox')).toBe('0 0 23.16 17.04')
-    expect(container.querySelectorAll('path')).toHaveLength(1)
-    expect(container.innerHTML).toContain('currentColor')
-    expect(container.innerHTML).not.toContain('M0 0L23.16')
+describe('MisiLogo & FishLogo', () => {
+  it('renders the compact LOD mark at <= 28px and full detail above 28px', () => {
+    const compact = render(<primitives.MisiLogo size={24} />)
+    const compactSvg = compact.container.querySelector('svg')!
+    expect(compactSvg.getAttribute('width')).toBe('24')
+    expect(compactSvg.getAttribute('height')).toBe('24')
+    expect(compactSvg.getAttribute('viewBox')).toBe('0 0 100 100')
+    expect(compact.container.querySelectorAll('path')).toHaveLength(primitives.MISI_LOGO_COMPACT_INK_PATHS.length + 1)
+    expect(compact.container.querySelector('circle')?.getAttribute('fill')).toBe('var(--dsh-brand-mark-spark, #e62e2d)')
+    compact.unmount()
+
+    const full = render(<primitives.MisiLogo size={36} />)
+    expect(full.container.querySelectorAll('path')).toHaveLength(primitives.MISI_LOGO_INK_PATHS.length + 1)
+    full.unmount()
+
+    const mono = render(<primitives.MisiLogo size={24} variant="full" tone="monochrome" />)
+    expect(mono.container.querySelectorAll('path')).toHaveLength(primitives.MISI_LOGO_INK_PATHS.length + 1)
+    expect(mono.container.querySelector('circle')?.getAttribute('fill')).toBe('currentColor')
+    mono.unmount()
+
+    const alias = render(<primitives.FishLogo />)
+    const aliasSvg = alias.container.querySelector('svg')!
+    expect(aliasSvg.getAttribute('width')).toBe('24')
+    expect(aliasSvg.getAttribute('height')).toBe('24')
+    expect(aliasSvg.getAttribute('viewBox')).toBe('0 0 100 100')
   })
 })
 
 describe('BrandWordmark', () => {
-  it('can render the name artwork with or without its leading mark', () => {
+  it('can render the Misi name artwork with or without its leading mark', () => {
     const view = render(<primitives.BrandWordmark />)
     const svg = view.container.querySelector('svg')!
-    expect(svg.getAttribute('width')).toBe('182')
-    expect(svg.getAttribute('viewBox')).toBe('0 0 182 24')
+    expect(svg.getAttribute('width')).toBe('96')
+    expect(svg.getAttribute('viewBox')).toBe('0 0 96 24')
+    expect(view.container.querySelector('circle')).not.toBeNull()
 
     view.rerender(<primitives.BrandWordmark includeMark={false} />)
-    expect(svg.getAttribute('width')).toBe('156')
-    expect(svg.getAttribute('viewBox')).toBe('26 0 156 24')
+    expect(svg.getAttribute('width')).toBe('66')
+    expect(svg.getAttribute('viewBox')).toBe('30 0 66 24')
+    expect(view.container.querySelector('circle')).toBeNull()
   })
 })

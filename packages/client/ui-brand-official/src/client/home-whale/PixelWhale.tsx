@@ -1,10 +1,9 @@
-/** Home frame layer: a decorative canvas below the Conversation content, played by clicks on blank home space. */
+/** Home frame layer: a decorative Misi Brain-Leaf-Maze canvas below the Conversation content, pulsed by blank home clicks. */
 import { useCallback, useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { HeroFrameOwnerProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: the `useTheme` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
-import atlasUrl from '../assets/breach-atlas.webp'
 import { WHALE_ARTWORK } from './artwork.ts'
 import { attachPixelWhale, type PixelWhaleHandle } from './renderer.ts'
 import css from './PixelWhale.module.css'
@@ -34,8 +33,8 @@ function isBlankClick(event: MouseEvent<HTMLDivElement>): boolean {
 }
 
 /**
- * Wrap the Conversation scroll body; while the home is shown, paint the whale canvas below the Conversation content.
- * The canvas takes its ink from its computed color, so a theme switch or token override change repaints it.
+ * Wrap the Conversation scroll body; while the home is shown, paint the Misi emblem canvas below the Conversation
+ * content. The canvas reads dual-theme brand tokens, so a theme switch or token override change repaints it.
  * @param props - the home state, the theme hook, and the wrapped scroll body.
  * @returns a layout-neutral frame around the children.
  */
@@ -45,7 +44,7 @@ export function PixelWhale({ hero, useTheme, children }: PixelWhaleProps) {
   const palette = useTheme(theme => theme.active)
   const canvasRef = useCallback((canvas: HTMLCanvasElement | null) => {
     whale.current?.dispose()
-    whale.current = canvas === null ? undefined : attachPixelWhale(canvas, WHALE_ARTWORK, atlasUrl)
+    whale.current = canvas === null ? undefined : attachPixelWhale(canvas, WHALE_ARTWORK)
   }, [])
   useEffect(() => { whale.current?.redraw() }, [palette])
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {

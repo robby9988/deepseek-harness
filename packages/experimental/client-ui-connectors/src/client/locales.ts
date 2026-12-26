@@ -87,10 +87,10 @@ export const zh = {
   'problem.authorization-header': '使用 Bearer 令牌或 OAuth 时，不能再单独添加 Authorization 请求头。',
   'problem.name-oauth': '使用 OAuth 时，名称只能包含小写字母、数字和 -，并以字母开头。',
   'stdio.title': '运行本地命令？',
-  'stdio.body': '保存后，DSH 会以你的用户权限在本机运行“{command}”，不经过沙箱。只添加你信任的命令。',
+  'stdio.body': '保存后，Misi 会以你的用户权限在本机运行“{command}”，不经过沙箱。只添加你信任的命令。',
   'stdio.acknowledge': '我了解这个命令会以我的权限运行',
   'stdio.confirm': '保存并运行',
-  'stdio.enableBody': '启用后，DSH 会以你的用户权限在本机运行“{command}”，不经过沙箱。只启用你信任的命令。',
+  'stdio.enableBody': '启用后，Misi 会以你的用户权限在本机运行“{command}”，不经过沙箱。只启用你信任的命令。',
   'stdio.enableConfirm': '启用并运行',
 }
 
@@ -184,10 +184,10 @@ export const en: Record<ConnectorsLocaleKey, string> = {
   'problem.authorization-header': 'With a bearer token or OAuth, don’t add a separate Authorization header.',
   'problem.name-oauth': 'With OAuth, the name can contain only lowercase letters, digits, and -, and must start with a letter.',
   'stdio.title': 'Run a local command?',
-  'stdio.body': 'After you save, DSH runs “{command}” on this computer with your user permissions, outside the sandbox. Add only commands you trust.',
+  'stdio.body': 'After you save, Misi runs “{command}” on this computer with your user permissions, outside the sandbox. Add only commands you trust.',
   'stdio.acknowledge': 'I understand this command runs with my permissions',
   'stdio.confirm': 'Save and run',
-  'stdio.enableBody': 'After you enable it, DSH runs “{command}” on this computer with your user permissions, outside the sandbox. Enable only commands you trust.',
+  'stdio.enableBody': 'After you enable it, Misi runs “{command}” on this computer with your user permissions, outside the sandbox. Enable only commands you trust.',
   'stdio.enableConfirm': 'Enable and run',
 }
 
@@ -278,10 +278,10 @@ export const ja: Record<ConnectorsLocaleKey, string> = {
   'problem.authorization-header': 'Bearer トークンまたは OAuth を使用する場合は、Authorization ヘッダーを別途追加しないでください。',
   'problem.name-oauth': 'OAuth を使用する場合、名前には英小文字、数字、- のみを使用でき、先頭は英字である必要があります。',
   'stdio.title': 'ローカルコマンドを実行しますか？',
-  'stdio.body': '保存すると、DSH はこのコンピューター上で「{command}」をあなたのユーザー権限で実行します。サンドボックスは適用されません。信頼できるコマンドだけを追加してください。',
+  'stdio.body': '保存すると、Misi はこのコンピューター上で「{command}」をあなたのユーザー権限で実行します。サンドボックスは適用されません。信頼できるコマンドだけを追加してください。',
   'stdio.acknowledge': 'このコマンドが自分の権限で実行されることを理解しました',
   'stdio.confirm': '保存して実行',
-  'stdio.enableBody': '有効にすると、DSH はこのコンピューター上で「{command}」をあなたのユーザー権限で実行します。サンドボックスは適用されません。信頼できるコマンドだけを有効にしてください。',
+  'stdio.enableBody': '有効にすると、Misi はこのコンピューター上で「{command}」をあなたのユーザー権限で実行します。サンドボックスは適用されません。信頼できるコマンドだけを有効にしてください。',
   'stdio.enableConfirm': '有効にして実行',
 }
 
@@ -372,10 +372,10 @@ export const es: Record<ConnectorsLocaleKey, string> = {
   'problem.authorization-header': 'Con un token Bearer u OAuth, no agregue un encabezado Authorization aparte.',
   'problem.name-oauth': 'Con OAuth, el nombre solo puede contener letras minúsculas, dígitos y -, y debe empezar con una letra.',
   'stdio.title': '¿Ejecutar un comando local?',
-  'stdio.body': 'Al guardar, DSH ejecutará “{command}” en esta computadora con sus permisos de usuario, fuera del entorno aislado. Agregue solo comandos en los que confíe.',
+  'stdio.body': 'Al guardar, Misi ejecutará “{command}” en esta computadora con sus permisos de usuario, fuera del entorno aislado. Agregue solo comandos en los que confíe.',
   'stdio.acknowledge': 'Entiendo que este comando se ejecuta con mis permisos',
   'stdio.confirm': 'Guardar y ejecutar',
-  'stdio.enableBody': 'Al habilitarlo, DSH ejecutará “{command}” en esta computadora con sus permisos de usuario, fuera del entorno aislado. Habilite solo comandos en los que confíe.',
+  'stdio.enableBody': 'Al habilitarlo, Misi ejecutará “{command}” en esta computadora con sus permisos de usuario, fuera del entorno aislado. Habilite solo comandos en los que confíe.',
   'stdio.enableConfirm': 'Habilitar y ejecutar',
 }
 
@@ -466,10 +466,10 @@ export const fr: Record<ConnectorsLocaleKey, string> = {
   'problem.authorization-header': 'Avec un jeton Bearer ou OAuth, n’ajoutez pas d’en-tête Authorization distinct.',
   'problem.name-oauth': 'Avec OAuth, le nom ne peut contenir que des lettres minuscules, des chiffres et -, et doit commencer par une lettre.',
   'stdio.title': 'Exécuter une commande locale ?',
-  'stdio.body': 'Après l’enregistrement, DSH exécutera « {command} » sur cet ordinateur avec vos permissions d’utilisateur, hors du bac à sable. N’ajoutez que des commandes auxquelles vous faites confiance.',
+  'stdio.body': 'Après l’enregistrement, Misi exécutera « {command} » sur cet ordinateur avec vos permissions d’utilisateur, hors du bac à sable. N’ajoutez que des commandes auxquelles vous faites confiance.',
   'stdio.acknowledge': 'Je comprends que cette commande s’exécute avec mes permissions',
   'stdio.confirm': 'Enregistrer et exécuter',
-  'stdio.enableBody': 'Après l’activation, DSH exécutera « {command} » sur cet ordinateur avec vos permissions d’utilisateur, hors du bac à sable. N’activez que des commandes auxquelles vous faites confiance.',
+  'stdio.enableBody': 'Après l’activation, Misi exécutera « {command} » sur cet ordinateur avec vos permissions d’utilisateur, hors du bac à sable. N’activez que des commandes auxquelles vous faites confiance.',
   'stdio.enableConfirm': 'Activer et exécuter',
 }
 
@@ -560,10 +560,10 @@ export const de: Record<ConnectorsLocaleKey, string> = {
   'problem.authorization-header': 'Fügen Sie bei einem Bearer-Token oder OAuth keinen separaten Authorization-Header hinzu.',
   'problem.name-oauth': 'Bei OAuth darf der Name nur Kleinbuchstaben, Ziffern und - enthalten und muss mit einem Buchstaben beginnen.',
   'stdio.title': 'Lokalen Befehl ausführen?',
-  'stdio.body': 'Nach dem Speichern führt DSH „{command}“ auf diesem Computer mit Ihren Benutzerberechtigungen außerhalb der Sandbox aus. Fügen Sie nur Befehle hinzu, denen Sie vertrauen.',
+  'stdio.body': 'Nach dem Speichern führt Misi „{command}“ auf diesem Computer mit Ihren Benutzerberechtigungen außerhalb der Sandbox aus. Fügen Sie nur Befehle hinzu, denen Sie vertrauen.',
   'stdio.acknowledge': 'Ich verstehe, dass dieser Befehl mit meinen Berechtigungen ausgeführt wird',
   'stdio.confirm': 'Speichern und ausführen',
-  'stdio.enableBody': 'Nach dem Aktivieren führt DSH „{command}“ auf diesem Computer mit Ihren Benutzerberechtigungen außerhalb der Sandbox aus. Aktivieren Sie nur Befehle, denen Sie vertrauen.',
+  'stdio.enableBody': 'Nach dem Aktivieren führt Misi „{command}“ auf diesem Computer mit Ihren Benutzerberechtigungen außerhalb der Sandbox aus. Aktivieren Sie nur Befehle, denen Sie vertrauen.',
   'stdio.enableConfirm': 'Aktivieren und ausführen',
 }
 
@@ -654,10 +654,10 @@ export const ru: Record<ConnectorsLocaleKey, string> = {
   'problem.authorization-header': 'При использовании Bearer-токена или OAuth не добавляйте отдельный заголовок Authorization.',
   'problem.name-oauth': 'При использовании OAuth имя должно начинаться с буквы и может содержать только строчные латинские буквы, цифры и -.',
   'stdio.title': 'Запустить локальную команду?',
-  'stdio.body': 'После сохранения DSH запустит «{command}» на этом компьютере с вашими правами пользователя, вне песочницы. Добавляйте только команды, которым доверяете.',
+  'stdio.body': 'После сохранения Misi запустит «{command}» на этом компьютере с вашими правами пользователя, вне песочницы. Добавляйте только команды, которым доверяете.',
   'stdio.acknowledge': 'Я понимаю, что эта команда запускается с моими правами',
   'stdio.confirm': 'Сохранить и запустить',
-  'stdio.enableBody': 'После включения DSH запустит «{command}» на этом компьютере с вашими правами пользователя, вне песочницы. Включайте только команды, которым доверяете.',
+  'stdio.enableBody': 'После включения Misi запустит «{command}» на этом компьютере с вашими правами пользователя, вне песочницы. Включайте только команды, которым доверяете.',
   'stdio.enableConfirm': 'Включить и запустить',
 }
 
@@ -748,9 +748,9 @@ export const pt: Record<ConnectorsLocaleKey, string> = {
   'problem.authorization-header': 'Com um token Bearer ou OAuth, não adicione um cabeçalho Authorization separado.',
   'problem.name-oauth': 'Com OAuth, o nome só pode conter letras minúsculas, dígitos e -, e deve começar com uma letra.',
   'stdio.title': 'Executar um comando local?',
-  'stdio.body': 'Depois que você salvar, o DSH executará “{command}” neste computador com suas permissões de usuário, fora do sandbox. Adicione apenas comandos em que você confia.',
+  'stdio.body': 'Depois que você salvar, o Misi executará “{command}” neste computador com suas permissões de usuário, fora do sandbox. Adicione apenas comandos em que você confia.',
   'stdio.acknowledge': 'Entendo que este comando é executado com minhas permissões',
   'stdio.confirm': 'Salvar e executar',
-  'stdio.enableBody': 'Depois que você ativar, o DSH executará “{command}” neste computador com suas permissões de usuário, fora do sandbox. Ative apenas comandos em que você confia.',
+  'stdio.enableBody': 'Depois que você ativar, o Misi executará “{command}” neste computador com suas permissões de usuário, fora do sandbox. Ative apenas comandos em que você confia.',
   'stdio.enableConfirm': 'Ativar e executar',
 }

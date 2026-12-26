@@ -13,49 +13,45 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function scene(options: WhaleArtwork = WHALE_ARTWORK, missingContext = -1) {
+function scene(options: WhaleArtwork = WHALE_ARTWORK, missingContext = false, tokenVars = true) {
   let now = 0
   let nextFrame = 1
   const frames = new Map<number, FrameRequestCallback>()
-  const pixels = new Uint8ClampedArray(2304 * 1296 * 4)
-  for (let i = 0; i < 137; i++) {
-    const offset = (Math.floor(i / 12) * 108 * 2304 + (i % 12) * 192) * 4
-    pixels[offset] = 90
-    pixels[offset + 1] = 180
-  }
-  const drawing = () => ({
-    clearRect: vi.fn(), drawImage: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), setTransform: vi.fn(),
-    fillText: vi.fn<(text: string, x: number, y: number) => void>(),
-    measureText: vi.fn((text: string) => ({ width: text.length * 6 }) as TextMetrics),
-    createImageData: vi.fn((size: number | ImageData, rows?: number) => {
-      const width = typeof size === 'number' ? size : size.width
-      const height = typeof size === 'number' ? rows ?? 0 : size.height
-      return { data: new Uint8ClampedArray(width * height * 4), width, height, colorSpace: 'srgb' as const }
-    }),
-    putImageData: vi.fn<(data: ImageData, x: number, y: number) => void>(),
-    getImageData: vi.fn(() => ({ data: pixels, width: 2304, height: 1296, colorSpace: 'srgb' as const })),
+  const drawing = {
+    clearRect: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    scale: vi.fn(),
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    quadraticCurveTo: vi.fn(),
+    bezierCurveTo: vi.fn(),
+    arc: vi.fn(),
+    stroke: vi.fn(),
+    fill: vi.fn(),
+    setTransform: vi.fn(),
+    strokeStyle: '',
+    fillStyle: '',
+    lineWidth: 1,
+    lineCap: 'butt' as CanvasLineCap,
+    lineJoin: 'miter' as CanvasLineJoin,
     globalAlpha: 1,
-  })
-  const contexts: ReturnType<typeof drawing>[] = []
-  const canvases: HTMLCanvasElement[] = []
-  const image = document.createElement('img')
-  Object.defineProperties(image, { naturalWidth: { value: 2304, configurable: true }, naturalHeight: { value: 1296 } })
-  vi.stubGlobal('Image', function () { return image })
+  }
   const media = Object.assign(new EventTarget(), { matches: false })
+  const highContrast = Object.assign(new EventTarget(), { matches: false })
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   const disposers: ReturnType<typeof vi.fn>[] = []
   let onResize = () => {}
   let onVisibility: (entries: { isIntersecting: boolean }[]) => void = () => {}
   vi.spyOn(performance, 'now').mockImplementation(() => now)
-  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
-    const context = drawing()
-    const partial: Partial<CanvasRenderingContext2D> = context
-    contexts.push(context)
-    canvases.push(this)
-    return contexts.length - 1 === missingContext ? null : partial as CanvasRenderingContext2D
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+    const partial: Partial<CanvasRenderingContext2D> = drawing
+    return missingContext ? null : partial as CanvasRenderingContext2D
   })
   vi.stubGlobal('devicePixelRatio', 3)
-  vi.stubGlobal('matchMedia', () => media)
+  vi.stubGlobal('matchMedia', (query: string) => query.includes('forced-colors') ? highContrast : media)
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     const id = nextFrame++
     frames.set(id, callback)
@@ -74,242 +70,183 @@ function scene(options: WhaleArtwork = WHALE_ARTWORK, missingContext = -1) {
   })
   const surface = document.createElement('div')
   const canvas = document.createElement('canvas')
+  if (tokenVars) {
+    canvas.style.setProperty('--dsh-brand-mark-ink', 'rgb(20, 24, 36)')
+    canvas.style.setProperty('--dsh-brand-mark-path', 'rgb(0, 47, 167)')
+    canvas.style.setProperty('--dsh-brand-mark-spark', 'rgb(230, 46, 45)')
+    canvas.style.setProperty('--dsh-brand-mark-rest-opacity', '0.14')
+  }
+  canvas.style.color = 'rgb(120, 120, 130)'
   let width = 1200
   Object.defineProperties(canvas, {
-    clientWidth: { get: () => width }, clientHeight: { get: () => 900 },
+    clientWidth: { get: () => width },
+    clientHeight: { get: () => 900 },
   })
-  vi.spyOn(canvas, 'getBoundingClientRect').mockImplementation(() => new DOMRect(10, 20, width, 900))
   surface.append(canvas)
   document.body.append(surface)
-  const whale = attachPixelWhale(canvas, options, 'data:image/webp;base64,fixture')
-  const dispose = whale.dispose
-  releases.push(dispose)
-  const click = whale.play
+  const emblem = attachPixelWhale(canvas, options)
+  releases.push(emblem.dispose)
+
   function step(time: number) {
     now = time
     const pending = [...frames.values()]
     frames.clear()
     for (const callback of pending) callback(time)
   }
+
   return {
-    canvas, surface, contexts, canvases, image, media, hidden, disposers, frames,
-    dispose, click, step, getContext, pixels,
-    load: () => image.dispatchEvent(new Event('load')),
-    redraw: whale.redraw,
+    canvas, surface, drawing, media, highContrast, hidden, disposers, frames,
+    dispose: emblem.dispose,
+    click: emblem.play,
+    redraw: emblem.redraw,
+    step,
     width: (value: number) => { width = value; onResize() },
     visibility: (entries: { isIntersecting: boolean }[]) => { onVisibility(entries) },
   }
 }
 
-describe('official home pixel whale', () => {
-  it('alternates dots and code on completed clicks, without interrupting or automatically repeating', () => {
+describe('official Misi home emblem', () => {
+  it('draws the resting Brain-Leaf-Maze watermark at mount and plays an interruptible Klein Blue to Mecha Red pulse', () => {
     const s = scene()
-    const output = s.contexts[0]!
-    expect(s.image.hasAttribute('src')).toBe(false)
     expect(s.frames.size).toBe(0)
+    expect(s.drawing.stroke).toHaveBeenCalled()
+    expect(s.drawing.arc).toHaveBeenCalled()
+    expect(s.drawing.globalAlpha).toBe(1)
+
+    const restingStrokes = s.drawing.stroke.mock.calls.length
     s.click()
-    expect(s.image.getAttribute('src')).toBe('data:image/webp;base64,fixture')
+    expect(s.frames.size).toBe(1)
+
+    // Mid-trace phase: Klein Blue pulse draws two layered strokes along the breakthrough vein.
+    s.step(900)
+    expect(s.drawing.stroke.mock.calls.length).toBeGreaterThan(restingStrokes + 30)
+    expect(s.frames.size).toBe(1)
+
+    // Exit spark phase (progress ~0.72): draws both filled dot and expanding Mecha Red ring.
+    const arcsBeforeSpark = s.drawing.arc.mock.calls.length
+    s.step(1880)
+    expect(s.drawing.arc.mock.calls.length).toBeGreaterThanOrEqual(arcsBeforeSpark + 2)
+
+    // Interruptible: a fresh click mid-pulse restarts cleanly from the stem instead of being dropped.
     s.click()
+    expect(s.frames.size).toBe(1)
+    s.step(2000)
+    expect(s.frames.size).toBe(1)
+
+    // Pulse completes after rippleDurationMs from the restart and settles back to resting without looping.
+    s.step(4600)
     expect(s.frames.size).toBe(0)
-    s.load()
-    expect(s.canvases[1]!.width).toBe(0)
-    s.step(1500)
-    expect(output.arc).toHaveBeenCalled()
-    expect(output.globalAlpha).toBe(1)
-    s.click()
-    s.step(5750)
-    expect(s.frames.size).toBe(0)
-    const draws = output.arc.mock.calls.length
-    s.step(6000)
-    expect(output.arc).toHaveBeenCalledTimes(draws)
-    s.click()
-    s.step(6100)
-    expect(output.arc).toHaveBeenCalledTimes(draws)
-    expect(output.drawImage).toHaveBeenCalled()
-    expect(s.contexts[2]!.fillText).toHaveBeenCalled()
-    expect(s.contexts).toHaveLength(4)
-    s.step(12000)
-    expect(s.frames.size).toBe(0)
-    s.click(); s.step(13000)
-    expect(output.arc.mock.calls.length).toBeGreaterThan(draws)
-    s.dispose()
-    for (const canvas of s.canvases.slice(2)) expect(canvas.width).toBe(0)
   })
 
-  it('fills the code whale only with authored snippets', () => {
-    const options = { ...WHALE_ARTWORK, phrases: ['ctx.effect(() => dispose)', 'await agent.run()'] }
-    const s = scene(options)
-    for (let y = 15; y < 80; y++) {
-      for (let x = 20; x < 165; x++) s.pixels[((3 * 108 + y) * 2304 + x) * 4 + 1] = 180
-    }
-    s.click(); s.load(); s.step(5800)
-    s.click(); s.step(7300)
-    const texts = s.contexts[2]!.fillText.mock.calls.map(call => call[0])
-    expect(texts.length).toBeGreaterThan(0)
-    expect(texts.every(text => options.phrases.includes(text))).toBe(true)
-    const mask = s.contexts[3]!.putImageData.mock.calls.at(-1)![0].data
-    expect(mask[3]).toBe(180)
-    expect(mask[7]).toBe(0)
-    const count = s.contexts[2]!.fillText.mock.calls.length
-    s.step(7400)
-    expect(s.contexts[2]!.fillText).toHaveBeenCalledTimes(count)
+  it('falls back to computed color and default brand hexes when CSS brand variables are absent', () => {
+    const s = scene(WHALE_ARTWORK, false, false)
+    expect(s.drawing.stroke).toHaveBeenCalled()
+    expect(s.drawing.fill).toHaveBeenCalled()
+    expect(s.drawing.fillStyle).toBe('#e62e2d')
   })
 
-  it('plays only when its handle requests it', () => {
-    const s = scene()
-    s.surface.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 200, clientY: 200 }))
-    expect(s.image.hasAttribute('src')).toBe(false)
+  it('throttles frames to options.frameRate and coalesces redraw requests', () => {
+    const s = scene({ ...WHALE_ARTWORK, frameRate: 20 })
     s.click()
-    expect(s.image.hasAttribute('src')).toBe(true)
+    const afterStart = s.drawing.clearRect.mock.calls.length
+    // 10ms < 50ms interval: skips repaint while keeping the loop scheduled.
+    s.step(10)
+    expect(s.drawing.clearRect).toHaveBeenCalledTimes(afterStart)
+    expect(s.frames.size).toBe(1)
+    // 60ms >= 50ms interval: paints the next frame.
+    s.step(60)
+    expect(s.drawing.clearRect.mock.calls.length).toBeGreaterThan(afterStart)
+
+    // Coalesced redraws schedule a single layout frame.
+    const framesBefore = s.frames.size
+    s.redraw()
+    s.redraw()
+    expect(s.frames.size).toBe(framesBefore + 1)
+    s.step(120)
+    expect(s.canvas.width).toBe(2400)
   })
 
-  it('keeps a large breach in narrow homes and clips both fills within the canvas', () => {
+  it('scales down cleanly for narrow viewports and clears when hidden or zero-sized', () => {
     const s = scene()
     s.width(390)
-    s.step(16)
-    s.click(); s.load(); s.step(1500)
-    const dot = s.contexts[0]!.arc.mock.calls.at(-1)!
-    expect(dot[0]).toBeLessThan(0)
+    s.step(20)
     expect(s.canvas.width).toBe(780)
-    s.step(5800); s.click(); s.step(7300)
-    const image = s.contexts[0]!.drawImage.mock.calls.at(-1)!
-    expect(image[1]).toBeLessThan(0)
-    expect(image[3]).toBeGreaterThan(390)
-    expect(s.canvas.width).toBe(780)
-  })
 
-  it('stops hidden work, expires elapsed animations, and clears when reduced motion is enabled', () => {
-    const s = scene()
-    s.click(); s.load(); s.step(100)
+    s.click()
     s.hidden.mockReturnValue(true)
-    s.step(200)
+    s.step(100)
     expect(s.frames.size).toBe(0)
+
     s.hidden.mockReturnValue(false)
     document.dispatchEvent(new Event('visibilitychange'))
     expect(s.frames.size).toBe(1)
+
     s.visibility([])
     expect(s.frames.size).toBe(0)
     s.visibility([{ isIntersecting: true }])
     expect(s.frames.size).toBe(1)
-    s.media.matches = true
-    s.media.dispatchEvent(new Event('change'))
-    expect(s.frames.size).toBe(0)
-    s.click()
-    s.media.matches = false
-    s.media.dispatchEvent(new Event('change'))
-    expect(s.frames.size).toBe(0)
-    s.click()
-    s.media.matches = true
-    s.step(400)
-    expect(s.frames.size).toBe(0)
-    s.media.matches = false
-    s.click()
-    s.visibility([])
-    s.step(10000)
-    s.visibility([{ isIntersecting: true }])
-    expect(s.frames.size).toBe(0)
-  })
 
-  it('does not start a late load after motion is disabled, but allows a subsequent explicit click', () => {
-    const s = scene()
-    s.click()
-    s.media.matches = true
-    s.load()
-    expect(s.frames.size).toBe(0)
-    s.media.matches = false
-    s.click()
-    expect(s.frames.size).toBe(1)
-  })
-
-  it('redraws for palette and size changes without decoding the atlas again', () => {
-    const s = scene()
-    s.click(); s.load(); s.step(100)
-    const draws = s.contexts[0]!.arc.mock.calls.length
-    s.redraw()
-    s.redraw()
-    expect(s.contexts[0]!.arc.mock.calls.length).toBe(draws)
-    s.step(150)
-    expect(s.contexts[0]!.arc.mock.calls.length).toBeGreaterThan(draws)
     s.width(0)
     s.step(200)
     expect(s.frames.size).toBe(0)
-    s.width(390)
-    expect(s.canvas.width).not.toBe(780)
-    s.step(250)
-    expect(s.canvas.width).toBe(780)
-    expect(s.contexts).toHaveLength(2)
   })
 
-  it('throttles to the artwork frame rate and relays out the code fill on resize', () => {
+  it('keeps only the static resting watermark when reduced motion is enabled', () => {
     const s = scene()
-    s.click(); s.load(); s.step(100)
-    const draws = s.contexts[0]!.arc.mock.calls.length
-    s.step(110)
-    expect(s.contexts[0]!.arc).toHaveBeenCalledTimes(draws)
-    s.step(5800); s.click(); s.step(7300)
-    const lettering = s.contexts[2]!
-    const layouts = lettering.setTransform.mock.calls.length
-    s.width(900)
-    s.step(7320)
-    expect(lettering.setTransform.mock.calls.length).toBeGreaterThan(layouts)
-  })
+    s.click()
+    expect(s.frames.size).toBe(1)
 
-  it('stops decoration when the code fill cannot allocate its canvases', () => {
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const s = scene(WHALE_ARTWORK, 2)
-    s.click(); s.load(); s.step(5800)
-    s.click(); s.step(7300)
-    expect(warning).toHaveBeenCalledOnce()
+    // Media change mid-pulse stops the loop and repaints resting state.
+    s.media.matches = true
+    s.media.dispatchEvent(new Event('change'))
+    expect(s.frames.size).toBe(0)
+
+    // Click under reduced motion does not schedule any frame.
+    s.click()
+    expect(s.frames.size).toBe(0)
+
+    // Enabling reduced motion before a scheduled tick stops inside tick().
+    s.media.matches = false
+    s.click()
+    expect(s.frames.size).toBe(1)
+    s.media.matches = true
+    s.step(500)
     expect(s.frames.size).toBe(0)
   })
 
-  it('cancels frames and rejects callbacks retained before disposal', () => {
+  it('uses system foreground color without pulsing under forced-colors', () => {
+    const s = scene()
+    expect(s.drawing.stroke).toHaveBeenCalled()
+    s.click()
+    expect(s.frames.size).toBe(1)
+
+    s.highContrast.matches = true
+    s.highContrast.dispatchEvent(new Event('change'))
+    expect(s.frames.size).toBe(0)
+    expect(s.drawing.fillStyle).toBe('rgb(120, 120, 130)')
+    s.click()
+    expect(s.frames.size).toBe(0)
+  })
+
+  it('cancels frames and ignores callbacks after disposal', () => {
     const s = scene()
     s.click()
-    const lateLoad = s.image.onload!
-    const lateError = s.image.onerror!
+    s.redraw()
     s.dispose()
-    lateLoad.call(s.image, new Event('load'))
-    lateError.call(s.image, new Event('error'))
+    expect(s.frames.size).toBe(0)
     s.redraw()
     s.visibility([{ isIntersecting: true }])
     s.click()
     expect(s.frames.size).toBe(0)
-    expect(s.contexts).toHaveLength(1)
-    expect(s.image.hasAttribute('src')).toBe(false)
     for (const disconnect of s.disposers) expect(disconnect).toHaveBeenCalledOnce()
   })
 
-  it('leaves home usable without Canvas through an inert handle', () => {
-    const s = scene(WHALE_ARTWORK, 0)
+  it('returns an inert handle when Canvas 2D is unavailable', () => {
+    const s = scene(WHALE_ARTWORK, true)
     s.click()
     s.redraw()
     s.dispose()
     expect(s.frames.size).toBe(0)
     expect(s.disposers).toHaveLength(0)
-    expect(s.image.hasAttribute('src')).toBe(false)
-  })
-
-  it.each(['decode', 'geometry', 'context', 'pixels'] as const)('contains %s failure and does not retry until remount', (failure) => {
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const s = scene(WHALE_ARTWORK, failure === 'context' ? 1 : -1)
-    s.click()
-    if (failure === 'decode') s.image.dispatchEvent(new Event('error'))
-    else {
-      if (failure === 'geometry') Object.defineProperty(s.image, 'naturalWidth', { value: 1 })
-      if (failure === 'pixels') {
-        const original = s.getContext.getMockImplementation()!
-        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
-          const ctx = original.call(this, '2d') as CanvasRenderingContext2D
-          ctx.getImageData = () => { throw new Error('Unreadable atlas') }
-          return ctx
-        })
-      }
-      s.load()
-    }
-    expect(warning).toHaveBeenCalledOnce()
-    s.click(); s.step(100)
-    expect(s.frames.size).toBe(0)
-    expect(s.contexts[0]!.arc).not.toHaveBeenCalled()
   })
 })

@@ -75,47 +75,102 @@
   white-space: nowrap;
 }
 
-/* Keep hover detection on a stationary box while the fallback mark moves
+/* Keep hover detection on a stationary box while the fallback mark animates
    within it. A slot occupant styles and animates its own mark. */
-.fishHitbox {
+.markHitbox {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
 }
 
-/* The swim morph's curves poke slightly past the viewBox edges, so clipping
-   would slice the tail mid-wag. The hero mark stays in the same primary ink
-   as its headline. */
-.fish {
+/* The hero mark inherits the headline's primary ink and exposes the Klein Blue
+   labyrinth vein and Mecha Red spark via ui-theme brand tokens. */
+.mark {
   display: block;
   overflow: visible;
-  transform-origin: 50% 60%;
+  transform-origin: 50% 54%;
   color: var(--dsw-alias-label-primary);
 }
 
-/* Hover swim: a slow continuous sway about the body center — the head
-   (left) lifts as the whale rises, then settles back with a small
-   counter-tilt, like treading water. Negative rotation = head up (the head
-   is the left half; origin 50% 60%). */
-@keyframes hero-fish-swim {
+.markPath {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 0;
+}
+
+.markSpark {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Hover pulse: calm micro-lift paired with a Klein Blue breakthrough sweep and
+   Mecha Red exit spark, interruptible immediately on pointer leave. */
+@keyframes hero-misi-breathe {
   0%,
   100% {
-    transform: none;
+    transform: translateY(0);
   }
 
-  35% {
-    transform: rotate(-4deg) translate(-0.4px, -0.9px);
+  50% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes hero-misi-trace {
+  0% {
+    stroke-dashoffset: 100;
   }
 
-  70% {
-    transform: rotate(1.6deg) translate(0.3px, 0.2px);
+  55% {
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes hero-misi-spark {
+  0%,
+  45%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  68% {
+    transform: scale(1.28);
+    opacity: 0.92;
   }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .fishHitbox:hover .fish {
-    animation: hero-fish-swim 1.6s ease-in-out infinite;
+  .markHitbox:hover .mark {
+    animation: hero-misi-breathe 1.8s ease-in-out infinite;
+  }
+
+  .markHitbox:hover .markPath {
+    animation: hero-misi-trace 1.8s var(--dsh-ease-out, cubic-bezier(0.2, 0.8, 0.2, 1)) infinite;
+  }
+
+  .markHitbox:hover .markSpark {
+    animation: hero-misi-spark 1.8s ease-in-out infinite;
+  }
+}
+
+@media (forced-colors: active) {
+  .markHitbox:hover .mark,
+  .markHitbox:hover .markPath,
+  .markHitbox:hover .markSpark {
+    animation: none;
+  }
+
+  .markPath {
+    stroke: currentColor;
+  }
+
+  .markSpark {
+    fill: currentColor;
   }
 }
 

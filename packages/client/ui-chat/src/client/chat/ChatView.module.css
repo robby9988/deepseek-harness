@@ -310,30 +310,79 @@
   overflow: hidden;
 }
 
-.runningWhaleAnimated {
-  display: none;
-  position: absolute;
-  inset: 0;
+.runningSvg {
+  display: block;
 }
 
-.runningWhaleStill {
-  display: initial;
+.runningVeins {
+  stroke: currentColor;
+  stroke-width: 6;
+  opacity: 0.45;
 }
 
-@supports (mask-mode: alpha) and (mask-image: url('')) {
-  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    .runningWhaleAnimated {
-      display: block;
-      background: currentColor;
-      mask: url('../assets/running-whale@2x.png') center / 100% 100% no-repeat;
-      mask-mode: alpha;
-      /* Keep animated-mask repaints on an icon-sized composited layer. */
-      will-change: transform;
-    }
+.runningPathBase {
+  stroke: var(--dsh-brand-mark-path, currentColor);
+  stroke-width: 6.4;
+  opacity: 0.34;
+}
 
-    .runningWhaleStill {
-      display: none;
-    }
+.runningPathPulse {
+  stroke: var(--dsh-brand-mark-path, currentColor);
+  stroke-width: 6.6;
+  opacity: 1;
+}
+
+.runningSpark {
+  fill: var(--dsh-brand-mark-spark, currentColor);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes running-misi-flow {
+  0% {
+    stroke-dashoffset: 100;
+  }
+
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+
+@keyframes running-misi-spark {
+  0%,
+  55%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.65;
+  }
+
+  78% {
+    transform: scale(1.22);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .runningPathPulse {
+    stroke-dasharray: 44 56;
+    animation: running-misi-flow 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .runningSpark {
+    animation: running-misi-spark 1.8s ease-in-out infinite;
+  }
+}
+
+@media (forced-colors: active) {
+  .runningVeins,
+  .runningPathBase,
+  .runningPathPulse {
+    stroke: currentColor;
+    opacity: 1;
+  }
+
+  .runningSpark {
+    fill: currentColor;
   }
 }
 

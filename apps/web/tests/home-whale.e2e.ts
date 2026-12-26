@@ -36,7 +36,7 @@ describe('official home whale in the default web profile', () => {
     }
   })
 
-  it('alternates grayscale dot and code breaches on click and respects reduced motion', async () => {
+  it('paints the resting Misi emblem, pulses Klein Blue to Mecha Red on click, and respects reduced motion', async () => {
     const canvas = page.locator('[data-home-whale]')
     const surface = page.locator('[data-conversation-content]')
     const pixelSummary = () => canvas.evaluate((node: HTMLCanvasElement) => {
@@ -44,25 +44,28 @@ describe('official home whale in the default web profile', () => {
       let saturated = 0
       let opaque = 0
       let nontransparent = 0
-      let contrast = 0
+      let maxAlpha = 0
       for (let i = 0; i < values.length; i += 4) {
-        const alpha = values[i + 3]! / 255
+        const alpha = values[i + 3]!
         if (alpha > 0) nontransparent++
-        if (values[i + 3]! > 2) opaque++
-        contrast = Math.max(contrast, (255 - Math.min(values[i]!, values[i + 1]!, values[i + 2]!)) * alpha)
-        if (values[i + 3]! > 10 && values[i + 2]! - values[i]! > 8 && values[i + 2]! - values[i + 1]! > 4) saturated++
+        if (alpha > 2) opaque++
+        if (alpha > maxAlpha) maxAlpha = alpha
+        if (alpha > 15) {
+          const spread = Math.max(values[i]!, values[i + 1]!, values[i + 2]!)
+            - Math.min(values[i]!, values[i + 1]!, values[i + 2]!)
+          if (spread > 30) saturated++
+        }
       }
-      return { saturated, opaque, nontransparent, contrast }
+      return { saturated, opaque, nontransparent, maxAlpha }
     })
     expect(await canvas.evaluate(node => getComputedStyle(node).pointerEvents)).toBe('none')
     expect(await canvas.getAttribute('aria-hidden')).toBe('true')
-    expect(await canvas.evaluate(node => getComputedStyle(node).filter)).toBe('grayscale(1)')
-    await expect.poll(async () => (await pixelSummary()).nontransparent).toBe(0)
+    await expect.poll(async () => (await pixelSummary()).nontransparent).toBeGreaterThan(200)
+    const restingMaxAlpha = (await pixelSummary()).maxAlpha
     await page.screenshot({ path: `${captureDir}/idle.png` })
     const box = await surface.boundingBox()
     expect(box).not.toBeNull()
     const card = (await page.locator('[data-composer-card]').boundingBox())!
-    // The home above the input card, read from the composited page: it changes only if the canvas shows through.
     const homeClip = { x: box!.x, y: box!.y, width: box!.width, height: card.y - box!.y }
     const idleHome = await page.screenshot({ clip: homeClip })
     const marginX = box!.x + 12
@@ -74,26 +77,15 @@ describe('official home whale in the default web profile', () => {
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
     try {
       await page.mouse.click(marginX, marginY)
-      await expect.poll(async () => {
-        await page.clock.runFor(100)
-        return (await pixelSummary()).opaque
-      }).toBeGreaterThan(300)
-      await page.clock.runFor(1500)
-      await page.screenshot({ path: `${captureDir}/ripple.png` })
-      await page.mouse.click(box!.x + box!.width * 0.78, box!.y + box!.height * 0.72)
-      expect((await pixelSummary()).opaque).toBeGreaterThan(0)
-      expect((await pixelSummary()).contrast).toBeLessThanOrEqual(100)
-      // The last visible pixels disappear before the playback deadline; finish the full timeline before the next click.
-      await page.clock.runFor(5700)
-      expect((await pixelSummary()).nontransparent).toBe(0)
-
-      await page.mouse.click(box!.x + box!.width * 0.78, box!.y + box!.height * 0.72)
-      await page.clock.runFor(1500)
-      expect((await pixelSummary()).opaque).toBeGreaterThan(300)
+      await page.clock.runFor(900)
+      const pulsing = await pixelSummary()
+      expect(pulsing.saturated).toBeGreaterThan(50)
+      expect(pulsing.maxAlpha).toBeGreaterThan(restingMaxAlpha)
       expect((await page.screenshot({ clip: homeClip })).equals(idleHome)).toBe(false)
-      await page.screenshot({ path: `${captureDir}/code.png` })
-      await page.clock.runFor(5700)
-      expect((await pixelSummary()).nontransparent).toBe(0)
+      await page.screenshot({ path: `${captureDir}/pulse.png` })
+      // Wait for pulse completion and verify settlement back to resting watermark.
+      await page.clock.runFor(2800)
+      expect((await pixelSummary()).maxAlpha).toBeLessThanOrEqual(restingMaxAlpha + 4)
 
       await page.emulateMedia({ reducedMotion: 'reduce' })
       const staticFrame = await canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL())

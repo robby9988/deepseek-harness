@@ -1,4 +1,4 @@
-/** Official DeepSeek Harness occupants: the profile-gated sidebar brand slots and the home whale frame layer. */
+/** Official Misi occupants: the profile-gated sidebar brand slots and the home emblem frame layer. */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -6,11 +6,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { PixelWhale } from './home-whale/PixelWhale.tsx'
 import { OfficialBrandMark, OfficialBrandName } from './Brand.tsx'
 
-/** Required services: the UI slot registry, and `theme`, whose owner publishes the `useTheme` prop the whale reads. */
+/** Required services: the UI slot registry, and `theme`, whose owner publishes the `useTheme` prop the home emblem reads. */
 export const inject = ['slots', 'theme']
 
 /**
- * Fill official sidebar artwork and frame the blank home with the whale decoration.
+ * Fill official Misi sidebar artwork and frame the blank home with the Brain-Leaf-Maze emblem.
  * @param ctx - Client root context.
  */
 export function apply(ctx: ClientContext): void {

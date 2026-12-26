@@ -435,8 +435,10 @@ function mount(
 }
 
 describe('Hero chrome', () => {
-  it('renders the English preview badge through the hero locale seat', () => {
-    const renderSlot = vi.fn<(key: string, owner: object, opts?: { fallback?: ReactNode }) => ReactNode>(() => null)
+  it('renders the English preview badge and Misi fallback hero mark through the hero locale seat', () => {
+    const renderSlot = vi.fn<(key: string, owner: object, opts?: { fallback?: ReactNode }) => ReactNode>(
+      (_key, _owner, opts) => opts?.fallback ?? null,
+    )
     const view = render(<HeroShell t={makeTranslate(en, commonEn)} renderSlot={renderSlot as never} />)
     expect(view.getByText('Into the Unknown')).toBeTruthy()
     expect(view.getByText('Preview')).toBeTruthy()
@@ -445,6 +447,9 @@ describe('Hero chrome', () => {
     // The occupant receives only the requested edge; it styles its own mark.
     expect(renderSlot.mock.calls[0]?.[1]).toEqual({ size: 34 })
     expect(renderSlot.mock.calls[0]?.[2]?.fallback).toBeTruthy()
+    const svg = view.container.querySelector('svg')
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 100 100')
+    expect(svg?.querySelector('circle')).not.toBeNull()
   })
 
   it('shows an owner headline instead of the default headline and preview badge', () => {
