@@ -1,6 +1,6 @@
 /** Browser recording bytes conform to the Host's fixed PCM format. */
 import { afterEach, expect, it, vi } from 'vitest'
-import { audioBase64, encodeWave, Recording, RecordingError } from '../src/client/audio.ts'
+import { audioBase64, decodeAudioFileToWave, encodeWave, Recording, RecordingError } from '../src/client/audio.ts'
 import { captureFixture } from './audio-fixture.client.ts'
 
 afterEach(() => { vi.unstubAllGlobals() })
@@ -191,4 +191,106 @@ it('does not create a recorder after cancellation at preview completion', async 
     await rejected
     expect(b.trackStop).toHaveBeenCalledOnce()
   } finally { proceed.resolve(undefined); await b.recording.dispose() }
+})
+
+it('captures incremental 16 kHz PCM snapshots without stopping capture and resamples cleanly', async () => {
+  const b = captureFixture()
+  const disconnect = vi.fn()
+  let onAudioProcess: ((event: { inputBuffer: { getChannelData: (ch: number) => Float32Array } }) => void) | undefined
+  const processor = {
+    onaudioprocess: null as typeof onAudioProcess | null,
+    connect: vi.fn(),
+    disconnect,
+  }
+  const muteGain = { gain: { value: 1 }, connect: vi.fn(), disconnect }
+  vi.stubGlobal('AudioContext', function AudioWithTap() {
+    return {
+      state: 'running',
+      sampleRate: 32000,
+      destination: {},
+      close: b.close,
+      decodeAudioData: b.decoding,
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect }),
+      createAnalyser: () => ({ fftSize: 256, getFloatTimeDomainData: (buffer: Float32Array) => { buffer.fill(0.25) } }),
+      createScriptProcessor: () => {
+        Object.defineProperty(processor, 'onaudioprocess', {
+          configurable: true,
+          get: () => onAudioProcess,
+          set: (fn) => { onAudioProcess = fn },
+        })
+        return processor
+      },
+      createGain: () => muteGain,
+    }
+  })
+  expect(b.recording.snapshotWave(10)).toBeUndefined()
+  await b.recording.start()
+  expect(muteGain.gain.value).toBe(0)
+  onAudioProcess?.({ inputBuffer: { getChannelData: () => new Float32Array(0) } })
+  expect(b.recording.snapshotWave(10)).toBeUndefined()
+  onAudioProcess?.({ inputBuffer: { getChannelData: () => new Float32Array([0, 0.5, 1, 0.5]) } })
+  onAudioProcess?.({ inputBuffer: { getChannelData: () => new Float32Array([0.2, 0.4, 0.6, 0.8]) } })
+  const wave = b.recording.snapshotWave(10)
+  expect(wave).toBeInstanceOf(Uint8Array)
+  expect(wave!.byteLength).toBe(44 + 4 * 2)
+  const truncated = b.recording.snapshotWave(1 / 16000)
+  expect(truncated!.byteLength).toBe(44 + 2)
+  const savedHandler = onAudioProcess
+  await b.recording.dispose()
+  savedHandler?.({ inputBuffer: { getChannelData: () => new Float32Array([0.1, 0.2]) } })
+  expect(disconnect).toHaveBeenCalled()
+  expect(b.recording.snapshotWave(10)).toBeUndefined()
+})
+
+it('copies same-rate PCM chunks unchanged and handles decoding audio files cleanly', async () => {
+  const b = captureFixture()
+  const close = vi.fn(async () => {})
+  const decode = vi.fn(async (_buf: ArrayBuffer) => ({ duration: 1 }))
+  const render = vi.fn(async () => ({ getChannelData: () => new Float32Array([0.25, -0.25]) }))
+  let onSameRate: ((event: { inputBuffer: { getChannelData: (ch: number) => Float32Array } }) => void) | undefined
+  vi.stubGlobal('AudioContext', function SameRateAudio() {
+    return {
+      state: 'running', sampleRate: 16000, destination: {}, close, decodeAudioData: decode,
+      createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
+      createAnalyser: () => ({ fftSize: 256, getFloatTimeDomainData: (buffer: Float32Array) => { buffer.fill(0.1) } }),
+      createScriptProcessor: () => ({
+        set onaudioprocess(fn: typeof onSameRate) { onSameRate = fn },
+        get onaudioprocess() { return onSameRate },
+        connect: vi.fn(), disconnect: vi.fn(),
+      }),
+      createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+    }
+  })
+  await b.recording.start()
+  onSameRate?.({ inputBuffer: { getChannelData: () => new Float32Array([0.25, -0.25]) } })
+  expect(b.recording.snapshotWave(10)).toEqual(encodeWave(new Float32Array([0.25, -0.25])))
+  await b.recording.dispose()
+
+  const closedContext = { state: 'closed', close, decodeAudioData: decode }
+  vi.stubGlobal('AudioContext', function DecoderAudio() { return closedContext })
+  vi.stubGlobal('OfflineAudioContext', function Offline() {
+    return { destination: {}, createBufferSource: () => ({ buffer: null, connect() {}, start() {} }), startRendering: render }
+  })
+  const wave = await decodeAudioFileToWave(new Blob(['wav']), 10)
+  expect(wave).toEqual(encodeWave(new Float32Array([0.25, -0.25])))
+  expect(close).toHaveBeenCalledOnce()
+
+  close.mockClear()
+  vi.stubGlobal('AudioContext', function OpenDecoderAudio() {
+    return { state: 'running', close, decodeAudioData: decode }
+  })
+  await decodeAudioFileToWave(new Blob(['wav-open']), 10)
+  expect(close).toHaveBeenCalledOnce()
+
+  await expect(decodeAudioFileToWave(new Blob([]), 10)).rejects.toMatchObject({ kind: 'empty' })
+  decode.mockResolvedValueOnce({ duration: 0 })
+  await expect(decodeAudioFileToWave(new Blob(['zero']), 10)).rejects.toMatchObject({ kind: 'empty' })
+
+  close.mockRejectedValueOnce(new Error('close failed'))
+  const resilient = await decodeAudioFileToWave(new Blob(['wav2']), 10)
+  expect(resilient).toEqual(encodeWave(new Float32Array([0.25, -0.25])))
+
+  vi.stubGlobal('AudioContext', undefined)
+  await expect(decodeAudioFileToWave(new Blob(['wav']), 10)).rejects.toMatchObject({ kind: 'unavailable' })
+  expect(b.disposed).toHaveBeenCalledOnce()
 })

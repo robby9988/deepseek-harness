@@ -10,17 +10,29 @@ import type { SpeechPreparationState, SpeechProviderId, Transcript } from '@deep
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { VoiceInput, type VoiceInputProps } from '../src/client/VoiceInput.tsx'
 import { RecordingError, Recording } from '../src/client/audio.ts'
+import type { DesktopMultimodalApi, DesktopSnapLifecycleEvent, DesktopVoiceCommand } from '../src/client/desktop-bridge.ts'
 import type { SpeechReadiness } from '../src/client/readiness.ts'
+import { DEFAULT_VOICE_PREFERENCES, type VoicePreferences } from '../src/client/voice-preferences.ts'
 import { zh } from '../src/client/locales.ts'
 import { captureFixture } from './audio-fixture.client.ts'
 
 beforeEach(() => { vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1)); vi.stubGlobal('cancelAnimationFrame', vi.fn()) })
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  delete (window as { dshDesktop?: unknown }).dshDesktop
+})
 const id = 'sensevoice-local' as SpeechProviderId
 const transcript: Transcript = { text: '检查 TypeScript 类型', audioSeconds: 2, inferenceSeconds: 0.4 }
-function fixture(recording?: Recording, navigable = true) {
-  const capture = Object.assign(new Recording(() => {}), { start: vi.fn<Recording['start']>(async () => {}), stop: vi.fn(async () => new Uint8Array(48)),
-    amplitude: () => 0, dispose: vi.fn(async () => {}) })
+function fixture(recording?: Recording, navigable = true, prefs: VoicePreferences = DEFAULT_VOICE_PREFERENCES) {
+  const capture = Object.assign(new Recording(() => {}), {
+    start: vi.fn<Recording['start']>(async () => {}),
+    stop: vi.fn(async () => new Uint8Array(48)),
+    snapshotWave: vi.fn(() => new Uint8Array(48) as Uint8Array<ArrayBuffer> | undefined),
+    amplitude: vi.fn(() => 0),
+    dispose: vi.fn(async () => {}),
+  })
   const inputActions = { notify: vi.fn(), insertQuote: () => false,
     captureInsertion: vi.fn(() => ({ start: 3, end: 3, draftRev: 1 })), insertText: vi.fn(() => true),
     setDraft: vi.fn(), persistDraft: vi.fn(), addAttachments: vi.fn(() => true), removeAttachment: vi.fn(),
@@ -29,17 +41,21 @@ function fixture(recording?: Recording, navigable = true) {
     providers: [{ id, name: 'SenseVoiceSmall', location: 'host-local', languages: ['auto', 'zh', 'en', 'ja'], preparation: { phase: 'ready' } }],
     selection: { mode: 'explicit', providerId: id, language: 'auto' }, maxAudioBytes: 100, maxDurationSeconds: 120,
   } })
+  const voicePreferences = createSnapshotStore<VoicePreferences>(prefs)
   const transcribe = vi.fn<(request: unknown, signal: AbortSignal) => Promise<RemoteResult<Transcript>>>(
     async () => ({ ok: true, value: transcript }))
   const props: VoiceInputProps = { sessionId: 'one' as SessionId, inputActions, transcribe, locked: false, onActiveChange: vi.fn(),
     openSettings: vi.fn(), prepare: vi.fn(async () => {}), cancelPreparation: vi.fn(async () => {}), configure: vi.fn(async () => {}),
-    selectMicrophone: vi.fn(), useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })),
+    selectMicrophone: vi.fn(), updatePreferences: vi.fn(),
+    useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })),
+    useVoicePreferences: bindSnapshotSelector(voicePreferences),
+    useThemeScheme: bindSnapshotSelector(createSnapshotStore<'light' | 'dark'>('light')),
     useSpeechReadiness: bindSnapshotSelector(readiness), createRecording: () => recording ?? capture,
     usePluginNavigation: bindSnapshotSelector(createSnapshotStore(navigable)),
     useAccountSignIn: bindSnapshotSelector(createSnapshotStore(false)), signIn: vi.fn(),
     t: makeTranslate(zh, commonZh) }
   const view = render(<VoiceInput {...props} />)
-  return { props, capture, inputActions, readiness, transcribe, view }
+  return { props, capture, inputActions, readiness, voicePreferences, transcribe, view }
 }
 async function start(): Promise<void> {
   fireEvent.click(screen.getByRole('button', { name: zh.start }))
@@ -64,18 +80,24 @@ it('clicks to record, shows measured audio, and stops to insert without sending 
   expect(b.props.onActiveChange).toHaveBeenLastCalledWith(false)
 })
 
-it.each(['cancel', 'escape', 'blur', 'hidden'])('releases a recording without transcription on %s', async (how) => {
+it.each(['cancel', 'escape'])('releases a recording without transcription on %s', async (how) => {
   const b = fixture(); await start()
   if (how === 'cancel') fireEvent.click(screen.getByRole('button', { name: zh.cancel }))
   if (how === 'escape') fireEvent.keyDown(document, { key: 'Escape' })
-  if (how === 'blur') fireEvent.blur(window)
-  if (how === 'hidden') {
-    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
-    try { fireEvent(document, new Event('visibilitychange')) } finally { delete (document as { hidden?: boolean }).hidden }
-  }
   await screen.findByRole('button', { name: zh.start })
   expect(b.capture.dispose).toHaveBeenCalled()
   expect(b.transcribe).not.toHaveBeenCalled()
+})
+
+it('keeps recording across window blur and document visibility changes', async () => {
+  const b = fixture(); await start()
+  fireEvent.blur(window)
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+  try { fireEvent(document, new Event('visibilitychange')) } finally { delete (document as { hidden?: boolean }).hidden }
+  expect(screen.getByRole('button', { name: zh.stop })).toBeTruthy()
+  expect(b.capture.dispose).not.toHaveBeenCalled()
+  stop()
+  await waitFor(() => { expect(b.inputActions.insertText).toHaveBeenCalledOnce() })
 })
 
 it.each([false, true])('invalidates permission settlement after cancel (failure=%s)', async (failure) => {
@@ -281,16 +303,12 @@ it('keeps the first recording after the permission prompt causes window blur', a
   await waitFor(() => { expect(b.inputActions.insertText).toHaveBeenCalledOnce() })
 })
 
-it.each(['escape', 'hidden', 'session'])('discards pending permission after %s', async (action) => {
+it.each(['escape', 'session'])('discards pending permission after %s', async (action) => {
   const b = fixture(), permission = Promise.withResolvers<undefined>()
   b.capture.start.mockReturnValueOnce(permission.promise)
   fireEvent.click(screen.getByRole('button', { name: zh.start }))
   if (action === 'escape') fireEvent.keyDown(document, { key: 'Escape' })
   if (action === 'session') b.view.rerender(<VoiceInput {...b.props} sessionId={'two' as SessionId} />)
-  if (action === 'hidden') {
-    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
-    try { fireEvent(document, new Event('visibilitychange')) } finally { delete (document as { hidden?: boolean }).hidden }
-  }
   permission.resolve(undefined)
   await act(async () => {})
   expect(b.capture.dispose).toHaveBeenCalledOnce()
@@ -396,4 +414,265 @@ it.each(['later', 'escape', 'ready', 'session'])('dismisses unavailable recognit
     open()
     expect(screen.getByRole('dialog')).toBeTruthy()
   }
+})
+
+it('shows live streaming gray preview, adopts preview on Tab, and submits on Enter or Send button', async () => {
+  vi.useFakeTimers()
+  const b = fixture()
+  render(<textarea aria-label="composer" />)
+  const composer = screen.getByRole('textbox', { name: 'composer' })
+  b.capture.amplitude.mockReturnValue(0.2)
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: { text: '实时预览文本', audioSeconds: 1, inferenceSeconds: 0.1 } })
+  fireEvent.click(screen.getByRole('button', { name: zh.start }))
+  await act(async () => {})
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  expect(b.transcribe).toHaveBeenCalledWith(expect.objectContaining({ preview: true }), expect.any(AbortSignal))
+  expect(screen.getByText('实时预览文本')).toBeTruthy()
+
+  // Tab adopts preview text, cancels capture, and focuses composer
+  fireEvent.keyDown(document, { key: 'Tab' })
+  await act(async () => {})
+  expect(b.inputActions.insertText).toHaveBeenCalledWith('实时预览文本', { start: 3, end: 3, draftRev: 1 })
+  expect(document.activeElement).toBe(composer)
+  expect(b.capture.dispose).toHaveBeenCalledOnce()
+
+  // Enter submits after final transcription inserts cleanly
+  b.inputActions.insertText.mockClear()
+  b.inputActions.submit.mockClear()
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: transcript })
+  fireEvent.click(screen.getByRole('button', { name: zh.start }))
+  await act(async () => {})
+  fireEvent.keyDown(document, { key: 'Enter', shiftKey: true })
+  expect(b.capture.stop).not.toHaveBeenCalled()
+  fireEvent.keyDown(document, { key: 'Enter' })
+  await act(async () => {})
+  expect(b.inputActions.insertText).toHaveBeenCalledWith(transcript.text, { start: 3, end: 3, draftRev: 1 })
+  expect(b.inputActions.submit).toHaveBeenCalledOnce()
+
+  // Compact Send button submits cleanly
+  b.inputActions.submit.mockClear()
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: transcript })
+  fireEvent.click(screen.getByRole('button', { name: zh.start }))
+  await act(async () => {})
+  fireEvent.click(screen.getByRole('button', { name: zh.send }))
+  await act(async () => {})
+  expect(b.inputActions.submit).toHaveBeenCalledOnce()
+
+  // Browser-mode Alt+Space toggles recording on/off and opens setup when unprepared
+  b.inputActions.insertText.mockClear()
+  fireEvent.keyDown(document, { code: 'Space', altKey: true })
+  await act(async () => {})
+  expect(screen.getByRole('button', { name: zh.stop })).toBeTruthy()
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: transcript })
+  fireEvent.keyDown(document, { code: 'Space', altKey: true })
+  await act(async () => {})
+  expect(b.inputActions.insertText).toHaveBeenCalledWith(transcript.text, { start: 3, end: 3, draftRev: 1 })
+
+  const readySnap = b.readiness.getSnapshot()
+  act(() => { b.readiness.set({ catalog: null, connected: false, error: 'offline' }) })
+  fireEvent.keyDown(document, { code: 'Space', altKey: true })
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  act(() => { b.readiness.set(readySnap) })
+})
+
+it('ignores preview failures and skips previews when silent, oversized, or empty', async () => {
+  vi.useFakeTimers()
+  const b = fixture()
+  fireEvent.click(screen.getByRole('button', { name: zh.start }))
+  await act(async () => {})
+  // Silent: amplitude 0 -> no preview fired
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  expect(b.transcribe).not.toHaveBeenCalled()
+
+  // Speech present but snapshotWave returns undefined
+  b.capture.amplitude.mockReturnValue(0.2)
+  b.capture.snapshotWave.mockReturnValueOnce(undefined)
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  expect(b.transcribe).not.toHaveBeenCalled()
+
+  // Preview throws -> silently ignored
+  b.transcribe.mockRejectedValueOnce(new Error('preview transient'))
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  expect(screen.getByRole('button', { name: zh.stop })).toBeTruthy()
+
+  // Preview returns empty -> ignored
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: { text: '', audioSeconds: 1, inferenceSeconds: 0.1 } })
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  expect(screen.queryByLabelText(zh.adoptPreview)).toBeNull()
+
+  // Preview returns filler-only text with cleanFillers enabled -> ignored
+  act(() => { b.voicePreferences.set({ autoSend: false, cleanFillers: true, streamingPreview: true, customHotwords: '' }) })
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: { text: '嗯，呃，', audioSeconds: 1, inferenceSeconds: 0.1 } })
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  expect(screen.queryByLabelText(zh.adoptPreview)).toBeNull()
+
+  // Toggle streamingPreview off while recording -> skips polling
+  act(() => { b.voicePreferences.set({ autoSend: false, cleanFillers: true, streamingPreview: false, customHotwords: '' }) })
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  act(() => { b.voicePreferences.set({ autoSend: false, cleanFillers: true, streamingPreview: true, customHotwords: '' }) })
+
+  // Preview resolves after stop/cancel -> ignored safely
+  const latePreview = Promise.withResolvers<RemoteResult<Transcript>>()
+  b.transcribe.mockReturnValueOnce(latePreview.promise)
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  fireEvent.click(screen.getByRole('button', { name: zh.cancel }))
+  latePreview.resolve({ ok: true, value: { text: 'late preview', audioSeconds: 1, inferenceSeconds: 0.1 } })
+  await act(async () => {})
+  expect(screen.queryByText('late preview')).toBeNull()
+})
+
+it('handles Desktop global commands, capsule updates, and Snap dictation lifecycle', async () => {
+  vi.useFakeTimers()
+  let emitCommand!: (command: DesktopVoiceCommand) => void
+  let emitSnap!: (event: DesktopSnapLifecycleEvent) => void
+  const updateVoiceCapsule = vi.fn()
+  const sendSnapTranscript = vi.fn()
+  const bridge: DesktopMultimodalApi = {
+    getStatus: vi.fn(),
+    updatePreferences: vi.fn(),
+    startSnap: async () => true,
+    updateVoiceCapsule,
+    onVoiceCommand: (listener) => { emitCommand = listener; return () => {} },
+    onSnapLifecycle: (listener) => { emitSnap = listener; return () => {} },
+    sendSnapTranscript,
+  }
+  Object.defineProperty(window, 'dshDesktop', { configurable: true, value: { multimodal: bridge } })
+  const b = fixture()
+  b.capture.amplitude.mockReturnValue(0.25)
+
+  // Toggle starts recording; quiet capsule tick; short ptt-up keeps recording; long ptt-up finishes
+  b.capture.amplitude.mockReturnValue(0)
+  act(() => { emitCommand({ kind: 'toggle' }) })
+  await act(async () => {})
+  expect(screen.getByRole('button', { name: zh.stop })).toBeTruthy()
+  await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+  b.capture.amplitude.mockReturnValue(0.25)
+  await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+  expect(updateVoiceCapsule).toHaveBeenCalledWith(expect.objectContaining({ phase: 'recording', target: 'composer' }))
+  act(() => { emitCommand({ kind: 'ptt-up', key: 'right_alt', durationMs: 120 }) })
+  expect(screen.getByRole('button', { name: zh.stop })).toBeTruthy()
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: transcript })
+  act(() => { emitCommand({ kind: 'ptt-up', key: 'right_alt', durationMs: 500 }) })
+  await act(async () => {})
+  expect(b.inputActions.insertText).toHaveBeenCalledWith(transcript.text, { start: 3, end: 3, draftRev: 1 })
+
+  // toggle when recording stops and inserts cleanly
+  b.inputActions.insertText.mockClear()
+  act(() => { emitCommand({ kind: 'toggle' }) })
+  await act(async () => {})
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: transcript })
+  act(() => { emitCommand({ kind: 'toggle' }) })
+  await act(async () => {})
+  expect(b.inputActions.insertText).toHaveBeenCalledWith(transcript.text, { start: 3, end: 3, draftRev: 1 })
+
+  // ptt-down + ptt-cancel
+  act(() => { emitCommand({ kind: 'ptt-down', key: 'right_ctrl' }) })
+  await act(async () => {})
+  act(() => { emitCommand({ kind: 'ptt-cancel' }) })
+  expect(updateVoiceCapsule).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'idle' }))
+
+  // toggle when recording stops; send submits; stop inserts without submitting
+  b.inputActions.submit.mockClear()
+  act(() => { emitCommand({ kind: 'toggle' }) })
+  await act(async () => {})
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: transcript })
+  act(() => { emitCommand({ kind: 'send' }) })
+  await act(async () => {})
+  expect(b.inputActions.submit).toHaveBeenCalledOnce()
+
+  b.inputActions.submit.mockClear()
+  act(() => { emitCommand({ kind: 'toggle' }) })
+  await act(async () => {})
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: transcript })
+  act(() => { emitCommand({ kind: 'stop' }) })
+  await act(async () => {})
+  expect(b.inputActions.submit).not.toHaveBeenCalled()
+
+  // toggle while unprepared opens setup dialog
+  const ready = b.readiness.getSnapshot()
+  act(() => { b.readiness.set({ catalog: null, connected: false, error: 'offline' }) })
+  act(() => { emitCommand({ kind: 'toggle' }) })
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  act(() => { b.readiness.set(ready) })
+
+  // Snap dictation streams to sendSnapTranscript without touching composer draft
+  document.documentElement.lang = 'en'
+  b.inputActions.insertText.mockClear()
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: { text: '截图备注预览', audioSeconds: 1, inferenceSeconds: 0.1 } })
+  act(() => { emitSnap({ phase: 'annotating' }) })
+  await act(async () => {})
+  // Duplicate annotating / non-composer keydown are ignored safely
+  act(() => { emitSnap({ phase: 'annotating' }) })
+  fireEvent.keyDown(document, { key: 'Enter' })
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  expect(sendSnapTranscript).toHaveBeenCalledWith(expect.objectContaining({ partialText: '截图备注预览', recording: true }))
+  // Explicit stop during open Snap finalizes finalText into Snap note bar without touching composer
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: { text: '截图最终备注', audioSeconds: 1, inferenceSeconds: 0.1 } })
+  act(() => { emitCommand({ kind: 'stop' }) })
+  await act(async () => {})
+  expect(sendSnapTranscript).toHaveBeenCalledWith(expect.objectContaining({ finalText: '截图最终备注', recording: false }))
+  expect(b.inputActions.insertText).not.toHaveBeenCalled()
+
+  // Snap empty transcript on explicit stop routes feedback to capsule without touching composer
+  act(() => { emitSnap({ phase: 'annotating' }) })
+  await act(async () => {})
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: { text: '', audioSeconds: 1, inferenceSeconds: 0.1 } })
+  act(() => { emitCommand({ kind: 'stop' }) })
+  await act(async () => {})
+  expect(updateVoiceCapsule).toHaveBeenCalledWith(expect.objectContaining({ phase: 'feedback', target: 'snap' }))
+
+  // Snap closed releases mic immediately without burning post-close transcription
+  b.transcribe.mockClear()
+  act(() => { emitSnap({ phase: 'annotating' }) })
+  await act(async () => {})
+  act(() => { emitSnap({ phase: 'closed' }) })
+  await act(async () => {})
+  expect(b.transcribe).not.toHaveBeenCalled()
+  expect(sendSnapTranscript).toHaveBeenLastCalledWith({ partialText: '', recording: false, level: 0 })
+
+  // Idle commands are harmless no-ops
+  act(() => { emitCommand({ kind: 'ptt-up', key: 'right_alt', durationMs: 500 }) })
+  act(() => { emitCommand({ kind: 'stop' }) })
+  act(() => { emitCommand({ kind: 'send' }) })
+  act(() => { emitSnap({ phase: 'closed' }) })
+
+  // Snap closed while still requesting cancels cleanly
+  const perm = Promise.withResolvers<undefined>()
+  b.capture.start.mockReturnValueOnce(perm.promise)
+  act(() => { emitSnap({ phase: 'annotating' }) })
+  act(() => { emitCommand({ kind: 'ptt-down', key: 'right_alt' }) })
+  act(() => { emitCommand({ kind: 'toggle' }) })
+  act(() => { emitSnap({ phase: 'closed' }) })
+  perm.resolve(undefined)
+  await act(async () => {})
+  expect(b.capture.dispose).toHaveBeenCalled()
+
+  // Unmount while snap recording is active sends idle snap transcript
+  act(() => { emitSnap({ phase: 'annotating' }) })
+  await act(async () => {})
+  b.view.unmount()
+  expect(sendSnapTranscript).toHaveBeenLastCalledWith({ partialText: '', recording: false, level: 0 })
+  document.documentElement.lang = ''
+})
+
+it('forwards custom and draft context hotwords on preview and final transcription', async () => {
+  vi.useFakeTimers()
+  const b = fixture(undefined, true, { ...DEFAULT_VOICE_PREFERENCES, customHotwords: 'Cordis, DeepSeek' })
+  Object.assign(b.inputActions, { getDraftText: () => 'Check VoiceInput.tsx and ONNX' })
+  b.capture.amplitude.mockReturnValue(0.2)
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: { text: '预览', audioSeconds: 1, inferenceSeconds: 0.1 } })
+  fireEvent.click(screen.getByRole('button', { name: zh.start }))
+  await act(async () => {})
+  await act(async () => { await vi.advanceTimersByTimeAsync(1150) })
+  expect(b.transcribe).toHaveBeenCalledWith(
+    expect.objectContaining({ preview: true, hotwords: ['Cordis', 'DeepSeek', 'VoiceInput.tsx', 'ONNX'] }),
+    expect.any(AbortSignal),
+  )
+  b.transcribe.mockResolvedValueOnce({ ok: true, value: transcript })
+  fireEvent.click(screen.getByRole('button', { name: zh.stop }))
+  await act(async () => {})
+  expect(b.transcribe).toHaveBeenLastCalledWith(
+    expect.objectContaining({ hotwords: ['Cordis', 'DeepSeek', 'VoiceInput.tsx', 'ONNX'] }),
+    expect.any(AbortSignal),
+  )
 })

@@ -8,8 +8,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { VoiceInput, type VoiceInputInjected } from './VoiceInput.tsx'
+import { AudioFileTranscribeAction } from './AudioFileTranscribeAction.tsx'
 import { Recording } from './audio.ts'
 import { createMicrophoneDeviceStore } from './microphone-device.ts'
+import { createVoicePreferencesStore } from './voice-preferences.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
@@ -19,10 +21,26 @@ import { VoiceSetupPrompt } from './VoiceSetupPrompt.tsx'
 
 export const inject = ['remote', 'slots', 'locale']
 
+interface ThemeServiceLike {
+  getTheme(): { readonly active: { readonly colorScheme: 'light' | 'dark' } }
+}
+
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }))
   const recordings = new Set<Recording>()
   const microphone = createMicrophoneDeviceStore()
+  const voicePreferences = createVoicePreferencesStore()
+  const themeScheme = createSnapshotStore<'light' | 'dark'>(
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+  )
+  ctx.inject(['theme'], (scope: Context) => {
+    const theme = scope.get('theme') as ThemeServiceLike
+    themeScheme.set(theme.getTheme().active.colorScheme)
+    scope.on('theme/change' as never, (snapshot: { readonly active: { readonly colorScheme: 'light' | 'dark' } }) => {
+      themeScheme.set(snapshot.active.colorScheme)
+    })
+  })
   const readiness = observeReadiness(ctx)
   ctx.effect(() => readiness.dispose)
   ctx.effect(() => async () => { await Promise.all([...recordings].map(recording => recording.dispose())) })
@@ -45,8 +63,16 @@ function registerUi(ctx: Context): void {
   const actions: VoiceInputInjected = {
     openSettings: () => { ctx.get('pluginNavigation')?.openBundle('@deepseek-ai/dsh-experimental-voice-input-bundle') },
     signIn: () => { ctx.get('accountSignIn')?.open() },
-    hooks: { speechReadiness: readiness.state, microphoneDevice: microphone, pluginNavigation, accountSignIn },
+    hooks: {
+      speechReadiness: readiness.state,
+      microphoneDevice: microphone,
+      voicePreferences,
+      themeScheme,
+      pluginNavigation,
+      accountSignIn,
+    },
     selectMicrophone: (device) => { microphone.set(device) },
+    updatePreferences: (patch) => { voicePreferences.set({ ...voicePreferences.getSnapshot(), ...patch }) },
     createRecording: () => {
       const recording = new Recording(() => { recordings.delete(recording) }, microphone.getSnapshot().id)
       recordings.add(recording)
@@ -65,6 +91,9 @@ function registerUi(ctx: Context): void {
   ctx.slots.inject('conversation.input.activity', () => ctx.slots.register({
     name: 'conversation.input.activity', locale: NS, inject: () => actions,
   }, VoiceInput))
+  ctx.slots.inject('conversation.input.file.action', () => ctx.slots.register({
+    name: 'conversation.input.file.action', id: 'voice-input.transcribe-audio', locale: NS, inject: () => actions,
+  }, AudioFileTranscribeAction))
   ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config',
     key: '@deepseek-ai/dsh-experimental-voice-input-bundle', locale: NS, inject: () => actions,
   }, VoicePreparation))

@@ -12,9 +12,10 @@ import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { VoiceInput, type VoiceInputProps } from '../src/client/VoiceInput.tsx'
 import { VoicePreparation } from '../src/client/PreparationCard.tsx'
 import { VoiceSetupPrompt, type VoiceSetupPromptProps } from '../src/client/VoiceSetupPrompt.tsx'
-import { offeredLanguages, providerLabel, voiceGuidance } from '../src/client/guidance.ts'
+import { localProvider, offeredLanguages, providerLabel, voiceGuidance } from '../src/client/guidance.ts'
 import { Recording } from '../src/client/audio.ts'
 import type { SpeechReadiness } from '../src/client/readiness.ts'
+import { DEFAULT_VOICE_PREFERENCES } from '../src/client/voice-preferences.ts'
 import { zh } from '../src/client/locales.ts'
 
 beforeEach(() => { vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1)); vi.stubGlobal('cancelAnimationFrame', vi.fn()) })
@@ -44,6 +45,28 @@ describe('guidance', () => {
     expect(voiceGuidance(catalog({ cloud: signedOut, local: { phase: 'unprepared' }, selected: LOCAL, mode: 'explicit' }), true)).toBe('install')
     expect(voiceGuidance(catalog({ cloud: { phase: 'ready' }, local: { phase: 'unprepared' }, selected: LOCAL }), true)).toBe('install')
     expect(voiceGuidance(catalog({ local: { phase: 'checking', startedAt: 0 }, selected: LOCAL }), true)).toBe('unavailable')
+    expect(voiceGuidance(catalog({ cloud: { phase: 'unavailable', reason: 'cpu-unsupported' }, local: { phase: 'unprepared' }, selected: LOCAL }), true)).toBe('install')
+  })
+
+  it('prefers a usable host-local provider over one marked cpu-unsupported', () => {
+    const qwenId = 'qwen3-asr-local' as SpeechProviderId
+    const cpuUnsupported: SpeechProviderView = {
+      id: LOCAL, name: 'SenseVoice', location: 'host-local', languages: ['auto'],
+      preparation: { phase: 'unavailable', reason: 'cpu-unsupported' },
+    }
+    const qwen: SpeechProviderView = {
+      id: qwenId, name: 'Qwen3-ASR 0.6B (INT8)', location: 'host-local', languages: ['auto'],
+      preparation: { phase: 'unprepared' },
+    }
+    expect(localProvider(null)).toBeUndefined()
+    expect(localProvider({
+      providers: [cpuUnsupported, qwen], maxAudioBytes: 1000, maxDurationSeconds: 120,
+      selection: { mode: 'auto', providerId: qwenId, language: 'auto' },
+    })?.id).toBe(qwenId)
+    expect(localProvider({
+      providers: [cpuUnsupported], maxAudioBytes: 1000, maxDurationSeconds: 120,
+      selection: { mode: 'auto', providerId: LOCAL, language: 'auto' },
+    })?.id).toBe(LOCAL)
   })
 
   it('labels providers by processing location and offers every listed language in menu order', () => {
@@ -66,7 +89,10 @@ function composer(initial: SpeechCatalog, options: { signIn?: boolean; navigable
   const transcribe = vi.fn<(request: TranscriptionRequest, signal: AbortSignal) => Promise<RemoteResult<Transcript>>>(() => settle.promise)
   const props: VoiceInputProps = { sessionId: 'one' as SessionId, inputActions, transcribe, locked: false, onActiveChange: vi.fn(),
     openSettings: vi.fn(), prepare: vi.fn(async () => {}), cancelPreparation: vi.fn(async () => {}), configure: vi.fn(async () => {}),
-    selectMicrophone: vi.fn(), useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })),
+    selectMicrophone: vi.fn(), updatePreferences: vi.fn(),
+    useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })),
+    useVoicePreferences: bindSnapshotSelector(createSnapshotStore(DEFAULT_VOICE_PREFERENCES)),
+    useThemeScheme: bindSnapshotSelector(createSnapshotStore<'light' | 'dark'>('light')),
     useSpeechReadiness: bindSnapshotSelector(readiness), createRecording: () => capture,
     usePluginNavigation: bindSnapshotSelector(createSnapshotStore(options.navigable ?? true)),
     useAccountSignIn: bindSnapshotSelector(createSnapshotStore(options.signIn ?? true)), signIn: vi.fn(), t }
@@ -218,7 +244,8 @@ describe('composer', () => {
 
 function preferences(initial: SpeechCatalog, signIn = true) {
   const store = createSnapshotStore<SpeechReadiness>({ connected: true, error: null, catalog: initial })
-  const props = { useSpeechReadiness: bindSnapshotSelector(store), configure: vi.fn(async () => {}), t,
+  const props = { useSpeechReadiness: bindSnapshotSelector(store), configure: vi.fn(async () => {}), updatePreferences: vi.fn(), t,
+    useVoicePreferences: bindSnapshotSelector(createSnapshotStore(DEFAULT_VOICE_PREFERENCES)),
     useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })), selectMicrophone: vi.fn(),
     createRecording: () => new Recording(() => {}), prepare: vi.fn(async () => {}), cancelPreparation: vi.fn(async () => {}),
     useAccountSignIn: bindSnapshotSelector(createSnapshotStore(signIn)), signIn: vi.fn() }
@@ -278,6 +305,38 @@ describe('preferences', () => {
   it('hides sign-in without an account entry', () => {
     preferences(catalog({ cloud: signedOut, mode: 'explicit' }), false)
     expect(screen.queryByRole('button', { name: zh.signIn })).toBeNull()
+  })
+
+  it('shows only cloud plus the active local card in auto mode with multiple local providers', () => {
+    const qwenId = 'qwen3-asr-local' as SpeechProviderId
+    const funasrId = 'funasr-nano-local' as SpeechProviderId
+    const multi: SpeechCatalog = {
+      providers: [
+        { id: LOCAL, name: 'SenseVoice', location: 'host-local', languages: ['auto'], preparation: { phase: 'unavailable', reason: 'cpu-unsupported' } },
+        { id: qwenId, name: 'Qwen3-ASR 0.6B (INT8)', location: 'host-local', languages: ['auto'], preparation: { phase: 'unprepared' } },
+        { id: funasrId, name: 'Fun-ASR-Nano (INT8)', location: 'host-local', languages: ['auto'], preparation: { phase: 'unprepared' } },
+        { id: CLOUD, name: 'DeepSeek', location: 'cloud', languages: ['auto'], preparation: signedOut },
+      ],
+      maxAudioBytes: 1000, maxDurationSeconds: 120,
+      selection: { mode: 'auto', providerId: qwenId, language: 'auto' },
+    }
+    const view = preferences(multi)
+    expect(cardIds()).toEqual([CLOUD, qwenId])
+    // Fallback to localProvider when the selected provider is cloud.
+    act(() => { view.store.set({ connected: true, error: null, catalog: { ...multi, selection: { mode: 'auto', providerId: CLOUD, language: 'auto' } } }) })
+    expect(cardIds()).toEqual([CLOUD, qwenId])
+    // Explicit selection shows only the chosen local provider (without sign-in button for cpu-unsupported).
+    act(() => { view.store.set({ connected: true, error: null, catalog: { ...multi, selection: { mode: 'explicit', providerId: LOCAL, language: 'auto' } } }) })
+    expect(cardIds()).toEqual([LOCAL])
+    expect(screen.getByText(zh['unavailable.cpu-unsupported'])).toBeTruthy()
+    expect(screen.queryByRole('button', { name: zh.signIn })).toBeNull()
+    // Cloud-only catalog in auto mode omits local card cleanly.
+    act(() => { view.store.set({ connected: true, error: null, catalog: {
+      providers: [{ id: CLOUD, name: 'DeepSeek', location: 'cloud', languages: ['auto'], preparation: signedOut }],
+      maxAudioBytes: 1000, maxDurationSeconds: 120,
+      selection: { mode: 'auto', providerId: CLOUD, language: 'auto' },
+    } }) })
+    expect(cardIds()).toEqual([CLOUD])
   })
 })
 

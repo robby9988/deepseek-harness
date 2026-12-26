@@ -56,6 +56,7 @@ async function fixture(fail = false, navigation = true) {
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'conversation.input.activity': { kind: 'single', scope: 'session' },
+    'conversation.input.file.action': { kind: 'list', scope: 'session' },
     'plugins.bundle.activation': { kind: 'keyed', scope: 'root' },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
   } } as never,
@@ -66,12 +67,14 @@ async function fixture(fail = false, navigation = true) {
 
 it('starts without the Plugins page navigation and follows its presence', async () => {
   hostApply()
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
   const b = await fixture(false, false)
   try {
     await b.ctx.plugin({ inject: [...inject], apply: ctx => mountVoiceInput(ctx, REMOTE) })
     const entry = b.ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)
     const actions = entry!.inject!()
     assertVoiceActions(actions)
+    expect(actions.hooks.themeScheme.getSnapshot()).toBe('dark')
     expect(actions.hooks.pluginNavigation.getSnapshot()).toBe(false)
     expect(() => { actions.openSettings() }).not.toThrow()
     const navigation = b.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle: b.openBundle } as never) } })
@@ -82,6 +85,7 @@ it('starts without the Plugins page navigation and follows its presence', async 
     await navigation.dispose()
     expect(actions.hooks.pluginNavigation.getSnapshot()).toBe(false)
   } finally {
+    vi.unstubAllGlobals()
     await b.ctx.fiber.dispose()
   }
 })
@@ -116,8 +120,20 @@ it('withdraws its Remote, localized slot and microphone captures on disposal', a
     await fiber
     const entry = b.ctx.slots.entries('conversation.input.activity').find(item => item.component === VoiceInput)
     expect(entry).toMatchObject({ locale: 'voice-input' })
+    expect(b.ctx.slots.entries('conversation.input.file.action')).toHaveLength(1)
+    expect(b.ctx.slots.entries('conversation.input.file.action')[0]!.inject!().hooks).toBe(entry!.inject!().hooks)
     const actions = entry!.inject!()
     assertVoiceActions(actions)
+    actions.updatePreferences({ autoSend: true })
+    expect(actions.hooks.voicePreferences.getSnapshot().autoSend).toBe(true)
+    const themePlugin = b.ctx.plugin({ apply: (ctx: Context) => {
+      ctx.provide('theme', { getTheme: () => ({ active: { colorScheme: 'dark' as const } }) } as never)
+    } })
+    await themePlugin
+    await vi.waitFor(() => { expect(actions.hooks.themeScheme.getSnapshot()).toBe('dark') })
+    b.ctx.emit('theme/change' as never, { active: { colorScheme: 'light' } })
+    expect(actions.hooks.themeScheme.getSnapshot()).toBe('light')
+    await themePlugin.dispose()
     actions.openSettings()
     expect(b.openBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-experimental-voice-input-bundle')
     const finished = actions.createRecording()

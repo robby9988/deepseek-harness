@@ -44,7 +44,7 @@ export function captureFixture(options: { empty?: boolean; recorderError?: boole
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
   vi.stubGlobal('MediaRecorder', Recorder)
   vi.stubGlobal('AudioContext', function Audio() { return { state: 'running', close, decodeAudioData: decoding,
-    createMediaStreamSource: () => ({ connect: vi.fn() }),
+    createMediaStreamSource: () => ({ connect: vi.fn(), disconnect: vi.fn() }),
     createAnalyser: () => ({ fftSize: 256, getFloatTimeDomainData: (buffer: Float32Array) => { buffer.fill(0.25) } }),
   } })
   vi.stubGlobal('OfflineAudioContext', offline)

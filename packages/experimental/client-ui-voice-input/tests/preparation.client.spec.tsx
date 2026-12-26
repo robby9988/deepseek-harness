@@ -10,6 +10,8 @@ import { PreparationCard, VoicePreparation } from '../src/client/PreparationCard
 import type { VoiceInputProps } from '../src/client/VoiceInput.tsx'
 import type { SpeechReadiness } from '../src/client/readiness.ts'
 import { Recording } from '../src/client/audio.ts'
+import { DEFAULT_VOICE_PREFERENCES } from '../src/client/voice-preferences.ts'
+import type { DesktopMultimodalApi, DesktopMultimodalStatus } from '../src/client/desktop-bridge.ts'
 import { zh, en, ja, es, fr, de, ru, pt } from '../src/client/locales.ts'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
@@ -117,12 +119,22 @@ it('persists settings and reports disconnection in the detail card', async () =>
       { id: 'cloud' as SpeechProviderId, name: 'Cloud', location: 'cloud', languages: ['auto', 'en', 'zh', 'ja', 'fr', 'it'], preparation: { phase: 'ready' } }],
   } })
   const configure = vi.fn<VoiceInputProps['configure']>(async () => {})
-  const props = { useSpeechReadiness: bindSnapshotSelector(store), configure, t,
+  const updatePreferences = vi.fn()
+  const props = { useSpeechReadiness: bindSnapshotSelector(store), configure, updatePreferences, t,
+    useVoicePreferences: bindSnapshotSelector(createSnapshotStore(DEFAULT_VOICE_PREFERENCES)),
     useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })),
     selectMicrophone: vi.fn(), createRecording: () => new Recording(() => {}),
     prepare: vi.fn(async () => {}), cancelPreparation: vi.fn(async () => {}),
     useAccountSignIn: bindSnapshotSelector(createSnapshotStore(false)), signIn: vi.fn() }
   const view = render(<VoicePreparation {...props} />)
+  fireEvent.click(screen.getByRole('switch', { name: zh['prefs.streamingPreview'] }))
+  expect(updatePreferences).toHaveBeenLastCalledWith({ streamingPreview: false })
+  fireEvent.click(screen.getByRole('switch', { name: zh['prefs.autoSend'] }))
+  expect(updatePreferences).toHaveBeenLastCalledWith({ autoSend: true })
+  fireEvent.click(screen.getByRole('switch', { name: zh['prefs.cleanFillers'] }))
+  expect(updatePreferences).toHaveBeenLastCalledWith({ cleanFillers: true })
+  fireEvent.change(screen.getByLabelText(zh['prefs.hotwords']), { target: { value: 'Cordis, ONNX' } })
+  expect(updatePreferences).toHaveBeenLastCalledWith({ customHotwords: 'Cordis, ONNX' })
   fireEvent.change(screen.getByLabelText(zh.provider), { target: { value: 'cloud' } })
   await waitFor(() => { expect(configure).toHaveBeenCalledWith({ providerId: 'cloud' }) })
   const current = store.getSnapshot()
@@ -227,4 +239,129 @@ it('gives each speech recognition language a distinct localized name', () => {
     expect(new Set(names).size).toBe(names.length)
   }
   expect(zh.fr).toBe('法语')
+})
+
+it('renders Desktop global shortcut controls and surfaces update failures and conflicts', async () => {
+  const initialStatus: DesktopMultimodalStatus = {
+    preferences: { voiceToggleAccelerator: 'Alt+Space', snapAccelerator: 'Alt+Shift+A', win32PttEnabled: false, win32PttKey: 'right_alt' },
+    voiceShortcut: 'conflict', snapShortcut: 'registered', win32Ptt: 'disabled',
+  }
+  const updateDesktop = vi.fn(async (patch: Partial<DesktopMultimodalStatus['preferences']>) => ({
+    ...initialStatus,
+    preferences: { ...initialStatus.preferences, ...patch },
+    win32Ptt: patch.win32PttEnabled ? 'active' as const : 'disabled' as const,
+  }))
+  const bridge: DesktopMultimodalApi = {
+    getStatus: vi.fn(async () => initialStatus),
+    updatePreferences: updateDesktop,
+    startSnap: async () => true,
+    updateVoiceCapsule: () => {},
+    onVoiceCommand: () => () => {},
+    onSnapLifecycle: () => () => {},
+    sendSnapTranscript: () => {},
+  }
+  Object.defineProperty(window, 'dshDesktop', { configurable: true, value: { multimodal: bridge } })
+  try {
+    const store = createSnapshotStore<SpeechReadiness>({ connected: true, error: null, catalog: {
+      selection: { mode: 'explicit', providerId: id, language: 'auto' }, maxAudioBytes: 100, maxDurationSeconds: 120,
+      providers: [{ id, name: 'SenseVoiceSmall', location: 'host-local', languages: ['auto'], preparation: { phase: 'ready' } }],
+    } })
+    render(<VoicePreparation useSpeechReadiness={bindSnapshotSelector(store)} configure={async () => {}}
+      updatePreferences={() => {}} useVoicePreferences={bindSnapshotSelector(createSnapshotStore(DEFAULT_VOICE_PREFERENCES))}
+      useMicrophoneDevice={bindSnapshotSelector(createSnapshotStore({ id: '', label: '' }))} selectMicrophone={() => {}}
+      createRecording={() => new Recording(() => {})} prepare={async () => {}} cancelPreparation={async () => {}}
+      useAccountSignIn={bindSnapshotSelector(createSnapshotStore(false))} signIn={() => {}} t={t} />)
+    expect(await screen.findByText(zh['desktop.status.conflict'])).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: zh['desktop.win32Ptt'] }))
+    await waitFor(() => { expect(updateDesktop).toHaveBeenCalledWith({ win32PttEnabled: true }) })
+    expect(await screen.findByText(zh['desktop.ptt.active'])).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(zh['desktop.win32PttKey']), { target: { value: 'right_ctrl' } })
+    await waitFor(() => { expect(updateDesktop).toHaveBeenCalledWith({ win32PttKey: 'right_ctrl' }) })
+    updateDesktop.mockRejectedValueOnce(new Error('ipc down'))
+    fireEvent.click(screen.getByRole('switch', { name: zh['desktop.win32Ptt'] }))
+    await screen.findByText('更新桌面快捷键失败：ipc down')
+    updateDesktop.mockRejectedValueOnce('raw failure')
+    fireEvent.click(screen.getByRole('switch', { name: zh['desktop.win32Ptt'] }))
+    await screen.findByText('更新桌面快捷键失败：raw failure')
+  } finally {
+    delete (window as { dshDesktop?: unknown }).dshDesktop
+  }
+})
+
+it('reports Desktop shortcut status load failures', async () => {
+  const deferred = Promise.withResolvers<DesktopMultimodalStatus>()
+  const bridge: DesktopMultimodalApi = {
+    getStatus: vi.fn(() => deferred.promise),
+    updatePreferences: vi.fn(),
+    startSnap: async () => true,
+    updateVoiceCapsule: () => {},
+    onVoiceCommand: () => () => {},
+    onSnapLifecycle: () => () => {},
+    sendSnapTranscript: () => {},
+  }
+  Object.defineProperty(window, 'dshDesktop', { configurable: true, value: { multimodal: bridge } })
+  try {
+    const store = createSnapshotStore<SpeechReadiness>({ connected: true, error: null, catalog: {
+      selection: { mode: 'explicit', providerId: id, language: 'auto' }, maxAudioBytes: 100, maxDurationSeconds: 120,
+      providers: [{ id, name: 'SenseVoiceSmall', location: 'host-local', languages: ['auto'], preparation: { phase: 'ready' } }],
+    } })
+    const baseProps = {
+      useSpeechReadiness: bindSnapshotSelector(store), configure: async () => {},
+      updatePreferences: () => {}, useVoicePreferences: bindSnapshotSelector(createSnapshotStore(DEFAULT_VOICE_PREFERENCES)),
+      useMicrophoneDevice: bindSnapshotSelector(createSnapshotStore({ id: '', label: '' })), selectMicrophone: () => {},
+      createRecording: () => new Recording(() => {}), prepare: async () => {}, cancelPreparation: async () => {},
+      useAccountSignIn: bindSnapshotSelector(createSnapshotStore(false)), signIn: () => {}, t,
+    }
+    const view = render(<VoicePreparation {...baseProps} />)
+    view.unmount()
+    deferred.reject('ignored after unmount')
+    await act(async () => {})
+
+    const resolveAfterUnmount = Promise.withResolvers<DesktopMultimodalStatus>()
+    vi.mocked(bridge.getStatus).mockReturnValueOnce(resolveAfterUnmount.promise)
+    const view2 = render(<VoicePreparation {...baseProps} />)
+    view2.unmount()
+    resolveAfterUnmount.resolve({
+      preferences: { voiceToggleAccelerator: 'Alt+Space', snapAccelerator: 'Alt+Shift+A', win32PttEnabled: false, win32PttKey: 'right_alt' },
+      voiceShortcut: 'registered', snapShortcut: 'registered', win32Ptt: 'disabled',
+    })
+    await act(async () => {})
+
+    vi.mocked(bridge.getStatus).mockRejectedValueOnce('load failed')
+    render(<VoicePreparation {...baseProps} />)
+    await screen.findByText('更新桌面快捷键失败：load failed')
+
+    vi.mocked(bridge.getStatus).mockRejectedValueOnce(new Error('load boom'))
+    cleanup()
+    render(<VoicePreparation {...baseProps} />)
+    await screen.findByText('更新桌面快捷键失败：load boom')
+
+    // Unmount while updatePreferences is in flight (resolve & reject).
+    const okStatus: DesktopMultimodalStatus = {
+      preferences: { voiceToggleAccelerator: 'Alt+Space', snapAccelerator: 'Alt+Shift+A', win32PttEnabled: true, win32PttKey: 'right_alt' },
+      voiceShortcut: 'registered', snapShortcut: 'registered', win32Ptt: 'active',
+    }
+    const upd1 = Promise.withResolvers<DesktopMultimodalStatus>()
+    vi.mocked(bridge.getStatus).mockResolvedValueOnce(okStatus)
+    vi.mocked(bridge.updatePreferences).mockReturnValueOnce(upd1.promise)
+    cleanup()
+    const v3 = render(<VoicePreparation {...baseProps} />)
+    await screen.findByText(zh['desktop.shortcutsTitle'])
+    fireEvent.click(screen.getByRole('switch', { name: zh['desktop.win32Ptt'] }))
+    v3.unmount()
+    upd1.resolve(okStatus)
+    await act(async () => {})
+
+    const upd2 = Promise.withResolvers<DesktopMultimodalStatus>()
+    vi.mocked(bridge.getStatus).mockResolvedValueOnce(okStatus)
+    vi.mocked(bridge.updatePreferences).mockReturnValueOnce(upd2.promise)
+    const v4 = render(<VoicePreparation {...baseProps} />)
+    await screen.findByText(zh['desktop.shortcutsTitle'])
+    fireEvent.click(screen.getByRole('switch', { name: zh['desktop.win32Ptt'] }))
+    v4.unmount()
+    upd2.reject(new Error('late reject'))
+    await act(async () => {})
+  } finally {
+    delete (window as { dshDesktop?: unknown }).dshDesktop
+  }
 })

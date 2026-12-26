@@ -22,12 +22,13 @@ export function selectedProvider(catalog: SpeechCatalog | null): SpeechProviderV
 }
 
 /**
- * Find the provider that “use local recognition” selects.
+ * Find the provider that “use local recognition” selects, preferring one that is not unavailable.
  * @param catalog - latest Host catalog.
- * @returns the first Host-local provider.
+ * @returns the first usable Host-local provider, or the first Host-local provider if all are unavailable.
  */
 export function localProvider(catalog: SpeechCatalog | null): SpeechProviderView | undefined {
-  return catalog?.providers.find(provider => provider.location === 'host-local')
+  const locals = catalog?.providers.filter(provider => provider.location === 'host-local') ?? []
+  return locals.find(provider => provider.preparation.phase !== 'unavailable') ?? locals[0]
 }
 
 /**
@@ -40,8 +41,9 @@ export function canRecord(provider: SpeechProviderView | undefined): boolean {
   return phase === 'ready' || phase === 'standby' || phase === 'waking'
 }
 
-/** `sign-in-required` is the only reason a provider is `unavailable`. */
-const needsSignIn = (provider: SpeechProviderView): boolean => provider.preparation.phase === 'unavailable'
+/** Only `sign-in-required` prompts account sign-in; `cpu-unsupported` does not. */
+const needsSignIn = (provider: SpeechProviderView): boolean =>
+  provider.preparation.phase === 'unavailable' && provider.preparation.reason === 'sign-in-required'
 
 /**
  * Choose the guidance a microphone click shows instead of recording.

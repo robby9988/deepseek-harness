@@ -37,13 +37,77 @@ export function audioBase64(bytes: Uint8Array): string {
   return btoa(text)
 }
 
+const TARGET_SAMPLE_RATE = 16000
+
+/**
+ * Resample mono floating-point audio using linear interpolation.
+ * @param input - source samples at `fromRate`.
+ * @param fromRate - source sample rate in Hz.
+ * @param toRate - destination sample rate in Hz.
+ * @returns copied or resampled mono buffer.
+ */
+function resampleMono(input: Float32Array, fromRate: number, toRate: number): Float32Array {
+  if (input.length === 0 || fromRate === toRate) return new Float32Array(input)
+  const ratio = fromRate / toRate
+  const outputLength = Math.max(1, Math.floor(input.length / ratio))
+  const output = new Float32Array(outputLength)
+  for (let i = 0; i < outputLength; i++) {
+    const position = i * ratio
+    const index = Math.floor(position)
+    const next = Math.min(index + 1, input.length - 1)
+    const fraction = position - index
+    const first = input[index] as number
+    const second = input[next] as number
+    output[i] = first + (second - first) * fraction
+  }
+  return output
+}
+
+/**
+ * Decode an audio file or blob into canonical 16 kHz mono PCM16 WAV bytes.
+ * @param file - browser audio file or blob (.wav, .mp3, .m4a, .ogg, .webm, .flac).
+ * @param maxDurationSeconds - truncate decoded audio to the Host duration limit.
+ * @returns complete little-endian PCM16 WAV bytes.
+ */
+export async function decodeAudioFileToWave(file: Blob, maxDurationSeconds: number): Promise<Uint8Array<ArrayBuffer>> {
+  if (typeof AudioContext === 'undefined' || typeof OfflineAudioContext === 'undefined') {
+    throw new RecordingError('unavailable')
+  }
+  const bytes = await file.arrayBuffer()
+  if (bytes.byteLength === 0) throw new RecordingError('empty')
+  const context = new AudioContext()
+  try {
+    const decoded = await context.decodeAudioData(bytes)
+    if (decoded.duration <= 0) throw new RecordingError('empty')
+    const frames = Math.max(1, Math.floor(Math.min(decoded.duration, maxDurationSeconds) * TARGET_SAMPLE_RATE))
+    const offline = new OfflineAudioContext(1, frames, TARGET_SAMPLE_RATE)
+    const source = offline.createBufferSource()
+    source.buffer = decoded
+    source.connect(offline.destination)
+    source.start()
+    const resampled = await offline.startRendering()
+    return encodeWave(resampled.getChannelData(0))
+  } finally {
+    try {
+      if (context.state !== 'closed') await context.close()
+    } catch (_err) {
+      // Closing the decoder context must not mask decoded audio or the original decode error.
+    }
+  }
+}
+
 /** One microphone acquisition, including a permission prompt that may settle after cancellation. */
 export class Recording {
   private stream: MediaStream | undefined
   private recorder: MediaRecorder | undefined
   private context: AudioContext | undefined
+  private source: MediaStreamAudioSourceNode | undefined
   private analyser: AnalyserNode | undefined
+  private processor: ScriptProcessorNode | undefined
+  private muteGain: GainNode | undefined
   private samples = new Float32Array(256)
+  private pcmChunks: Float32Array[] = []
+  private pcmLength = 0
   private chunks: Blob[] = []
   private readonly lifetime = new AbortController()
   private disposal: Promise<void> | undefined
@@ -75,7 +139,8 @@ export class Recording {
       this.context = new AudioContext()
       this.analyser = this.context.createAnalyser()
       this.analyser.fftSize = this.samples.length
-      this.context.createMediaStreamSource(stream).connect(this.analyser)
+      this.source = this.context.createMediaStreamSource(stream)
+      this.source.connect(this.analyser)
       for (const track of stream.getTracks()) track.addEventListener('ended', () => {
         this.interrupted(onError)
       }, { signal: this.lifetime.signal })
@@ -96,7 +161,47 @@ export class Recording {
       this.recorder.ondataavailable = (event) => { if (!this.lifetime.signal.aborted && event.data.size > 0) this.chunks.push(event.data) }
       this.recorder.onerror = () => { this.interrupted(onError) }
       this.recorder.start()
+      this.attachPcmTap(this.context as AudioContext, this.source as MediaStreamAudioSourceNode)
     } catch (error) { await this.dispose(); throw error }
+  }
+
+  private attachPcmTap(context: AudioContext, source: MediaStreamAudioSourceNode): void {
+    if (typeof context.createScriptProcessor !== 'function' || typeof context.createGain !== 'function') return
+    const processor = context.createScriptProcessor(4096, 1, 1)
+    const muteGain = context.createGain()
+    muteGain.gain.value = 0
+    processor.onaudioprocess = (event: AudioProcessingEvent) => {
+      if (this.lifetime.signal.aborted) return
+      const input = event.inputBuffer.getChannelData(0)
+      if (input.length === 0) return
+      const resampled = resampleMono(input, context.sampleRate, TARGET_SAMPLE_RATE)
+      this.pcmChunks.push(resampled)
+      this.pcmLength += resampled.length
+    }
+    source.connect(processor)
+    processor.connect(muteGain)
+    muteGain.connect(context.destination)
+    this.processor = processor
+    this.muteGain = muteGain
+  }
+
+  /**
+   * Encode accumulated 16 kHz mono PCM samples into a live WAV snapshot without stopping the microphone.
+   * @param maxDurationSeconds - truncate the snapshot to the Host duration limit.
+   * @returns canonical PCM16 WAV bytes, or undefined before the PCM tap has captured samples.
+   */
+  snapshotWave(maxDurationSeconds: number): Uint8Array<ArrayBuffer> | undefined {
+    if (this.pcmLength === 0) return undefined
+    const maxSamples = Math.max(1, Math.floor(maxDurationSeconds * TARGET_SAMPLE_RATE))
+    const merged = new Float32Array(Math.min(this.pcmLength, maxSamples))
+    let offset = 0
+    for (const chunk of this.pcmChunks) {
+      if (offset >= merged.length) break
+      const count = Math.min(chunk.length, merged.length - offset)
+      merged.set(chunk.subarray(0, count), offset)
+      offset += count
+    }
+    return encodeWave(merged)
   }
 
   private interrupted(onError: ((error: RecordingError) => void) | undefined): void {
@@ -180,7 +285,18 @@ export class Recording {
     this.stream = undefined
     const context = this.context
     this.context = undefined
+    this.source?.disconnect()
+    this.source = undefined
+    if (this.processor) {
+      this.processor.onaudioprocess = null
+      this.processor.disconnect()
+      this.processor = undefined
+    }
+    this.muteGain?.disconnect()
+    this.muteGain = undefined
     this.analyser = undefined
+    this.pcmChunks = []
+    this.pcmLength = 0
     this.chunks = []
     try { if (context && context.state !== 'closed') await context.close() }
     finally { this.onDispose() }
