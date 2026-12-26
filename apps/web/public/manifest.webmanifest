@@ -1,11 +1,11 @@
 {
-  "name": "DeepSeek Harness",
-  "short_name": "DSH",
+  "name": "Misi",
+  "short_name": "Misi",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#FAF8F3",
+  "theme_color": "#FAF8F3",
   "icons": [
     {
       "src": "icon-192.png",

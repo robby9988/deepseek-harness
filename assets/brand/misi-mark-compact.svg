@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 100 100" fill="none">
+<style>
+  :root {
+    --misi-ink: #141824;
+    --misi-path: #002fa7;
+    --misi-spark: #e62e2d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --misi-ink: #eceef2;
+      --misi-path: #4b82ff;
+      --misi-spark: #f04747;
+    }
+  }
+</style>
+  <g stroke="var(--misi-ink)" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 41.5 92.5 L 41.5 84.0 C 41.5 79.8 38.0 77.2 33.0 76.8 C 20.5 75.2 13.5 63.2 15.8 51.5 C 12.2 42.5 15.2 28.8 24.2 22.2 C 26.8 11.2 43.4 6.2 50.0 14.4 C 56.6 6.2 69.5 10.2 74.0 18.8"/>
+    <path d="M 80.2 29.6 C 86.6 38.6 87.2 51.4 81.8 60.8 C 80.0 71.0 73.0 76.4 67.0 76.8 C 62.0 77.2 58.5 79.8 58.5 84.0 L 58.5 92.5"/>
+    <path d="M 50.0 14.4 L 50.0 59.0"/>
+    <path d="M 50.0 54.0 L 29.5 36.5"/>
+    <path d="M 50.0 37.5 L 36.5 25.5"/>
+  </g>
+  <path d="M 50.0 92.5 L 50.0 74.5 Q 50.0 71.2 52.6 69.0 L 73.8 50.8 C 77.6 47.4 76.2 40.6 70.0 40.6 L 64.5 40.6 Q 61.2 40.6 61.2 37.4 L 61.2 33.6 Q 61.2 30.6 64.2 30.6 L 67.4 30.6 L 77.4 20.6" stroke="var(--misi-path)" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="84.4" cy="14.8" r="6.2" fill="var(--misi-spark)"/>
+</svg>
