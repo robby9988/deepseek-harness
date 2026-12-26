@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self'">
+    <title>Voice Capsule</title>
+    <link rel="stylesheet" href="voice-capsule.css">
+  </head>
+  <body class="capsule-body" data-theme="light" data-phase="idle">
+    <main class="capsule" role="status" aria-live="polite">
+      <div class="capsule-left">
+        <span class="status-dot" aria-hidden="true"></span>
+        <div class="level-bars" aria-hidden="true">
+          <span class="bar"></span>
+          <span class="bar"></span>
+          <span class="bar"></span>
+          <span class="bar"></span>
+          <span class="bar"></span>
+        </div>
+      </div>
+      <div class="capsule-text">
+        <span id="phase-label" class="phase-label">Listening</span>
+        <span id="partial-text" class="partial-text"></span>
+      </div>
+      <div class="capsule-actions">
+        <button id="btn-stop" type="button" class="btn btn-secondary">Stop</button>
+        <button id="btn-send" type="button" class="btn btn-primary">Send</button>
+        <button id="btn-cancel" type="button" class="btn btn-ghost">Cancel</button>
+      </div>
+    </main>
+    <script src="voice-capsule.js"></script>
+  </body>
+</html>

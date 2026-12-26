@@ -41,6 +41,10 @@
     "./notifications": {
       "types": "./lib/notifications.d.ts",
       "default": "./lib/notifications.js"
+    },
+    "./ptt": {
+      "types": "./lib/ptt.d.ts",
+      "default": "./lib/ptt.js"
     }
   },
   "files": [

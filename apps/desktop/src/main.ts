@@ -10,6 +10,7 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
+  globalShortcut,
   ipcMain,
   powerMonitor,
   nativeImage,
@@ -53,6 +54,9 @@ import { DesktopDialogOverlays } from './dialog-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
+import { DesktopMultimodalController } from './multimodal.ts'
+import { DesktopVoiceCapsuleController } from './voice-capsule.ts'
+import { DesktopSnapOverlayController } from './snap-overlay.ts'
 
 let focusPrimaryWindow = (): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
@@ -488,6 +492,32 @@ async function main(): Promise<void> {
     process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux', () => { refreshApplicationMenu() }, window => dialogOverlays.input(window))
   app.on('will-quit', () => { shortcuts.dispose() })
 
+  const voiceCapsule = new DesktopVoiceCapsuleController({
+    preload: fileURLToPath(new URL('./preload-voice-capsule.cjs', import.meta.url)),
+    getMainWindow: () => mainWindow,
+    onCommand: (command) => { multimodal.emitVoiceCommand(command) },
+  })
+  const snapOverlay = new DesktopSnapOverlayController({
+    preload: fileURLToPath(new URL('./preload-snap.cjs', import.meta.url)),
+    onLifecycle: (event) => { multimodal.emitSnapLifecycle(event) },
+    onResult: (result) => { multimodal.emitSnapResult(result) },
+  })
+  const multimodal = new DesktopMultimodalController({
+    userData: app.getPath('userData'),
+    globalShortcut,
+    powerMonitor,
+    getMainWindow: () => mainWindow,
+    assertProductSender,
+    getTheme: () => nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
+    getLocale: () => currentDesktopLocale().id,
+    voiceCapsule,
+    snapOverlay,
+  })
+  void multimodal.initialize().catch((error: unknown) => {
+    console.warn('desktop multimodal: initialization failed', error)
+  })
+  app.on('will-quit', () => { multimodal.dispose() })
+
   ipcMain.handle(DESKTOP_IPC.boot, async (event) => {
     assertDesktopSender(event, ['app'])
     await startup
@@ -621,7 +651,10 @@ async function main(): Promise<void> {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
-        open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
+        open: () => { focusPrimaryWindow() },
+        voiceInput: () => { multimodal.emitVoiceCommand({ kind: 'toggle' }) },
+        snapScreen: () => { void multimodal.startSnap() },
+        quit: () => { app.quit() } })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
   const backgroundNotice = process.platform === 'win32'
@@ -692,8 +725,16 @@ async function main(): Promise<void> {
     window.on('closed', () => {
       if (mainWindow !== window) return
       mainWindow = undefined
+      multimodal.syncMainWindowVisibility()
       void textures.reset().catch((error: unknown) => { console.error('Shared texture cleanup failed', error) })
     })
+    const syncVisibility = (): void => { multimodal.syncMainWindowVisibility() }
+    window.on('focus', syncVisibility)
+    window.on('blur', syncVisibility)
+    window.on('show', syncVisibility)
+    window.on('hide', syncVisibility)
+    window.on('minimize', syncVisibility)
+    window.on('restore', syncVisibility)
     window.webContents.on('console-message', (details) => {
       if (details.level !== 'error') return
       rendererConsole.push(`${details.sourceId}:${String(details.lineNumber)} ${details.message}`)
@@ -848,6 +889,7 @@ async function main(): Promise<void> {
     quitConfirmation.dispose()
     backgroundNotice?.dispose()
     tray?.dispose()
+    multimodal.dispose()
     stopAccount?.()
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.hide()

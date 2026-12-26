@@ -37,6 +37,11 @@ mod overlay;
 mod overlay_binding;
 #[cfg(windows)]
 mod overlay_windows;
+mod ptt;
+#[cfg(not(test))]
+mod ptt_binding;
+#[cfg(windows)]
+mod ptt_windows;
 mod som;
 
 #[cfg(not(test))]
@@ -52,6 +57,8 @@ pub use input_binding::{
 pub use ocr_binding::{ocr_supported, ocr_window};
 #[cfg(not(test))]
 pub use overlay_binding::{OverlaySession, overlay_supported};
+#[cfg(not(test))]
+pub use ptt_binding::{poll_ptt_events, ptt_supported, start_ptt_hook, stop_ptt_hook};
 pub use types::*;
 
 // napi-rs registers the module; this explicit Node-API hook fixes its ABI floor.
@@ -69,6 +76,8 @@ mod capture_tests;
 mod input_tests;
 #[cfg(test)]
 mod overlay_tests;
+#[cfg(test)]
+mod ptt_tests;
 #[cfg(test)]
 mod som_tests;
 #[cfg(test)]

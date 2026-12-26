@@ -3,7 +3,18 @@ import type { FileSaveResult } from '@deepseek-ai/dsh-client-ui-file-actions/typ
 
 import type { DesktopShortcutInput, ShortcutConfigSnapshot, ShortcutSaveResult } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi } from './ipc.ts'
+import {
+  DESKTOP_IPC,
+  SCHEME,
+  type DesktopMultimodalPreferences,
+  type DesktopMultimodalStatus,
+  type DesktopSnapLifecycleEvent,
+  type DesktopSnapResult,
+  type DesktopSnapTranscriptPayload,
+  type DesktopVoiceCapsuleState,
+  type DesktopVoiceCommand,
+  type DshDesktopProductApi,
+} from './ipc.ts'
 import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
@@ -64,6 +75,39 @@ function createProductApi(): DshDesktopProductApi {
       },
     },
     textures: createSharedTextureClientExport(ipcRenderer),
+    multimodal: {
+      getStatus: () => ipcRenderer.invoke(DESKTOP_IPC.multimodalGetStatus) as Promise<DesktopMultimodalStatus>,
+      updatePreferences: (patch: Partial<DesktopMultimodalPreferences>) =>
+        ipcRenderer.invoke(DESKTOP_IPC.multimodalUpdatePreferences, patch) as Promise<DesktopMultimodalStatus>,
+      startSnap: () => ipcRenderer.invoke(DESKTOP_IPC.multimodalStartSnap) as Promise<boolean>,
+      updateVoiceCapsule: (state: DesktopVoiceCapsuleState) => {
+        ipcRenderer.send(DESKTOP_IPC.multimodalUpdateVoiceCapsule, state)
+      },
+      onVoiceCommand: (listener) => {
+        const handle = (_event: Electron.IpcRendererEvent, command: DesktopVoiceCommand): void => {
+          listener(command)
+        }
+        ipcRenderer.on(DESKTOP_IPC.multimodalVoiceCommand, handle)
+        return () => { ipcRenderer.off(DESKTOP_IPC.multimodalVoiceCommand, handle) }
+      },
+      onSnapResult: (listener) => {
+        const handle = (_event: Electron.IpcRendererEvent, result: DesktopSnapResult): void => {
+          listener(result)
+        }
+        ipcRenderer.on(DESKTOP_IPC.multimodalSnapResult, handle)
+        return () => { ipcRenderer.off(DESKTOP_IPC.multimodalSnapResult, handle) }
+      },
+      onSnapLifecycle: (listener) => {
+        const handle = (_event: Electron.IpcRendererEvent, event: DesktopSnapLifecycleEvent): void => {
+          listener(event)
+        }
+        ipcRenderer.on(DESKTOP_IPC.multimodalSnapLifecycle, handle)
+        return () => { ipcRenderer.off(DESKTOP_IPC.multimodalSnapLifecycle, handle) }
+      },
+      sendSnapTranscript: (payload: DesktopSnapTranscriptPayload) => {
+        ipcRenderer.send(DESKTOP_IPC.multimodalSnapTranscript, payload)
+      },
+    },
 
   }
 }

@@ -39,7 +39,91 @@ export const DESKTOP_IPC = {
   sharedTexture: 'dsh-desktop:shared-texture',
   sharedTextureImported: 'dsh-desktop:shared-texture-imported',
   sharedTextureReleased: 'dsh-desktop:shared-texture-released',
+  multimodalGetStatus: 'dsh-desktop:multimodal-get-status',
+  multimodalUpdatePreferences: 'dsh-desktop:multimodal-update-preferences',
+  multimodalStartSnap: 'dsh-desktop:multimodal-start-snap',
+  multimodalUpdateVoiceCapsule: 'dsh-desktop:multimodal-update-voice-capsule',
+  multimodalVoiceCommand: 'dsh-desktop:multimodal-voice-command',
+  multimodalSnapResult: 'dsh-desktop:multimodal-snap-result',
+  multimodalSnapLifecycle: 'dsh-desktop:multimodal-snap-lifecycle',
+  multimodalSnapTranscript: 'dsh-desktop:multimodal-snap-transcript',
 } as const
+
+/** Physical right-side modifier key monitored by the Windows push-to-talk hook. */
+export type DesktopPttKey = 'right_alt' | 'right_ctrl'
+
+/** Persisted Desktop multimodal shortcut and push-to-talk preferences. */
+export interface DesktopMultimodalPreferences {
+  readonly voiceToggleAccelerator: string
+  readonly snapAccelerator: string
+  readonly win32PttEnabled: boolean
+  readonly win32PttKey: DesktopPttKey
+}
+
+/** Registration state of one global accelerator shortcut. */
+export type DesktopShortcutState = 'registered' | 'conflict' | 'disabled' | 'unsupported'
+
+/** Live Desktop multimodal preferences and OS registration status. */
+export interface DesktopMultimodalStatus {
+  readonly preferences: DesktopMultimodalPreferences
+  readonly voiceShortcut: DesktopShortcutState
+  readonly snapShortcut: DesktopShortcutState
+  readonly win32Ptt: 'active' | 'disabled' | 'unavailable'
+}
+
+/** Discrete voice control command emitted from global shortcuts, PTT, tray, or the floating capsule. */
+export type DesktopVoiceCommand =
+  | { readonly kind: 'toggle' }
+  | { readonly kind: 'ptt-down'; readonly key: DesktopPttKey }
+  | { readonly kind: 'ptt-up'; readonly key: DesktopPttKey; readonly durationMs: number }
+  | { readonly kind: 'ptt-cancel' }
+  | { readonly kind: 'stop' }
+  | { readonly kind: 'send' }
+  | { readonly kind: 'cancel' }
+
+/** Live state rendered inside the non-focus-stealing floating voice capsule. */
+export interface DesktopVoiceCapsuleState {
+  readonly phase: 'idle' | 'requesting' | 'recording' | 'transcribing' | 'feedback'
+  readonly level: number
+  readonly partialText: string
+  readonly message?: string
+  readonly theme: 'light' | 'dark'
+  readonly locale: string
+  readonly target: 'composer' | 'snap'
+}
+
+/** Annotated screen-snap result delivered from the frozen-screen overlay to the product window. */
+export interface DesktopSnapResult {
+  readonly pngBytes: Uint8Array
+  readonly fileName: string
+  readonly note: string
+  readonly submit: boolean
+}
+
+/** Lifecycle notification emitted as the frozen-screen overlay enters annotation or closes. */
+export interface DesktopSnapLifecycleEvent {
+  readonly phase: 'annotating' | 'closed'
+}
+
+/** Streaming voice transcript relayed from the product window into the active Snap note bar. */
+export interface DesktopSnapTranscriptPayload {
+  readonly partialText: string
+  readonly finalText?: string
+  readonly recording: boolean
+  readonly level: number
+}
+
+/** Multimodal desktop controls exposed to the owned product renderer. */
+export interface DesktopMultimodalApi {
+  getStatus(): Promise<DesktopMultimodalStatus>
+  updatePreferences(patch: Partial<DesktopMultimodalPreferences>): Promise<DesktopMultimodalStatus>
+  startSnap(): Promise<boolean>
+  updateVoiceCapsule(state: DesktopVoiceCapsuleState): void
+  onVoiceCommand(listener: (command: DesktopVoiceCommand) => void): () => void
+  onSnapResult(listener: (result: DesktopSnapResult) => void): () => void
+  onSnapLifecycle(listener: (event: DesktopSnapLifecycleEvent) => void): () => void
+  sendSnapTranscript(payload: DesktopSnapTranscriptPayload): void
+}
 
 /** Native operations scoped to the owned product document. */
 export interface DshDesktopProductApi {
@@ -49,6 +133,7 @@ export interface DshDesktopProductApi {
   readonly fileDrag: DesktopFileDrag
   readonly keyboard: DesktopKeyboardApi
   readonly shortcuts: DesktopShortcutsApi
+  readonly multimodal: DesktopMultimodalApi
   /**
    * Textures the Desktop Host presents in this window; see {@link SharedTextureClientExport}. Desktop-internal: frame
    * forwarding consumes it for the document's whole life, so plugins use frame forwarding instead.

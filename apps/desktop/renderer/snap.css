@@ -1,0 +1,236 @@
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  user-select: none;
+}
+
+body {
+  --bg: #FAF9F6;
+  --accent: #002FA7;
+  --ink: #111318;
+  --muted: #646B78;
+  --border: rgba(17, 19, 24, 0.18);
+  --surface-hover: rgba(17, 19, 24, 0.08);
+  --accent-ink: #FAF9F6;
+  background: var(--bg);
+  color: var(--ink);
+  cursor: crosshair;
+}
+
+body[data-theme="dark"] {
+  --bg: #16181D;
+  --accent: #E62E2D;
+  --ink: #F3F4F6;
+  --muted: #9AA2B1;
+  --border: rgba(243, 244, 246, 0.2);
+  --surface-hover: rgba(243, 244, 246, 0.12);
+  --accent-ink: #FFFFFF;
+}
+
+#snap-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+.select-hint {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--ink);
+  border: 0.5px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.toolbar {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 0.5px solid var(--border);
+  cursor: default;
+  z-index: 10;
+}
+
+.tool-btn {
+  height: 28px;
+  padding: 0 9px;
+  border: 0.5px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tool-btn:hover {
+  background: var(--surface-hover);
+}
+
+.tool-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--border);
+}
+
+.color-btn {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.color-red {
+  background: #E62E2D;
+}
+
+.color-blue {
+  background: #002FA7;
+}
+
+.color-btn[aria-pressed="true"] {
+  border-color: var(--ink);
+}
+
+.note-bar {
+  position: fixed;
+  width: 380px;
+  max-width: calc(100vw - 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 0.5px solid var(--border);
+  cursor: default;
+  z-index: 10;
+}
+
+.voice-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.voice-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.voice-partial {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.voice-hint {
+  flex: none;
+  font-size: 11px;
+  opacity: 0.78;
+}
+
+#note-input {
+  width: 100%;
+  min-height: 44px;
+  max-height: 120px;
+  resize: none;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 0.5px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  user-select: text;
+}
+
+#note-input:focus {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.note-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.action-btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 0.5px solid transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.action-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.action-secondary {
+  background: var(--surface-hover);
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+.action-ghost {
+  background: transparent;
+  color: var(--muted);
+}
+
+.action-ghost:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+[hidden] {
+  display: none !important;
+}

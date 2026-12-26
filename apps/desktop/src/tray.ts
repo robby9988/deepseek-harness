@@ -10,6 +10,10 @@ export interface DesktopTrayOptions {
   readonly locale: () => DesktopLocale
   /** Show and focus the primary window. */
   readonly open: () => void
+  /** Toggle global voice input without forcing window focus. */
+  readonly voiceInput?: () => void
+  /** Open the global frozen-screen Snap overlay. */
+  readonly snapScreen?: () => void
   /** Request quit through the same confirmation as every other quit entry. */
   readonly quit: () => void
 }
@@ -34,6 +38,15 @@ export class DesktopTray {
     tray.setToolTip(messages.aboutProduct)
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: messages.openApplication, click: () => { this.options.open() } },
+      ...(this.options.voiceInput === undefined && this.options.snapScreen === undefined
+        ? []
+        : [{ type: 'separator' as const }]),
+      ...(this.options.voiceInput === undefined
+        ? []
+        : [{ label: messages.voiceInputMenu, click: () => { this.options.voiceInput?.() } }]),
+      ...(this.options.snapScreen === undefined
+        ? []
+        : [{ label: messages.snapScreenMenu, click: () => { this.options.snapScreen?.() } }]),
       { type: 'separator' },
       { label: messages.quitApplication, click: () => { this.options.quit() } },
     ]))

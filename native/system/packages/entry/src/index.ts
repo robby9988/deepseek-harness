@@ -125,3 +125,16 @@ export function probe(
   if (result.status !== 0) return 'unusable'
   return /partially enforced/.test(result.stdout) ? 'partial' : 'full'
 }
+
+export {
+  PttError,
+  pollPttEvents,
+  pttSupported,
+  startPttHook,
+  stopPttHook,
+  type PttCancelReason,
+  type PttErrorCode,
+  type PttEvent,
+  type PttKey,
+  type StartPttHookOptions,
+} from './ptt.js'

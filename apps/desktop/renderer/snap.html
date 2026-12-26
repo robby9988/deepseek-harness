@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:">
+    <title>Snap</title>
+    <link rel="stylesheet" href="snap.css">
+  </head>
+  <body data-theme="light">
+    <canvas id="snap-canvas"></canvas>
+    <div id="select-hint" class="select-hint"></div>
+    <div id="toolbar" class="toolbar" hidden>
+      <button type="button" class="tool-btn" data-tool="pen"></button>
+      <button type="button" class="tool-btn" data-tool="rect"></button>
+      <button type="button" class="tool-btn" data-tool="arrow"></button>
+      <span class="sep" aria-hidden="true"></span>
+      <button type="button" class="color-btn color-red" data-color="#E62E2D" aria-label="Red"></button>
+      <button type="button" class="color-btn color-blue" data-color="#002FA7" aria-label="Blue"></button>
+      <span class="sep" aria-hidden="true"></span>
+      <button type="button" id="btn-undo" class="tool-btn"></button>
+      <button type="button" id="btn-reset" class="tool-btn"></button>
+    </div>
+    <div id="note-bar" class="note-bar" hidden>
+      <div id="voice-preview" class="voice-preview" hidden>
+        <span class="voice-dot" aria-hidden="true"></span>
+        <span id="voice-partial" class="voice-partial"></span>
+        <span id="voice-hint" class="voice-hint"></span>
+      </div>
+      <textarea id="note-input" rows="2"></textarea>
+      <div class="note-actions">
+        <button type="button" id="btn-cancel" class="action-btn action-ghost"></button>
+        <button type="button" id="btn-draft" class="action-btn action-secondary"></button>
+        <button type="button" id="btn-send" class="action-btn action-primary"></button>
+      </div>
+    </div>
+    <script src="snap.js"></script>
+  </body>
+</html>
