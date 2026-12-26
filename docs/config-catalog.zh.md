@@ -1481,7 +1481,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-experimental-api-speech-to-text`
 
 - `inject`: `speechToText` · `typert`
-- `source`: [`packages/experimental/api-speech-to-text/src/index.ts:20`](../packages/experimental/api-speech-to-text/src/index.ts)
+- `source`: [`packages/experimental/api-speech-to-text/src/index.ts:21`](../packages/experimental/api-speech-to-text/src/index.ts)
 
 ```ts config-catalog
 /** Limits applied before decoding or calling a provider. */
@@ -1813,13 +1813,19 @@ export interface Config {
 ## `@deepseek-ai/dsh-experimental-speech-to-text-sensevoice`
 
 - `inject`: `speechToText` · `subprocess`
-- `source`: [`packages/experimental/speech-to-text-sensevoice/src/config.ts:6`](../packages/experimental/speech-to-text-sensevoice/src/config.ts)
+- `source`: [`packages/experimental/speech-to-text-sensevoice/src/config.ts:9`](../packages/experimental/speech-to-text-sensevoice/src/config.ts)
 
 ```ts config-catalog
 /** Local runtime, inference, and retention settings. */
 export interface Config {
   /** Unique registration id; consumers select this exact id. */
   providerId: string
+  /** Selected local recognizer model family. */
+  modelFamily: LocalSpeechModelFamily
+  /** Whether to run and cache the startup audio probe for CPU compatibility. */
+  cpuProbeEnabled: boolean
+  /** Maximum sanitized hotwords forwarded to the recognizer. */
+  maxHotwords: number
   /** Absolute directory for verified ONNX models. */
   dataRoot: string
   /** Existing directory containing the selected ONNX model and tokens.txt; omission downloads verified files. */
@@ -1865,6 +1871,9 @@ export interface Config {
   /** Minimum interval between intermediate download progress notifications. */
   progressIntervalMs: number
 }
+
+/** Local recognizer family served by sherpa-onnx-node. */
+export type LocalSpeechModelFamily = 'sensevoice' | 'qwen3-asr' | 'funasr-nano'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-experimental-speech-to-text-sensevoice -->
 
