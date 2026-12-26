@@ -27,6 +27,22 @@ Function un.ShowCleanup
   ${EndIf}
 FunctionEnd
 
+Function un.ReadHome
+  ReadEnvStr $UnHome MISI_HOME
+  unReadHomeTrimStart:
+    StrCpy $0 $UnHome 1
+    ${If} $0 == " "
+    ${OrIf} $0 == "$\t"
+    ${OrIf} $0 == "$\r"
+    ${OrIf} $0 == "$\n"
+      StrCpy $UnHome $UnHome "" 1
+      Goto unReadHomeTrimStart
+    ${EndIf}
+  ${If} $UnHome == ""
+    ReadEnvStr $UnHome DSH_HOME
+  ${EndIf}
+FunctionEnd
+
 Function un.BeginCleanup
   ${If} ${isUpdated}
     Return
@@ -34,7 +50,7 @@ Function un.BeginCleanup
   InitPluginsDir
   File "/oname=$PLUGINSDIR\window-frame.dll" "${INSTALLER_BUILD_DIR}\window-frame.dll"
   System::Call 'kernel32::GetCurrentProcessId() i.r0'
-  StrCpy $UnReportPath "$TEMP\DeepSeek-Harness-uninstall-$0.txt"
+  StrCpy $UnReportPath "$TEMP\Misi-uninstall-$0.txt"
   System::Call '$PLUGINSDIR\window-frame.dll::UninstallBegin(w "$UnReportPath") p.r0 ?c'
   StrCpy $UnSession $0
   ${If} $UnSession == 0
@@ -42,7 +58,7 @@ Function un.BeginCleanup
     SetErrorLevel 2
     Quit
   ${EndIf}
-  ReadEnvStr $UnHome DSH_HOME
+  Call un.ReadHome
   System::Call '$PLUGINSDIR\window-frame.dll::UninstallPrepare(p $UnSession, w "$INSTDIR", w "$UnHome") i.r0 ?c'
   ${If} $0 != 0
     StrCpy $UnMode 4
@@ -126,8 +142,8 @@ Function un.CleanData
   ${IfNot} ${Errors}
     Return
   ${EndIf}
-  ; Only a DSH_HOME published as a Windows environment variable is visible here.
-  ReadEnvStr $UnHome DSH_HOME
+  ; Only a MISI_HOME or DSH_HOME published as a Windows environment variable is visible here.
+  Call un.ReadHome
   ClearErrors
   StrCpy $UnTarget "$APPDATA\${PRODUCT_FILENAME}"
   Call un.RemoveData
@@ -143,8 +159,8 @@ FunctionEnd
 
 ; Upgrade replacement retains integrations; KEEP_APP_DATA controls only user data.
 !define /ifndef DSH_COMMAND_ENVIRONMENT_KEY "Environment"
-!define /ifndef DSH_COMMAND_OWNER_KEY "Software\DeepSeekHarness\Command"
-!define /ifndef DSH_PROTOCOL_KEY "Software\Classes\dsh"
+!define /ifndef DSH_COMMAND_OWNER_KEY "Software\Misi\Command"
+!define /ifndef DSH_PROTOCOL_KEY "Software\Classes\misi"
 !define /ifndef DSH_COMMAND_MUTEX "default"
 Function un.CleanRegistration
   ${If} ${isUpdated}

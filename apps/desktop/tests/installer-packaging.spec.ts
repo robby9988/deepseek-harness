@@ -27,14 +27,14 @@ describe('installer preparation preserves application dependencies', () => {
       artifactName: config.artifactName, publish: config.publish, forceCodeSigning: config.win.forceCodeSigning,
     }).toMatchInlineSnapshot(`
       {
-        "appId": "io.github.robby9988.deepseek-harness.standalone",
-        "artifactName": "deepseek-harness-robby9988-\${version}-\${os}-\${arch}-unsigned.\${ext}",
+        "appId": "io.github.robby9988.misi.standalone",
+        "artifactName": "misi-\${version}-\${os}-\${arch}-unsigned.\${ext}",
         "author": {
-          "name": "robby9988",
+          "name": "Ye Zhe",
         },
         "forceCodeSigning": false,
-        "packageName": "@robby9988/deepseek-harness-desktop",
-        "productName": "DeepSeek Harness Robby9988",
+        "packageName": "@robby9988/misi-desktop",
+        "productName": "Misi",
         "publish": null,
         "standalone": true,
       }
@@ -75,9 +75,9 @@ describe('installer preparation preserves application dependencies', () => {
       })
       const appInfo = new AppInfo(metadataPackager, undefined)
       expect(appInfo.companyName).toBe('Hangzhou DeepSeek Artificial Intelligence Co., Ltd.')
-      expect(appInfo.copyright).toBe(`Copyright © ${new Date().getFullYear()} DeepSeek Harness`)
+      expect(appInfo.copyright).toBe(`Copyright © ${new Date().getFullYear()} Misi`)
       if (platform === 'win32') {
-        expect(expandMacro(config.nsis.uninstallDisplayName, null, appInfo, {}, false)).toBe('DeepSeek Harness')
+        expect(expandMacro(config.nsis.uninstallDisplayName, null, appInfo, {}, false)).toBe('Misi')
         expect(config.nsis.installerLanguages).toEqual(readInstallerLocales().map(locale => locale.id))
       }
       const aboutIcon = config.extraResources.find(resource => resource.to === 'icon.png')
@@ -122,7 +122,7 @@ describe('installer preparation preserves application dependencies', () => {
       DSH_DESKTOP_TARGET_ARCH: 'x64',
       DSH_DESKTOP_UNSIGNED: '1',
     }, 'win32', 'x64')
-    expect(config.artifactName).toBe('deepseek-harness-${version}-${os}-${arch}-unsigned.${ext}')
+    expect(config.artifactName).toBe('misi-${version}-${os}-${arch}-unsigned.${ext}')
   })
 
   it('packages every preload entry point the shell loads', async () => {

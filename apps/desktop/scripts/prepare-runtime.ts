@@ -39,7 +39,7 @@ function prepareCli({ platform, arch }: DesktopTarget): void {
   chmodSync(join(RUNTIME_ROOT, 'bin', 'node'), 0o755)
   const cli = join(RUNTIME_ROOT, 'cli')
   prepareDesktopCli(cli, platform, isStandaloneWindowsPackage(process.env, { platform, arch })
-    ? WINDOWS_STANDALONE_IDENTITY.productName : 'DeepSeek Harness')
+    ? WINDOWS_STANDALONE_IDENTITY.productName : 'Misi')
   if (platform === 'darwin') {
     const minimumVersion = execFileSync('/usr/libexec/PlistBuddy', [
       '-c', 'Print LSMinimumSystemVersion', join(BUILD_PATHS.electron, 'Electron.app', 'Contents', 'Info.plist'),

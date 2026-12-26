@@ -15,7 +15,7 @@ pnpm install --frozen-lockfile
 pnpm --dir apps/desktop run package:win:x64:unsigned --standalone
 ```
 
-此模式使用 fork 标识 `io.github.robby9988.deepseek-harness.standalone`、产品名 **DeepSeek Harness Robby9988**，生成未签名安装器。它不读取官方发布预设或签名凭据。输出位于 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`。
+此模式使用 fork 标识 `io.github.robby9988.misi.standalone`、产品名 **Misi**，生成未签名安装器。它不读取官方发布预设或签名凭据。输出位于 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`。
 
 添加 `--check` 执行配置和工具链预检，添加 `--dir` 生成解包应用。保留的 [Windows 发布工作流](../../../.github/workflows/fork-windows-release.yml)构建同一分发版本；[发布恢复工作流](../../../.github/workflows/fork-windows-release-recover.yml)处理其保留产物。安装通过手动完成。
 

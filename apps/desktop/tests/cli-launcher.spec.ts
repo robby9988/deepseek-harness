@@ -9,7 +9,7 @@ import { expect, it, onTestFinished } from 'vitest'
 import { prepareDesktopCli } from '../scripts/prepare-cli.ts'
 import { WINDOWS_STANDALONE_IDENTITY } from '../scripts/desktop-package-environment.mjs'
 
-function fixture(executableName = 'DeepSeek Harness') {
+function fixture(executableName = 'Misi') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'dsh-cli-launcher-')))
   const children: ChildProcessWithoutNullStreams[] = []
   const exits: Promise<unknown>[] = []
@@ -25,7 +25,7 @@ function fixture(executableName = 'DeepSeek Harness') {
   const resources = join(application, ...platform === 'darwin' ? ['Contents', 'Resources'] : ['resources'])
   const cli = join(resources, 'runtime', 'cli')
   prepareDesktopCli(cli, platform, executableName)
-  const electron = join(application, ...platform === 'darwin' ? ['Contents', 'MacOS', 'DeepSeek Harness'] : [`${executableName}.exe`])
+  const electron = join(application, ...platform === 'darwin' ? ['Contents', 'MacOS', 'Misi'] : [`${executableName}.exe`])
   mkdirSync(dirname(electron), { recursive: true })
   if (platform === 'win32') copyFileSync(process.execPath, electron)
   else symlinkSync(process.execPath, electron)
@@ -40,7 +40,7 @@ function fixture(executableName = 'DeepSeek Harness') {
     'process.exitCode = 23',
     '',
   ].join('\n'))
-  const command = join(cli, 'bin', platform === 'win32' ? 'dsh.cmd' : 'dsh')
+  const command = join(cli, 'bin', platform === 'win32' ? 'misi.cmd' : 'misi')
   function start(args: string[], executable = command) {
     // cmd fixture inputs contain no metacharacters; POSIX cases exercise literal expansion characters separately.
     const child = platform === 'win32'
@@ -63,7 +63,7 @@ function fixture(executableName = 'DeepSeek Harness') {
   return { root, command, start }
 }
 
-it.each(process.platform === 'win32' ? ['DeepSeek Harness', WINDOWS_STANDALONE_IDENTITY.productName] : ['DeepSeek Harness'])(
+it.each(process.platform === 'win32' ? [WINDOWS_STANDALONE_IDENTITY.productName, 'Misi Custom'] : ['Misi'])(
   'preserves arguments, cwd, environment, binary input, stderr and exit status through %s', async (executableName) => {
     const f = fixture(executableName)
     const args = ['plugin', '--profile', 'desktop', 'hello world', '中文 🚀', '']
@@ -79,8 +79,8 @@ it('prepares the standalone Windows launcher for the renamed application and kee
   const root = await mkdtemp(join(tmpdir(), 'standalone-cli-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   prepareDesktopCli(root, 'win32', WINDOWS_STANDALONE_IDENTITY.productName)
-  const launcher = readFileSync(join(root, 'bin', 'dsh.cmd'), 'utf8')
-  expect(launcher).toContain('DeepSeek Harness Robby9988.exe')
+  const launcher = readFileSync(join(root, 'bin', 'misi.cmd'), 'utf8')
+  expect(launcher).toContain('Misi.exe')
   expect(launcher).toContain('dsh-desktop-host\\lib\\cli.js" %*')
   expect(launcher).toContain('exit /b %errorlevel%')
 })
@@ -88,7 +88,7 @@ it('prepares the standalone Windows launcher for the renamed application and kee
 it.skipIf(process.platform === 'win32')('resolves chained command symlinks without expanding argument contents', async () => {
   const f = fixture()
   const link = join(f.root, 'command-link')
-  const command = join(f.root, 'dsh')
+  const command = join(f.root, 'misi')
   symlinkSync(relative(f.root, f.command), link)
   symlinkSync(link, command)
   const args = ['quote"inside', 'trailing\\', '%PATH%', '$HOME', '`literal`', '']

@@ -601,7 +601,7 @@ describe('DesktopTray multimodal entries', () => {
       quit,
     })
     const labels = electronMock.menus[0]!.map(item => item.type === 'separator' ? 'separator' : item.label)
-    expect(labels).toEqual(['打开 DeepSeek Harness', 'separator', '语音输入', '屏幕截图', 'separator', '退出 DeepSeek Harness'])
+    expect(labels).toEqual(['打开 Misi', 'separator', '语音输入', '屏幕截图', 'separator', '退出 Misi'])
     ;(electronMock.menus[0]![2] as { click: () => void }).click()
     ;(electronMock.menus[0]![3] as { click: () => void }).click()
     expect(voiceInput).toHaveBeenCalledOnce()

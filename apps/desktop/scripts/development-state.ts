@@ -1,7 +1,7 @@
 /** Harness home and persistent Electron browser data for unpackaged Desktop launches. */
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, renameSync, rmdirSync, rmSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { defaultDshHome, DSH_HOME_ENV, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { defaultDshHome, DSH_HOME_ENV, MISI_HOME_ENV, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 
 /** Development state locations selected for one launch. */
 export interface DevelopmentState {
@@ -118,7 +118,9 @@ export function prepareDevelopmentState(
     return path
   }
   const userData = select(environment.DSH_DESKTOP_USER_DATA_DIR, 'electron-user-data')
-  if (environment[DSH_HOME_ENV]?.trim()) return { home: resolveDshHome(undefined, environment), userData }
+  if (environment[MISI_HOME_ENV]?.trim() || environment[DSH_HOME_ENV]?.trim()) {
+    return { home: resolveDshHome(undefined, environment), userData }
+  }
   // A launch with its own browser data must not move the local home from under a running default Harness Dev.
   const userDataDirs = [...new Set([join(appRoot, '.desktop-dev', 'electron-user-data'), userData])]
   return { home: selectHome(select(undefined, 'home'), defaultHome, userDataDirs), userData }

@@ -96,14 +96,28 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
   ipcMain: {
     handle: (name: string, callback: (...args: unknown[]) => unknown) => { state.handlers.set(name, callback) },
+    removeHandler: (name: string) => { state.handlers.delete(name) },
     on: (name: string, callback: (...args: unknown[]) => void) => { state.listeners.set(name, callback) },
+    removeListener: vi.fn(),
   },
+  globalShortcut: { register: vi.fn(() => true), unregister: vi.fn(), unregisterAll: vi.fn() },
   dialog: { showErrorBox: vi.fn(), showMessageBox: vi.fn() },
   Menu: { buildFromTemplate: state.menu, setApplicationMenu: vi.fn() },
   nativeImage: { createFromPath: (path: string) => ({ path }) },
 }))
 // The Windows tray relabels through Menu as well; keep the menu call counts below platform-neutral.
 vi.mock('../src/tray.ts', () => ({ DesktopTray: class { relabel() {} dispose() {} } }))
+vi.mock('../src/multimodal.ts', () => ({ DesktopMultimodalController: class {
+  async initialize() {}
+  syncMainWindowVisibility() {}
+  emitVoiceCommand() {}
+  emitSnapLifecycle() {}
+  emitSnapResult() {}
+  async startSnap() { return false }
+  dispose() {}
+} }))
+vi.mock('../src/voice-capsule.ts', () => ({ DesktopVoiceCapsuleController: class { dispose() {} } }))
+vi.mock('../src/snap-overlay.ts', () => ({ DesktopSnapOverlayController: class { dispose() {} } }))
 
 vi.mock('../src/paths.ts', () => ({ resolveDesktopPaths: () => ({ profile: '/profile' }) }))
 vi.mock('../src/login-shell-environment.ts', async importOriginal => ({
@@ -114,7 +128,8 @@ vi.mock('../src/project-manager.ts', () => ({ DesktopProjectManager: class {
   applyRelease = vi.fn(async () => {})
   canRecoverProfile = vi.fn(() => true)
 } }))
-vi.mock('../src/host-process.ts', () => ({
+vi.mock('../src/host-process.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/host-process.ts')>(),
   DesktopHostProcess: class {
     start = state.startHost
     stop = state.stopHost

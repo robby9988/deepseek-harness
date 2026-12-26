@@ -103,18 +103,18 @@ export function createElectronBuilderConfig(
   const packaged = resolveDesktopBuildCommit(env)
   return {
     appId,
-    protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
+    protocols: [{ name: 'Misi', schemes: ['misi'] }],
     extraMetadata: {
       dshDesktopAppId: appId,
-      ...(standalone ? { name: WINDOWS_STANDALONE_IDENTITY.packageName, author: { name: 'robby9988' }, dshStandalone: true } : {}),
+      ...(standalone ? { name: WINDOWS_STANDALONE_IDENTITY.packageName, author: { name: 'Ye Zhe' }, dshStandalone: true } : {}),
       ...buildVersion === productVersion ? {} : { version: buildVersion },
       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
     },
-    productName: standalone ? WINDOWS_STANDALONE_IDENTITY.productName : 'DeepSeek Harness',
+    productName: standalone ? WINDOWS_STANDALONE_IDENTITY.productName : 'Misi',
     // The default copyright uses author.name; this line names the product instead.
     copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
     // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
-    artifactName: `${standalone ? WINDOWS_STANDALONE_IDENTITY.artifactPrefix : 'deepseek-harness'}-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
+    artifactName: `${standalone ? WINDOWS_STANDALONE_IDENTITY.artifactPrefix : 'misi'}-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
     directories: { output: output.directory },
     asar: true,
     electronDist: buildPaths.electron,
@@ -141,6 +141,8 @@ export function createElectronBuilderConfig(
       'lib/preload-platform-account.cjs',
       'lib/preload-dialog.cjs',
       'lib/preload-welcome.cjs',
+      'lib/preload-voice-capsule.cjs',
+      'lib/preload-snap.cjs',
       ...sharedTextureAddonNames(resolvedPlatform).map(name => `lib/native/${resolvedPlatform}-${resolvedArch}/${name}.node`),
       ...(sharedTextureAddonNames(resolvedPlatform).includes('frame-forwarding') ? [`${receiverBase}.json`, `${receiverBase}.LICENSE`] : []),
       'native/shared-texture/win-delay-load.LICENSE',
@@ -165,7 +167,7 @@ export function createElectronBuilderConfig(
       // macOS matches the application locale against this bundle, not Electron Framework resources.
       extendInfo: {
         CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
-        NSMicrophoneUsageDescription: 'DeepSeek Harness uses your microphone to transcribe speech into message drafts.',
+        NSMicrophoneUsageDescription: 'Misi uses your microphone to transcribe speech into message drafts.',
       },
       // Ad-hoc signing keeps the modified Electron executable runnable without a Developer ID.
       identity: unsigned ? '-' : macOSSigning?.signingIdentity,

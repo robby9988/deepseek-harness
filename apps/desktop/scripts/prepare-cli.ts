@@ -9,13 +9,13 @@ import { join } from 'node:path'
  * @param platform - Target Desktop operating system.
  * @param executableName - Packaged Windows executable basename, without its suffix.
  */
-export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32', executableName = 'DeepSeek Harness'): void {
-  const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
+export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32', executableName = 'Misi'): void {
+  const name = platform === 'win32' ? 'misi.cmd' : 'misi'
   const command = join(destination, 'bin', name)
   mkdirSync(join(destination, 'bin'), { recursive: true })
   const source = join(import.meta.dirname, '..', 'cli', name)
   if (platform === 'win32') {
-    writeFileSync(command, readFileSync(source, 'utf8').replace('DeepSeek Harness.exe', `${executableName}.exe`))
+    writeFileSync(command, readFileSync(source, 'utf8').replace('Misi.exe', `${executableName}.exe`))
   } else copyFileSync(source, command)
   if (platform === 'darwin') chmodSync(command, 0o755)
 }

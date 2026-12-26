@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the installed CLI without changing the invoking shell or working directory.
+# Run the installed Misi CLI without changing the invoking shell or working directory.
 set -e
 launcher=$0
 while [ -L "$launcher" ]; do
@@ -11,4 +11,4 @@ while [ -L "$launcher" ]; do
   esac
 done
 resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
-ELECTRON_RUN_AS_NODE=1 exec "$resources/../MacOS/DeepSeek Harness" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"
+ELECTRON_RUN_AS_NODE=1 exec "$resources/../MacOS/Misi" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"

@@ -1,6 +1,6 @@
 [
   {
-    "label": "关于 DeepSeek Harness",
+    "label": "关于 Misi",
     "role": "about"
   },
   {
@@ -15,7 +15,7 @@
     "type": "separator"
   },
   {
-    "label": "管理 dsh 命令…"
+    "label": "管理 misi 命令…"
   },
   {
     "type": "separator"
@@ -29,7 +29,7 @@
   },
   {
     "role": "hide",
-    "label": "隐藏 DeepSeek Harness"
+    "label": "隐藏 Misi"
   },
   {
     "role": "hideOthers",
@@ -44,6 +44,6 @@
   },
   {
     "role": "quit",
-    "label": "退出 DeepSeek Harness"
+    "label": "退出 Misi"
   }
 ]

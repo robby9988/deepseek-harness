@@ -20,10 +20,10 @@ const AMBIENT_RELEASE_SETTING = /^(?:DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|STAND
 
 /** Identity of this fork's explicitly selected, unsigned Windows distribution. */
 export const WINDOWS_STANDALONE_IDENTITY = Object.freeze({
-  appId: 'io.github.robby9988.deepseek-harness.standalone',
-  productName: 'DeepSeek Harness Robby9988',
-  packageName: '@robby9988/deepseek-harness-desktop',
-  artifactPrefix: 'deepseek-harness-robby9988',
+  appId: 'io.github.robby9988.misi.standalone',
+  productName: 'Misi',
+  packageName: '@robby9988/misi-desktop',
+  artifactPrefix: 'misi',
 })
 
 /**
