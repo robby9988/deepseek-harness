@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/misi-cli-and-home-directory/guide.md
+/:
+  en: 277b1a2df9e08296
+  zh: 6012eaba576f470c
+/cli-renames-to-misi-and-default-home-moves-to-misi:
+  en: c8c4e2c142fb4458
+  zh: de8c2987a807fd13
+/cli-renames-to-misi-and-default-home-moves-to-misi/change:
+  en: 02af09a893d6a140
+  zh: 3d2b3e8fc8b4d96f
+/cli-renames-to-misi-and-default-home-moves-to-misi/migration:
+  en: 8b4b48720a781963
+  zh: 1e43c8b79b25aeaa

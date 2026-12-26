@@ -1,50 +1,40 @@
-# DeepSeek Harness
+<p align="center">
+  <img src="assets/brand/misi-lockup-vertical.svg" alt="Misi (迷思)" width="180" />
+</p>
+
+# Misi (迷思)
 
 English | [中文](README.zh.md)
 
-DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
+Misi (`misi`, 迷思) is a Windows-first, plugin-native agent workbench created by Ye Zhe (叶喆), derived from the open-source [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) project under the MIT License (see [LICENSE](LICENSE) and [NOTICE](NOTICE)).
 
-It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
-
-Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
+It is built on an **everything-is-a-plugin** architecture powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512), and features a Windows 11 dual-theme workbench, native multimodal voice and screen-snap workflows, declarative A2UI surfaces, and first-class Windows desktop/PowerShell tooling.
 
 ## Developer preview
 
-DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
+Misi is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
 
 Review the [safety notice](SAFETY.md) before running the project.
 
 ## Run
-
-### Run from `npm`
-
-Install `Node.js`, then run:
-
-```sh
-npx @deepseek-ai/dsh web
-```
-
-The command starts the Web UI at `http://127.0.0.1:3080` by default and opens it in the default browser for a local launch. An SSH launch only prints the host URL because the SSH client or editor owns the local forwarded address. Pass `--no-open` to run the server without opening a browser. See [Web UI guide](docs/user/guide/index.md).
 
 ### Run from source
 
 To run from a repository checkout:
 
 ```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
+git clone https://github.com/robby9988/deepseek-harness.git
 cd deepseek-harness
 pnpm install
 pnpm run build
-pnpm dsh web
+pnpm misi web
 ```
 
-`pnpm run build` prepares the repository artifacts. `pnpm dsh web` uses those built artifacts without rebuilding.
+`pnpm run build` prepares the repository artifacts. `pnpm misi web` starts the Web UI at `http://127.0.0.1:3080` and opens it in the default browser for a local launch (pass `--no-open` to skip opening a browser). User data lives under `~/.misi` (overridable via `MISI_HOME`). See [Web UI guide](docs/user/guide/index.md).
 
-## Community and support
+## Brand assets
 
-- Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
-- Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
-- Join <a href="https://discord.gg/4MrtZUhpxg">DeepSeek Harness Discord community</a>.
+Reusable standalone vector assets live under [`assets/brand/`](assets/brand/misi-mark.svg): the full Brain-Leaf-Maze mark (`misi-mark.svg`, `misi-mark-light.svg`, `misi-mark-dark.svg`), compact 16px–28px LOD mark (`misi-mark-compact.svg`), geometric wordmark (`misi-wordmark.svg`), and vertical/horizontal lockups (`misi-lockup-vertical.svg`, `misi-lockup-horizontal.svg`).
 
 ## Contributing
 
@@ -58,20 +48,8 @@ Start with the [development guide](docs/development.md) and [architecture docume
 
 For agents, follow [AGENTS.md](AGENTS.md).
 
-## Citation
+## License & Attribution
 
-```bibtex
-@misc{deepseek-harness2026,
-  title={DeepSeek Harness: Everything is a Plugin},
-  author={DeepSeek-AI},
-  year={2026},
-  publisher={GitHub},
-  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
-}
-```
-
-## License
-
-[MIT](LICENSE)
+[MIT](LICENSE) — see [NOTICE](NOTICE) for upstream DeepSeek Harness attribution.
 
 Third-party dependencies and their licenses are disclosed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
