@@ -50,6 +50,7 @@ import { todoDockEntry } from './skeleton/TodoPanel.tsx'
 import { installStopShortcut } from './stop-shortcut.ts'
 import { TRAJECTORY_VIEW_ID, resolveActiveView } from './view-selection.ts'
 import { createViewPins } from './view-pins.ts'
+import { installDesktopSnapBridge } from './desktop-snap-bridge.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type ConversationKey } from './locales.ts'
 import { CONVERSATION_SETTINGS_NAMESPACE, type ConversationSettings } from '../submission-settings.ts'
 
@@ -482,6 +483,55 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   }, ConversationSessionHeader)
 
   const fileIntake = createComposerFileIntake()
+  const addSessionFiles = (
+    conversation: ConversationController,
+    sessionId: SessionId,
+    files: readonly File[],
+    directories: ReadonlySet<File> = new Set(),
+  ): string | null => {
+    const binding = sessions.binding(sessionId)
+    if (binding === undefined) return t('file.sessionUnavailable')
+    const shell = inputHub.shell(sessionId)
+    const { phase } = shell.snapshot
+    if (phase === 'adjudicating' || phase === 'submitting' || phase === 'sending') {
+      return t('attachment.dropBlocked')
+    }
+    const bridge = hostPathBridge()
+    const uploads: File[] = []
+    const references: ReferenceInsert[] = []
+    for (const file of files) {
+      const directory = directories.has(file)
+      if (bridge === undefined && directory) return t('attachment.directoryDesktopOnly')
+      const path = bridge?.pathFor(file) ?? ''
+      if (directory && path === '') return t('attachment.pathUnavailable')
+      if (path === '' || (!directory && isImageMediaType(file.type))) {
+        uploads.push(file)
+        continue
+      }
+      // The dropped path stays absolute, so the sent text names the same file after the Session's directory moves.
+      // A completed directory chip needs closed quotes; the directory grammar keeps them open for drill.
+      const mention = formatFileMention({ path: directory ? `${path}/` : path, kind: 'file' }, false)
+      if (mention === undefined) return t('attachment.pathUnsupported')
+      const label = workspaceTitleOf(path) || file.name
+      references.push({
+        source: 'reference', ref: mention, label: directory ? `${label}/` : label,
+        appearance: directory ? 'folder' : 'file', clipboardText: mention,
+      })
+    }
+    try {
+      // The Host stages uploads for ordinary Sessions only; a subagent continuation's images travel inline.
+      const ordinary = binding.session.getSnapshot().subagent === null
+      const drafts = conversation.createDrafts(sessionId, uploads, ordinary)
+      if (!shell.addFiles(references, drafts.map(draft => draft.id))) {
+        conversation.releaseDraftAttachments(drafts)
+        return t('attachment.dropBlocked')
+      }
+      return null
+    } catch (error: unknown) {
+      if (error instanceof UnsupportedImageMediaTypeError) return t('image.unsupportedType')
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
   const registerComposerBar = () => slots.register({
     name: 'conversation.composer.bar',
     locale: NS,
@@ -495,6 +545,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
           removeAttachment: undefined,
           resolveDraftAttachments: undefined,
           retryFileUpload: undefined,
+          replaceImage: undefined,
           toggleCommandMenu: undefined,
           stop: undefined,
           retry: undefined,
@@ -511,57 +562,33 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
       const conversation = concreteConversation(ctx)
       const shell = inputHub.shell(sessionId)
       const inputTriggers = inputHub.inputTriggers(sessionId)
-      const bridge = hostPathBridge()
       return {
         registerFileIntake: fileIntake,
         keyboard: shell,
-        addFiles: (files, directories = new Set()) => {
-          if (sessions.binding(sessionId) === undefined) return t('file.sessionUnavailable')
-          const { phase } = shell.snapshot
-          if (phase === 'adjudicating' || phase === 'submitting' || phase === 'sending') {
-            return t('attachment.dropBlocked')
-          }
-          const uploads: File[] = []
-          const references: ReferenceInsert[] = []
-          for (const file of files) {
-            const directory = directories.has(file)
-            if (bridge === undefined && directory) return t('attachment.directoryDesktopOnly')
-            const path = bridge?.pathFor(file) ?? ''
-            if (directory && path === '') return t('attachment.pathUnavailable')
-            if (path === '' || (!directory && isImageMediaType(file.type))) {
-              uploads.push(file)
-              continue
-            }
-            // The dropped path stays absolute, so the sent text names the same file after the Session's directory moves.
-            // A completed directory chip needs closed quotes; the directory grammar keeps them open for drill.
-            const mention = formatFileMention({ path: directory ? `${path}/` : path, kind: 'file' }, false)
-            if (mention === undefined) return t('attachment.pathUnsupported')
-            const label = workspaceTitleOf(path) || file.name
-            references.push({
-              source: 'reference', ref: mention, label: directory ? `${label}/` : label,
-              appearance: directory ? 'folder' : 'file', clipboardText: mention,
-            })
-          }
-          try {
-            // The Host stages uploads for ordinary Sessions only; a subagent continuation's images travel inline.
-            const ordinary = sessions.binding(sessionId)?.session.getSnapshot().subagent === null
-            const drafts = conversation.createDrafts(sessionId, uploads, ordinary)
-            if (!shell.addFiles(references, drafts.map(draft => draft.id))) {
-              conversation.releaseDraftAttachments(drafts)
-              return t('attachment.dropBlocked')
-            }
-            return null
-          } catch (error: unknown) {
-            if (error instanceof UnsupportedImageMediaTypeError) return t('image.unsupportedType')
-            return error instanceof Error ? error.message : String(error)
-          }
-        },
+        addFiles: (files, directories = new Set()) => addSessionFiles(conversation, sessionId, files, directories),
         removeAttachment: (id) => {
           if (shell.removeAttachment(id)) conversation.releaseDraftAttachment(id)
         },
         resolveDraftAttachments: ids => conversation.resolveDraftAttachments(ids),
         retryFileUpload: (id) => {
           if (sessions.binding(sessionId) !== undefined) conversation.retryFileUpload(sessionId, id)
+        },
+        replaceImage: (id, file) => {
+          const binding = sessions.binding(sessionId)
+          if (binding === undefined) return t('file.sessionUnavailable')
+          const { phase, attachmentIds } = shell.snapshot
+          if (phase === 'adjudicating' || phase === 'submitting' || phase === 'sending') {
+            return t('attachment.dropBlocked')
+          }
+          if (!attachmentIds.includes(id)) return t('attachments.unavailable')
+          try {
+            const ordinary = binding.session.getSnapshot().subagent === null
+            const replaced = conversation.replaceDraftImage(sessionId, id, file, ordinary)
+            return replaced === null ? t('attachments.unavailable') : null
+          } catch (error: unknown) {
+            if (error instanceof UnsupportedImageMediaTypeError) return t('image.unsupportedType')
+            return error instanceof Error ? error.message : String(error)
+          }
         },
         toggleCommandMenu: inputTriggers === undefined
           ? undefined
@@ -608,6 +635,22 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     input: inputHub,
     blocks: composerBlocks,
     maxConcurrentFileUploads: fileUploadLimit,
+  })
+  ctx.inject(['conversation'], (scope) => {
+    const conversation = concreteConversation(scope)
+    scope.effect(() => installDesktopSnapBridge({
+      activeSessionId: () => ctx.uiSession.adapter.current.getSnapshot().key as SessionId | undefined,
+      hasSession: id => sessions.binding(id) !== undefined,
+      shellFor: id => inputHub.shell(id),
+      addFiles: (id, files) => addSessionFiles(conversation, id, files),
+      fileUploads: conversation.fileUploads,
+      hasActivityEntry: () => slots.entries('conversation.input.activity').length > 0,
+      openPlugins: () => {
+        const navigation = ctx.get('pluginNavigation') as { openList(): void } | undefined
+        navigation?.openList()
+      },
+      t,
+    }), 'ui-conversation: desktop snap bridge')
   })
   ctx.plugin(todoDockEntry)
   ctx.plugin(queueDockEntry)

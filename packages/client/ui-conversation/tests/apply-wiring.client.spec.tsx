@@ -170,6 +170,61 @@ describe('target-neutral Conversation apply wiring', () => {
     await b.runtime.dispose()
   })
 
+  it('wires replaceImage and desktop snap bridge callbacks through apply', async () => {
+    const openList = vi.fn()
+    let snapListener: ((result: { pngBytes: Uint8Array; fileName: string; note: string; submit: boolean }) => void) | undefined
+    let voiceListener: ((cmd: { kind: string }) => void) | undefined
+    const disposeSnap = vi.fn()
+    const disposeVoice = vi.fn()
+    const prevDesktop = (globalThis as { dshDesktop?: unknown }).dshDesktop
+    ;(globalThis as { dshDesktop?: unknown }).dshDesktop = {
+      multimodal: {
+        onSnapResult: (listener: typeof snapListener) => { snapListener = listener; return disposeSnap },
+        onVoiceCommand: (listener: typeof voiceListener) => { voiceListener = listener; return disposeVoice },
+      },
+    }
+    try {
+      const b = await bench()
+      b.runtime.ctx.provide('pluginNavigation', { openList } as never)
+      b.runtime.fileUpload.uploadImage = vi.fn(() => Promise.resolve({
+        ok: true as const,
+        value: {
+          receiptId: 'r-img' as never,
+          image: { attachmentId: `sha256:${'c'.repeat(64)}` as never, mediaType: 'image/png' as const, bytes: 1, width: 1, height: 1 },
+        },
+      }))
+      await b.runtime.sessions.add({ id: SID })
+      const ref = b.runtime.sessions.retain(SID, { source: 'mainView' })
+      await ref.ready
+      await vi.waitFor(() => { expect(snapListener).toBeDefined() })
+      const bar = b.runtime.slots.entries('conversation.composer.bar')[0]!
+      const injectBar = bar.inject as (id: SessionId | undefined) => {
+        addFiles?: (files: readonly File[]) => string | null
+        replaceImage?: (id: string, file: File) => string | null
+      }
+      expect(injectBar(undefined).replaceImage).toBeUndefined()
+      const wired = injectBar(SID)
+      expect(wired.addFiles?.([new File([Uint8Array.of(1)], 'a.png', { type: 'image/png' })])).toBeNull()
+      // Unowned / unsupported / missing / busy / valid paths through apply's replaceImage.
+      expect(wired.replaceImage?.('missing', new File([Uint8Array.of(2)], 'b.png', { type: 'image/png' }))).toBeTruthy()
+      const conv = b.runtime.ctx.get('conversation') as { input: { for(ctx: unknown): { state: { getSnapshot(): { attachmentIds: readonly string[] } } } } }
+      const addedId = conv.input.for(b.runtime.sessions.binding(SID)!.ctx).state.getSnapshot().attachmentIds[0]!
+      expect(wired.replaceImage?.(addedId, new File([Uint8Array.of(2)], 'bad.svg', { type: 'image/svg+xml' }))).toBeTruthy()
+      expect(wired.replaceImage?.(addedId, new File([Uint8Array.of(2)], 'b.png', { type: 'image/png' }))).toBeNull()
+      // Exercise desktop snap bridge callbacks wired in apply.
+      snapListener?.({ pngBytes: Uint8Array.of(1, 2), fileName: 'snap.png', note: '', submit: false })
+      voiceListener?.({ kind: 'toggle' })
+      expect(openList).toHaveBeenCalledOnce()
+      ref.release()
+      await b.runtime.dispose()
+      expect(disposeSnap).toHaveBeenCalledOnce()
+      expect(disposeVoice).toHaveBeenCalledOnce()
+    } finally {
+      if (prevDesktop === undefined) delete (globalThis as { dshDesktop?: unknown }).dshDesktop
+      else (globalThis as { dshDesktop?: unknown }).dshDesktop = prevDesktop
+    }
+  })
+
   it('removes services, entries, and declarations with the plugin fiber', async () => {
     const b = await bench()
     await b.feature.dispose()

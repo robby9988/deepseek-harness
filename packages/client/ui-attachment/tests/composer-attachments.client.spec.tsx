@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { createDocumentPortal } from '@deepseek-ai/dsh-client-ui-renderer/src/client/document-portal.tsx'
 import type {
-  ComposerAttachment, ComposerAttachmentsOwnerProps, ComposerAttachmentsProps,
+  ComposerAttachment, ComposerAttachmentsProps,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { ComposerAttachments } from '../src/client/ComposerAttachments.tsx'
 
@@ -78,7 +78,7 @@ function fileDraft(id: string, name = `${id}.pdf`): ComposerAttachment {
 /** The renderer's portal into this test document, as a mounted Slot receives it. */
 const Portal = createDocumentPortal(document)
 
-function props(overrides: Partial<ComposerAttachmentsOwnerProps> = {}): Parameters<typeof ComposerAttachments>[0] {
+function props(overrides: Partial<Parameters<typeof ComposerAttachments>[0]> = {}): Parameters<typeof ComposerAttachments>[0] {
   return {
     attachments: [],
     canAcceptDrop: true,
@@ -88,9 +88,10 @@ function props(overrides: Partial<ComposerAttachmentsOwnerProps> = {}): Paramete
     onRetryFile: () => {},
     uploadFailureText: (reason: string) => `refused:${reason}`,
     t,
+    renderSlot: () => null,
     ...overrides,
-    readFileDrag: () => undefined,
-    useDocumentPortal: () => Portal,
+    readFileDrag: overrides.readFileDrag ?? (() => undefined),
+    useDocumentPortal: overrides.useDocumentPortal ?? (() => Portal),
   }
 }
 
@@ -408,4 +409,107 @@ it('accepts internal file tokens only inside the composer without the full-page 
   data.set('application/x-dsh-file', 'foreign')
   fireEvent.drop(target, { dataTransfer: transfer })
   expect(onAddFiles).toHaveBeenCalledOnce()
+})
+
+describe('ComposerAttachments file action slot and image annotation', () => {
+  it('renders conversation.input.file.action only for ready file cards with a Session', () => {
+    const renderSlot = vi.fn((_name: string, owner: { attachmentId: string; locked: boolean }) => (
+      <button type="button" data-testid={`action-${owner.attachmentId}`}>
+        {owner.locked ? 'locked' : 'action'}
+      </button>
+    ))
+    const inputActions = {
+      insertQuote: vi.fn(() => true),
+      captureInsertion: vi.fn(() => ({ start: 0, end: 0, draftRev: 0 })),
+      insertText: vi.fn(() => true),
+      setDraft: vi.fn(),
+      persistDraft: vi.fn(),
+      addAttachments: vi.fn(() => true),
+      removeAttachment: vi.fn(),
+      pruneAttachments: vi.fn(),
+      submit: vi.fn(),
+    }
+    const view = render(<ComposerAttachments {...props({
+      attachments: [fileDraft('up'), fileDraft('ok'), fileDraft('bad')],
+      uploads: {
+        up: { status: 'uploading', loaded: 1, total: 4 },
+        ok: {
+          status: 'ready', receiptId: 'receipt-ok' as never,
+          file: { attachmentId: 'file-ok' as never, name: 'ok.pdf', bytes: 3 },
+        },
+        bad: { status: 'error', message: 'boom' },
+      },
+      sessionId: 'session-1' as never,
+      inputActions,
+      locked: true,
+      renderSlot: renderSlot as never,
+    })} />)
+    expect(renderSlot).toHaveBeenCalledOnce()
+    expect(view.getByTestId('action-ok').textContent).toBe('locked')
+    expect(view.queryByTestId('action-up')).toBeNull()
+    expect(view.queryByTestId('action-bad')).toBeNull()
+
+    renderSlot.mockClear()
+    view.rerender(<ComposerAttachments {...props({
+      attachments: [fileDraft('ok')],
+      uploads: {
+        ok: {
+          status: 'ready', receiptId: 'receipt-ok' as never,
+          file: { attachmentId: 'file-ok' as never, name: 'ok.pdf', bytes: 3 },
+        },
+      },
+      renderSlot: renderSlot as never,
+    })} />)
+    expect(renderSlot).not.toHaveBeenCalled()
+  })
+
+  it('opens ImageAnnotateModal for editable images, saves via onReplaceImage, closes on removal, and omits on failed images', async () => {
+    const FakeImage = class {
+      naturalWidth = 40
+      naturalHeight = 40
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      src = ''
+      constructor() {
+        queueMicrotask(() => { this.onload?.() })
+      }
+    }
+    vi.stubGlobal('Image', FakeImage)
+    const ctx = {
+      clearRect: vi.fn(), drawImage: vi.fn(), save: vi.fn(), restore: vi.fn(),
+      translate: vi.fn(), setLineDash: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(),
+      lineTo: vi.fn(), closePath: vi.fn(), stroke: vi.fn(), fill: vi.fn(), strokeRect: vi.fn(),
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => {
+      cb(new Blob([Uint8Array.of(1, 2)], { type: 'image/png' }))
+    })
+    const onReplaceImage = vi.fn(() => null)
+    const image = attachment('editable', 'shot.png')
+    const failed = attachment('failed', 'bad.png')
+    const view = render(<ComposerAttachments {...props({
+      attachments: [image, failed],
+      uploads: {
+        failed: { status: 'error', message: 'boom' },
+      },
+      onReplaceImage,
+    })} />)
+    expect(view.getAllByRole('button', { name: /image\.editNamed/ })).toHaveLength(1)
+    fireEvent.click(view.getByRole('button', { name: /image\.editNamed/ }))
+    expect(view.getByRole('dialog', { name: 'image.annotate.dialog' })).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'image.annotate.cancel' }))
+    expect(view.queryByRole('dialog', { name: 'image.annotate.dialog' })).toBeNull()
+
+    fireEvent.click(view.getByRole('button', { name: /image\.editNamed/ }))
+    expect(view.getByRole('dialog', { name: 'image.annotate.dialog' })).toBeTruthy()
+    await act(async () => { await Promise.resolve() })
+    fireEvent.click(view.getByRole('button', { name: 'image.annotate.save' }))
+    expect(onReplaceImage).toHaveBeenCalledWith(image.id, expect.objectContaining({ name: 'shot.png', type: 'image/png' }))
+    expect(view.queryByRole('dialog', { name: 'image.annotate.dialog' })).toBeNull()
+
+    fireEvent.click(view.getByRole('button', { name: /image\.editNamed/ }))
+    view.rerender(<ComposerAttachments {...props({ attachments: [], onReplaceImage })} />)
+    expect(view.queryByRole('dialog', { name: 'image.annotate.dialog' })).toBeNull()
+    vi.restoreAllMocks()
+  })
 })

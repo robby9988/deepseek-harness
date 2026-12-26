@@ -3,16 +3,18 @@ import type {
   ComposerAttachment, ComposerAttachmentsProps, ComposerImageAttachment,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
-  IconCloseFillRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, Tooltip,
+  IconCloseFillRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular, ImageLightbox, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { AttachmentRail } from '../AttachmentRail.tsx'
 import type { AttachmentRailItem } from '../AttachmentRail.tsx'
 import { DropOverlay } from '../DropOverlay.tsx'
 import { FileCard } from '../FileCard.tsx'
-import { ImageLightbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { attachmentRailLabels, dropOverlayLabels, fileCardLabels, lightboxLabels } from './labels.ts'
+import { ImageAnnotateModal } from '../ImageAnnotateModal.tsx'
+import {
+  attachmentRailLabels, dropOverlayLabels, fileCardLabels, imageAnnotateLabels, lightboxLabels,
+} from './labels.ts'
 import { installDocumentDropEvents } from './drop-events.ts'
-import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { InjectFace, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './ComposerAttachments.module.css'
 
 /** Rail item retaining its browser-owned attachment for callbacks. */
@@ -28,21 +30,29 @@ export interface ComposerAttachmentsInjected {
 /** The owner share and locale seat the attachment rail reads from its slot props. */
 type ComposerAttachmentsInput = Pick<ComposerAttachmentsProps,
   | 'attachments' | 'canAcceptDrop' | 'onAddFiles' | 'onRemoveAttachment' | 'uploads' | 'onRetryFile'
+  | 'onReplaceImage' | 'locked'
   | 'uploadFailureText' | 'dropLimits' | 't' | 'useDocumentPortal'>
+  & Partial<Pick<ComposerAttachmentsProps, 'sessionId' | 'inputActions'>>
+  & Pick<PropsRenderSlots<'conversation.input.file.action'>, 'renderSlot'>
 
-/** Draft image previews, pending-file cards, drop target, and original-image preview. */
+/** Draft image previews, pending-file cards, file-card actions, drop target, preview, and image annotator. */
 export function ComposerAttachments({
-  attachments, canAcceptDrop, onAddFiles, onRemoveAttachment, uploads, onRetryFile, uploadFailureText, dropLimits, t, readFileDrag,
-  useDocumentPortal,
+  attachments, canAcceptDrop, onAddFiles, onRemoveAttachment, uploads, onRetryFile, onReplaceImage, locked,
+  sessionId, inputActions, uploadFailureText, dropLimits, t, readFileDrag, useDocumentPortal, renderSlot,
 }: ComposerAttachmentsInput & InjectFace<ComposerAttachmentsInjected>) {
   const Portal = useDocumentPortal()
   const [preview, setPreview] = useState<ComposerImageAttachment | null>(null)
+  const [editing, setEditing] = useState<ComposerImageAttachment | null>(null)
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
   const closePreview = useCallback(() => { setPreview(null) }, [])
+  const closeEditing = useCallback(() => { setEditing(null) }, [])
   useEffect(() => {
     if (preview !== null && !attachments.some(attachment => attachment.id === preview.id)) setPreview(null)
   }, [attachments, preview])
+  useEffect(() => {
+    if (editing !== null && !attachments.some(attachment => attachment.id === editing.id)) setEditing(null)
+  }, [attachments, editing])
 
   useEffect(() => {
     return installDocumentDropEvents(canAcceptDrop, onAddFiles, dragDepth, setDragActive, readFileDrag)
@@ -71,17 +81,28 @@ export function ComposerAttachments({
               const attachment = item.attachment
               if (attachment.kind === 'file') {
                 const upload = uploads[attachment.id]
+                const state = upload === undefined || upload.status === 'uploading'
+                  ? 'uploading'
+                  : upload.status === 'ready' ? 'ready' : 'error'
+                const actions = state === 'ready' && sessionId !== undefined && inputActions !== undefined
+                  ? renderSlot('conversation.input.file.action', {
+                    file: attachment.file,
+                    attachmentId: attachment.id,
+                    sessionId,
+                    inputActions,
+                    locked: locked === true,
+                  })
+                  : undefined
                 return (
                   <FileCard
                     name={attachment.file.name || t('file.label')}
                     bytes={attachment.file.size}
-                    state={upload === undefined || upload.status === 'uploading'
-                      ? 'uploading'
-                      : upload.status === 'ready' ? 'ready' : 'error'}
+                    state={state}
                     {...upload?.status === 'uploading' && upload.total !== undefined && upload.total > 0
                       ? { progress: upload.loaded / upload.total }
                       : {}}
                     labels={fileCardLabels(t, attachment.file.name)}
+                    actions={actions}
                     onRemove={() => { onRemoveAttachment(attachment.id) }}
                     onRetry={() => { onRetryFile(attachment.id) }}
                   />
@@ -145,6 +166,26 @@ export function ComposerAttachments({
                       />
                     </span>
                   )}
+                  {onReplaceImage !== undefined && upload?.status !== 'error' && (
+                    <button
+                      type="button"
+                      className={css.edit}
+                      disabled={locked === true}
+                      title={t('image.edit')}
+                      aria-label={t('image.editNamed', { name })}
+                      onClick={() => { setEditing(attachment) }}
+                    >
+                      <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden>
+                        <path
+                          d="M8.85 1.65a1.2 1.2 0 0 1 1.7 1.7L4.2 9.7 1.7 10.3l.6-2.5 6.55-6.15Z"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.2"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={css.remove}
@@ -165,6 +206,16 @@ export function ComposerAttachments({
           alt={preview.file.name || t('image.original')}
           labels={lightboxLabels(t)}
           onClose={closePreview}
+        />
+      )}
+      {editing !== null && onReplaceImage !== undefined && (
+        <ImageAnnotateModal
+          Portal={Portal}
+          src={editing.previewUrl}
+          fileName={editing.file.name}
+          labels={imageAnnotateLabels(t)}
+          onSave={file => onReplaceImage(editing.id, file)}
+          onClose={closeEditing}
         />
       )}
     </>

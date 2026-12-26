@@ -81,9 +81,9 @@
   to { transform: translateX(220%); }
 }
 
-.remove {
+.remove,
+.edit {
   position: absolute;
-  top: 4px;
   right: 4px;
   z-index: 1;
   display: grid;
@@ -101,24 +101,36 @@
   transition: opacity 0.2s ease-in-out;
 }
 
-.remove:focus-visible {
+.remove {
+  top: 4px;
+}
+
+.edit {
+  bottom: 4px;
+}
+
+.remove:focus-visible,
+.edit:focus-visible {
   opacity: 1;
 }
 
 @media (hover: hover) {
-  .imageItem:hover .remove {
+  .imageItem:hover .remove,
+  .imageItem:hover .edit {
     opacity: 1;
   }
 }
 
 @media (hover: none), (pointer: coarse) {
-  .remove {
+  .remove,
+  .edit {
     opacity: 1;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .remove {
+  .remove,
+  .edit {
     transition: none;
   }
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { fileExtension, FileTypeIcon, fileSizeText, IconCloseFillRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './FileCard.module.css'
 
@@ -18,15 +19,17 @@ export interface FileCardLabels {
 /** Upload display state resolved by the owner. */
 export type FileCardState = 'uploading' | 'ready' | 'error'
 
-/** One pending file card: type glyph, name, size or upload status, remove, retry. */
+/** One pending file card: type glyph, name, size or upload status, optional actions, remove, retry. */
 export function FileCard({
-  name, bytes, state, progress, labels, onRemove, onRetry,
+  name, bytes, state, progress, labels, actions, onRemove, onRetry,
 }: {
   name: string
   bytes: number
   state: FileCardState
   progress?: number
   labels: FileCardLabels
+  /** Optional inline controls rendered for ready cards (for example, transcription actions). */
+  actions?: ReactNode
   onRemove: () => void
   onRetry: () => void
 }) {
@@ -60,6 +63,7 @@ export function FileCard({
             <span className={css.meta}>{meta}</span>
           </span>
         )}
+      {actions !== undefined && <span className={css.actions}>{actions}</span>}
       <button
         type="button"
         className={retryable ? `${css.remove} ${css.removeFailed}` : css.remove}

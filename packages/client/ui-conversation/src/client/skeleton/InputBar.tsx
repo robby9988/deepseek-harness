@@ -31,6 +31,7 @@ import type {} from '@deepseek-ai/dsh-goal/client'
 // wire types: apiproxy's sessions contract declares it, and client-runtime's
 // api-remotes import already places it in every client program.
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { DraftAttachmentId } from '../contract/input.ts'
 import type { ComposerBarProps, inputBarChildren } from '../contract/slots.ts'
 import { DraftEditor } from '../input/editor/DraftEditor.tsx'
 import {
@@ -48,7 +49,7 @@ export type InputBarProps = ComposerBarProps<keyof typeof inputBarChildren>
 
 export const InputBar = memo(function InputBar({
   useSession, useInput, inputActions, keyboard, addFiles, removeAttachment, resolveDraftAttachments,
-  retryFileUpload, registerFileIntake,
+  retryFileUpload, replaceImage, registerFileIntake,
   toggleCommandMenu, stop, retry, t,
   renderSlot, renderSlotChain, useBusyEnter, useFileUploads, useNotices, useLexicon, useMenuLauncher, useStopShortcut,
   useAccess, useMobile, useDocumentPortal,
@@ -95,9 +96,13 @@ export const InputBar = memo(function InputBar({
   const live = input !== undefined && keyboard !== undefined && inputActions !== undefined
   const draft = input?.draft ?? ''
   const editor = keyboard?.editor ?? null
+  const [attachmentRev, setAttachmentRev] = useState(0)
   const attachments = useMemo(
-    () => input === undefined || resolveDraftAttachments === undefined ? [] : resolveDraftAttachments(input.attachmentIds),
-    [resolveDraftAttachments, input?.attachmentIds],
+    () => {
+      void attachmentRev
+      return input === undefined || resolveDraftAttachments === undefined ? [] : resolveDraftAttachments(input.attachmentIds)
+    },
+    [resolveDraftAttachments, input?.attachmentIds, attachmentRev],
   )
   const empty = draft.trim() === '' && attachments.length === 0
   const uploads = useFileUploads(snapshot => snapshot)
@@ -279,6 +284,13 @@ export const InputBar = memo(function InputBar({
     })()
     if (rejected !== null) showToast(rejected)
   }, [uploadDenied, locked, machineBusy, subagent, continuable, addFiles, attachments, imageLimits, showToast, t])
+
+  const onReplaceImage = useCallback((id: DraftAttachmentId, file: File): string | null => {
+    if (replaceImage === undefined || locked || machineBusy) return t('attachment.dropBlocked')
+    const rejected = replaceImage(id, file)
+    if (rejected === null) setAttachmentRev(rev => rev + 1)
+    return rejected
+  }, [replaceImage, locked, machineBusy, t])
 
   const canAcceptDrop = !uploadDenied && (subagent === null || continuable) && !locked && !machineBusy && addFiles !== undefined
 
@@ -480,6 +492,8 @@ export const InputBar = memo(function InputBar({
           onRemoveAttachment: (id) => { removeAttachment?.(id) },
           uploads,
           onRetryFile: (id) => { retryFileUpload?.(id) },
+          onReplaceImage: replaceImage === undefined ? undefined : onReplaceImage,
+          locked: locked || machineBusy,
           uploadFailureText: reason => attachmentErrorText(t, reason, imageLimits),
           dropLimits: imageLimits === undefined ? undefined : {
             count: imageLimits.maxImagesPerMessage,

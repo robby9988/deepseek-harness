@@ -2,8 +2,34 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AttachmentRailLabels } from '../AttachmentRail.tsx'
 import type { DropOverlayLabels } from '../DropOverlay.tsx'
 import type { FileCardLabels } from '../FileCard.tsx'
+import type { ImageAnnotateLabels } from '../ImageAnnotateModal.tsx'
 import type { ImageLightboxLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MessageImageLabels } from '../MessageImage.tsx'
+
+/**
+ * Resolve draft image annotation and crop modal labels from the conversation namespace.
+ * @param t - conversation namespace translator.
+ * @returns translated image-annotate labels.
+ */
+export function imageAnnotateLabels(t: TranslateNS<'conversation'>): ImageAnnotateLabels {
+  return {
+    dialog: t('image.annotate.dialog'),
+    pen: t('image.annotate.pen'),
+    rect: t('image.annotate.rect'),
+    arrow: t('image.annotate.arrow'),
+    crop: t('image.annotate.crop'),
+    applyCrop: t('image.annotate.applyCrop'),
+    colorRed: t('image.annotate.colorRed'),
+    colorBlue: t('image.annotate.colorBlue'),
+    colorAmber: t('image.annotate.colorAmber'),
+    undo: t('image.annotate.undo'),
+    reset: t('image.annotate.reset'),
+    save: t('image.annotate.save'),
+    cancel: t('image.annotate.cancel'),
+    loadFailed: t('image.annotate.loadFailed'),
+    exportFailed: t('image.annotate.exportFailed'),
+  }
+}
 
 /**
  * Resolve original-image lightbox strings from the conversation namespace.

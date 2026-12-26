@@ -115,6 +115,7 @@ interface BenchOptions {
   /** Endpoints the Session's access snapshot excludes (absent = every endpoint is allowed). */
   deniedEndpoints?: readonly string[]
   addFiles?: (files: readonly File[], directories?: ReadonlySet<File>) => string | null
+  replaceImage?: (id: DraftAttachmentId, file: File) => string | null
   commandMenuOpen?: boolean
   busyEnter?: 'queue' | 'steer'
   toggleCommandMenu?: (selection: { start: number; end: number }) => void
@@ -221,6 +222,7 @@ function bench(over?: BenchOptions) {
     addFiles: over?.addFiles ?? (() => null),
     useFileUploads: bindSnapshotSelector(createSnapshotStore<DraftFileUploads>(over?.fileUploads ?? {})),
     retryFileUpload: undefined,
+    ...(over?.replaceImage === undefined ? {} : { replaceImage: over.replaceImage }),
     registerFileIntake: over?.registerFileIntake ?? createComposerFileIntake(),
     removeAttachment,
     resolveDraftAttachments: ids => ids.flatMap((id) => {
@@ -2331,4 +2333,25 @@ it('places context usage below the composer and hides it until the activity clos
   fireEvent.click(view.getByRole('button', { name: '上下文已用 25%' }))
   expect(view.getByRole('dialog', { name: '上下文已用' })).toBeTruthy()
   expect(view.getByRole('button', { name: '发送消息' })).toBeTruthy()
+})
+
+it('forwards onReplaceImage to conversation.input.attachments and guards locked state', () => {
+  const replaceImage = vi.fn(() => null as string | null)
+  const { slotCalls } = bench({ replaceImage })
+  const owner = slotCalls.find(call => call.key === 'conversation.input.attachments')!.owner as ComposerAttachmentsOwnerProps
+  expect(owner.onReplaceImage).toBeDefined()
+  expect(owner.locked).toBe(false)
+  const file = new File([Uint8Array.of(1)], 'edited.png', { type: 'image/png' })
+  act(() => {
+    expect(owner.onReplaceImage?.('img-1' as DraftAttachmentId, file)).toBeNull()
+  })
+  expect(replaceImage).toHaveBeenCalledWith('img-1', file)
+  replaceImage.mockReturnValueOnce('nope')
+  expect(owner.onReplaceImage?.('img-1' as DraftAttachmentId, file)).toBe('nope')
+  cleanup()
+
+  const lockedBench = bench({ disabled: true, replaceImage })
+  const lockedOwner = lockedBench.slotCalls.find(call => call.key === 'conversation.input.attachments')!.owner as ComposerAttachmentsOwnerProps
+  expect(lockedOwner.locked).toBe(true)
+  expect(lockedOwner.onReplaceImage?.('img-1' as DraftAttachmentId, file)).toBe(zh['attachment.dropBlocked'])
 })

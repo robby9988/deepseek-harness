@@ -100,6 +100,15 @@ export interface ComposerAttachmentsOwnerProps {
   uploadFailureText: (reason: string) => string
   /** Display-ready limits for the drop invitation. */
   dropLimits?: { readonly count: number; readonly size: string } | undefined
+  /**
+   * Replace one draft image in place after annotation or cropping.
+   * @param id - live draft image id.
+   * @param file - replacement raster image file.
+   * @returns localized rejection copy, or null when replaced.
+   */
+  onReplaceImage?: ((id: DraftAttachmentId, file: File) => string | null) | undefined
+  /** Whether composer interaction is currently locked (forwarded to file-card actions). */
+  locked?: boolean | undefined
 }
 
 /**
@@ -361,6 +370,27 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       kind: 'single'
       scope: 'session-maybe'
       owner: ComposerAttachmentsOwnerProps
+    }
+    /**
+     * Optional compact actions rendered on ready draft file cards (for example, audio
+     * transcription). Fixed overlays must portal to the document body because the
+     * docked composer contains them.
+     */
+    'conversation.input.file.action': {
+      kind: 'list'
+      scope: 'session'
+      owner: {
+        /** Browser-owned file draft represented by this card. */
+        readonly file: File
+        /** Draft attachment id of the file card. */
+        readonly attachmentId: DraftAttachmentId
+        /** Session owning this draft attachment. */
+        readonly sessionId: SessionId
+        /** Public input actions for inserting derived text or updating the draft. */
+        readonly inputActions: InputActions
+        /** Whether the composer currently refuses interaction. */
+        readonly locked: boolean
+      }
     }
     /**
      * Plan control inside the composer tool row; fixed overlays must portal to the document body
@@ -644,6 +674,13 @@ export interface ComposerBarInjected {
   resolveDraftAttachments: ((ids: readonly DraftAttachmentId[]) => readonly ComposerAttachment[]) | undefined
   /** Restart one failed file upload; absent without a session. */
   retryFileUpload: ((id: DraftAttachmentId) => void) | undefined
+  /**
+   * Replace one draft image in place after annotation or cropping; absent without a session.
+   * @param id - live draft image id.
+   * @param file - replacement raster image file.
+   * @returns localized rejection copy, or null when replaced.
+   */
+  replaceImage?: ((id: DraftAttachmentId, file: File) => string | null) | undefined
   toggleCommandMenu: ((selection: EditSelection) => void) | undefined
   stop: (() => void) | undefined
   /**

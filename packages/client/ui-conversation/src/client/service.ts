@@ -353,6 +353,47 @@ export class ConversationController extends Service implements IConversation {
   }
 
   /**
+   * Replace an existing image draft in place under the same {@link DraftAttachmentId}
+   * so its position in the attachment rail is preserved. Aborts any active upload,
+   * revokes the previous preview URL, creates a fresh preview URL, probes dimensions,
+   * and starts a new upload when `uploadImages` is set.
+   * @param sessionId - target Agent-scope identity.
+   * @param id - live image draft attachment id to replace.
+   * @param file - replacement raster image file.
+   * @param uploadImages - whether the Session stages image uploads.
+   * @returns the replacement descriptor, or null when unavailable, non-image, busy, or owned by another session.
+   * @throws {UnsupportedImageMediaTypeError} when `file.type` is not an accepted raster image MIME type.
+   */
+  replaceDraftImage(
+    sessionId: SessionId,
+    id: DraftAttachmentId,
+    file: File,
+    uploadImages: boolean,
+  ): ComposerImageAttachment | null {
+    if (!isImageMediaType(file.type)) throw new UnsupportedImageMediaTypeError(file.type)
+    const existing = this.draftAttachments.get(id)
+    if (existing === undefined || existing.kind !== 'image') return null
+    const sessionBinding = this.requireSessions().binding(sessionId)
+    if (sessionBinding === undefined) return null
+    const shell = this.input.for(sessionBinding.ctx)
+    const { phase, attachmentIds } = shell.state.getSnapshot()
+    if (phase === 'adjudicating' || phase === 'submitting' || phase === 'sending') return null
+    if (!attachmentIds.includes(id)) return null
+    this.dropUpload(id)
+    revokePreview(existing.previewUrl)
+    const replacement: ComposerImageAttachment = {
+      kind: 'image',
+      id,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }
+    this.draftAttachments.set(id, replacement)
+    probeDimensions(replacement)
+    if (uploadImages) this.beginFileUpload(sessionId, replacement)
+    return replacement
+  }
+
+  /**
    * Restart one failed file or image upload.
    * @param sessionId - target Agent-scope identity.
    * @param id - draft attachment id whose upload previously failed.

@@ -29,6 +29,9 @@ export function apply(ctx: ClientContext): void {
   }, MessageImagesContent)
   ctx.slots.inject('conversation.input.attachments', () => ctx.slots.register({
     name: 'conversation.input.attachments',
+    children: {
+      'conversation.input.file.action': { kind: 'list', scope: 'session' },
+    },
     inject: (): ComposerAttachmentsInjected => ({ readFileDrag: ctx.fileDrag.read }),
     locale: 'conversation',
   }, ComposerAttachments))
