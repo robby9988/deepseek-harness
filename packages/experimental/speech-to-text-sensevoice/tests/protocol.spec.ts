@@ -2,6 +2,7 @@
 import { PassThrough } from 'node:stream'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import { expect, it } from 'vitest'
+import { CpuUnsupportedError } from '../src/cpu-probe.ts'
 import { SpeechInputError } from '../src/input.ts'
 import { readReady, readTranscript } from '../src/recognizer.ts'
 
@@ -81,4 +82,18 @@ it.each([400, 413, 500])('classifies marked input failures only on input status 
   const error = await readTranscript(Response.json({ error: 'rejected', code: 'invalid-input' }, { status }), 100).catch((value: unknown) => value)
   expect(error).toBeInstanceOf(Error)
   expect(error instanceof SpeechInputError).toBe(status !== 500)
+})
+
+it('accepts probed readiness frames and rejects cpuUnsupported frames', async () => {
+  const probed = child()
+  const ok = readReady(probed.handle, 100, new AbortController().signal)
+  probed.stdout.write('{"port":23456,"probed":true}\n')
+  expect(await ok).toBe(23456)
+  probed.done.resolve({ exitCode: 0, signal: null }); probed.stdout.destroy()
+
+  const unsupported = child()
+  const failed = readReady(unsupported.handle, 100, new AbortController().signal)
+  unsupported.stdout.write('{"cpuUnsupported":true}\n')
+  await expect(failed).rejects.toBeInstanceOf(CpuUnsupportedError)
+  unsupported.done.resolve({ exitCode: 0, signal: null }); unsupported.stdout.destroy()
 })

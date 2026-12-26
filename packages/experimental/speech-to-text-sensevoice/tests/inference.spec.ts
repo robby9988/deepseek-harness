@@ -3,21 +3,36 @@ import { expect, it, vi } from 'vitest'
 import { Config } from '../src/config.ts'
 import { createTranscriber } from '../src/inference.ts'
 
-const native = vi.hoisted(() => ({ speech: true, texts: ['第一句。', '第二句。'], configs: [] as object[],
-  front: vi.fn(), resets: vi.fn(), accepted: [] as number[], windows: [] as number[],
-  starts: [] as number[], heads: [] as number[] }))
+const native = vi.hoisted(() => ({
+  speech: true,
+  texts: ['第一句。', '第二句。'],
+  configs: [] as object[],
+  front: vi.fn(),
+  resets: vi.fn(),
+  accepted: [] as number[],
+  windows: [] as number[],
+  starts: [] as number[],
+  heads: [] as number[],
+  streamOptions: [] as Array<[string, string]>,
+  probeText: 'hello world',
+  recognizerBuilds: 0,
+}))
 vi.mock('node:module', () => {
   return { createRequire: () => () => ({
+    readWave: () => ({ samples: new Float32Array(160), sampleRate: 16000 }),
     OfflineRecognizer: class {
-      constructor(config: object) { native.configs.push(structuredClone(config)) }
+      constructor(config: object) { native.recognizerBuilds++; native.configs.push(structuredClone(config)) }
       setConfig(config: object) { native.configs.push(structuredClone(config)) }
       createStream() {
-        return { acceptWaveform: ({ samples }: { samples: Float32Array }) => {
-          native.accepted.push(samples.length); native.heads.push(samples[0] ?? 0)
-        } }
+        return {
+          setOption: (key: string, value: string) => { native.streamOptions.push([key, value]) },
+          acceptWaveform: ({ samples }: { samples: Float32Array }) => {
+            native.accepted.push(samples.length); native.heads.push(samples[0] ?? 0)
+          },
+        }
       }
       decode() {}
-      getResult() { return { text: native.texts.shift() ?? '' } }
+      getResult() { return { text: native.texts.shift() ?? native.probeText } }
     },
     Vad: class {
       ready = false
@@ -82,4 +97,91 @@ it('restores the onset a cold VAD reports late, for the first segment only and w
   native.starts = [900]; native.texts = ['第一句。', '第二句。']
   off(wave(1024, 1000), 'zh')
   expect(native.accepted).toEqual([512, 512])
+})
+
+it('runs qwen3-asr with per-stream options and hotword casing without rebuilding', () => {
+  native.recognizerBuilds = 0
+  native.streamOptions.length = 0
+  native.speech = true
+  native.texts = ['hello', 'typescript']
+  const transcribe = createTranscriber(Object.assign(
+    Config({ dataRoot: '/cache', modelFamily: 'qwen3-asr' }),
+    { convFrontend: '/conv', encoder: '/enc', decoder: '/dec', tokenizerDir: '/tok', vad: '/vad' },
+  ))
+  expect(native.recognizerBuilds).toBe(1)
+  const result = transcribe(wave(), 'es', { hotwords: ['TypeScript', 'typescript'] })
+  expect(result.text).toBe('hello TypeScript')
+  expect(native.streamOptions).toEqual([
+    ['hotwords', 'TypeScript'],
+    ['language', 'Spanish'],
+    ['hotwords', 'TypeScript'],
+    ['language', 'Spanish'],
+  ])
+  native.streamOptions.length = 0
+  native.texts = ['plain', '']
+  expect(transcribe(wave(), 'auto').text).toBe('plain')
+  expect(native.streamOptions).toEqual([])
+  expect(native.recognizerBuilds).toBe(1)
+})
+
+it('caps funasr-nano VAD at 20s, runs CPU probe, and rebuilds only on final language or new hotwords', () => {
+  native.recognizerBuilds = 0
+  native.configs.length = 0
+  native.texts = []
+  native.probeText = ''
+  expect(() => createTranscriber(Object.assign(
+    Config({ dataRoot: '/cache', modelFamily: 'funasr-nano', segmentSeconds: 30 }),
+    { encoderAdaptor: '/ea', llm: '/llm', embedding: '/emb', tokenizerDir: '/tok', probeAudio: '/probe.wav', vad: '/vad', runCpuProbe: true },
+  ))).toThrow('empty output')
+
+  native.recognizerBuilds = 0
+  native.configs.length = 0
+  native.texts = []
+  native.probeText = 'usable output'
+  const transcribe = createTranscriber(Object.assign(
+    Config({ dataRoot: '/cache', modelFamily: 'funasr-nano', segmentSeconds: 30 }),
+    { encoderAdaptor: '/ea', llm: '/llm', embedding: '/emb', tokenizerDir: '/tok', probeAudio: '/probe.wav', vad: '/vad', runCpuProbe: true },
+  ))
+  expect(native.configs[0]).toMatchObject({ sileroVad: { maxSpeechDuration: 20 } })
+  expect(native.recognizerBuilds).toBe(1)
+
+  native.speech = true
+  native.texts = ['alpha', '']
+  expect(transcribe(wave(), 'zh', { preview: true, hotwords: ['Alpha'] }).text).toBe('Alpha')
+  expect(native.recognizerBuilds).toBe(1)
+
+  native.texts = ['alpha', '']
+  expect(transcribe(wave(), 'auto', { hotwords: [] }).text).toBe('alpha')
+  expect(native.recognizerBuilds).toBe(1)
+
+  native.texts = ['alpha', '']
+  expect(transcribe(wave(), 'auto', { hotwords: ['Alpha'] }).text).toBe('Alpha')
+  expect(native.recognizerBuilds).toBe(2)
+
+  native.texts = ['alpha', '']
+  expect(transcribe(wave(), 'auto', { hotwords: ['Alpha'] }).text).toBe('Alpha')
+  expect(native.recognizerBuilds).toBe(2)
+
+  native.texts = ['alpha', '']
+  expect(transcribe(wave(), 'zh').text).toBe('alpha')
+  expect(native.recognizerBuilds).toBe(3)
+  expect(native.configs.at(-1)).toMatchObject({ modelConfig: { funasrNano: { language: '中文', hotwords: 'Alpha' } } })
+})
+
+it('applies hotword casing for sensevoice requests', () => {
+  native.speech = true
+  native.texts = ['use cordis', '']
+  const transcribe = createTranscriber(Object.assign(Config({ dataRoot: '/cache' }), { model: '/model', tokens: '/tokens', vad: '/vad' }))
+  expect(transcribe(wave(), 'en', { hotwords: ['Cordis'] }).text).toBe('use Cordis')
+})
+
+it('skips funasr-nano startup probe when not requested', () => {
+  native.recognizerBuilds = 0
+  native.configs.length = 0
+  createTranscriber(Object.assign(
+    Config({ dataRoot: '/cache', modelFamily: 'funasr-nano', segmentSeconds: 10 }),
+    { encoderAdaptor: '/ea', llm: '/llm', embedding: '/emb', tokenizerDir: '/tok', vad: '/vad' },
+  ))
+  expect(native.configs[0]).toMatchObject({ sileroVad: { maxSpeechDuration: 10 } })
+  expect(native.recognizerBuilds).toBe(1)
 })

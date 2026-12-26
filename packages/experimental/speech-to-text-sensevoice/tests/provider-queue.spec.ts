@@ -68,3 +68,50 @@ it.each([false, true])('queues recordings during startup and honors waiting canc
     }
   }
 })
+
+it('coalesces stale queued previews and lets final requests preempt pending previews', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-speech-preview-')), ctx = new Context()
+  const startupEntered = Promise.withResolvers<undefined>(), releaseStartup = Promise.withResolvers<undefined>()
+  const gate = createServer((_request, response) => {
+    startupEntered.resolve(undefined)
+    void releaseStartup.promise.then(() => { response.end('ready') })
+  })
+  try {
+    await new Promise<void>((resolve, reject) => { gate.once('error', reject); gate.listen(0, '127.0.0.1', resolve) })
+    const address = gate.address()
+    if (!address || typeof address === 'string') throw Error('Missing gate address')
+    const worker = join(root, 'worker.mjs')
+    const fixtureUrl = new URL('./worker.fixture.mjs', import.meta.url).href
+    await writeFile(worker, `await fetch('http://127.0.0.1:${address.port}/');\nawait import(${JSON.stringify(fixtureUrl)});\n`)
+    vi.mocked(inspectRuntime).mockResolvedValue({ tokens: root, model: root, vad: root, worker })
+    await ctx.plugin(LocalSubprocess)
+    await ctx.plugin(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
+    await ctx.plugin(Provider, { dataRoot: root, idleTimeoutMs: 0, maxPending: 2 })
+    const speech = ctx.get('speechToText')!
+    await vi.waitFor(() => { expect(speech.snapshot().providers[0]?.preparation.phase).toBe('standby') })
+    const first = speech.transcribe(speech.resolve({ audio: new Uint8Array([1, 2]), language: 'zh', preview: true }), new AbortController().signal)
+    const firstResult = first.then(value => ({ value }), (error: unknown) => ({ error }))
+    await startupEntered.promise
+    const stalePreview = speech.transcribe(speech.resolve({ audio: new Uint8Array([2, 3]), language: 'en', preview: true }), new AbortController().signal)
+    const staleResult = stalePreview.then(value => ({ value }), (error: unknown) => ({ error }))
+    const newerPreview = speech.transcribe(speech.resolve({ audio: new Uint8Array([3, 4]), language: 'ja', preview: true }), new AbortController().signal)
+    const newerResult = newerPreview.then(value => ({ value }), (error: unknown) => ({ error }))
+    const finalCall = speech.transcribe(speech.resolve({ audio: new Uint8Array([4, 5]), language: 'zh' }), new AbortController().signal)
+    const finalResult = finalCall.then(value => ({ value }), (error: unknown) => ({ error }))
+    releaseStartup.resolve(undefined)
+    expect(await firstResult).toMatchObject({ value: { text: 'zh' } })
+    expect(await staleResult).toMatchObject({ error: { message: 'Speech preview superseded' } })
+    expect(await newerResult).toMatchObject({ error: { message: 'Speech preview preempted' } })
+    expect(await finalResult).toMatchObject({ value: { text: 'zh' } })
+    expect(await readFile(join(root, 'requests'), 'utf8')).toBe('zh\nzh\n')
+  } finally {
+    releaseStartup.resolve(undefined)
+    try { await ctx.fiber.dispose() } finally {
+      try {
+        if (gate.listening) await new Promise<void>((resolve, reject) => {
+          gate.close((error) => { if (error) reject(error); else resolve() })
+        })
+      } finally { await rm(root, { recursive: true, force: true }) }
+    }
+  }
+})

@@ -237,7 +237,13 @@ export default class SpeechToText extends Service {
     }
     const provider = this.registered(request.providerId ?? this.selection().providerId)
     const language = request.language === undefined ? this.savedLanguage() : this.knownLanguage(request.language)
-    return { provider, audio: request.audio, language: provider.info.languages.includes(language) ? language : AUTO }
+    return {
+      provider,
+      audio: request.audio,
+      language: provider.info.languages.includes(language) ? language : AUTO,
+      ...request.preview === undefined ? {} : { preview: request.preview },
+      ...request.hotwords === undefined ? {} : { hotwords: request.hotwords },
+    }
   }
 
   /**
@@ -253,7 +259,12 @@ export default class SpeechToText extends Service {
     const combined = AbortSignal.any([signal, registration.lifetime.signal])
     const pending = Promise.resolve().then(() => {
       combined.throwIfAborted()
-      return spec.provider.transcribe({ audio: spec.audio, language: spec.language }, combined)
+      return spec.provider.transcribe({
+        audio: spec.audio,
+        language: spec.language,
+        ...spec.preview === undefined ? {} : { preview: spec.preview },
+        ...spec.hotwords === undefined ? {} : { hotwords: spec.hotwords },
+      }, combined)
     })
     registration.pending.add(pending)
     try {

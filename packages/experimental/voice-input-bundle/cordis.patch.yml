@@ -3,10 +3,25 @@
       name: '@deepseek-ai/dsh-experimental-speech-to-text'
       config:
         defaultProvider: auto
-        autoOrder: [deepseek-asr, sensevoice-local]
+        autoOrder: [deepseek-asr, sensevoice-local, qwen3-asr-local, funasr-nano-local]
     - id: speech-to-text-sensevoice
       name: '@deepseek-ai/dsh-experimental-speech-to-text-sensevoice'
       config:
+        dataRoot: !!js dshHomePath('speech-to-text', 'sensevoice')
+    - id: speech-to-text-qwen3-asr
+      name: '@deepseek-ai/dsh-experimental-speech-to-text-sensevoice'
+      config:
+        providerId: qwen3-asr-local
+        modelFamily: qwen3-asr
+        threads: 4
+        dataRoot: !!js dshHomePath('speech-to-text', 'sensevoice')
+    - id: speech-to-text-funasr-nano
+      name: '@deepseek-ai/dsh-experimental-speech-to-text-sensevoice'
+      config:
+        providerId: funasr-nano-local
+        modelFamily: funasr-nano
+        threads: 4
+        segmentSeconds: 20
         dataRoot: !!js dshHomePath('speech-to-text', 'sensevoice')
     - id: speech-to-text-deepseek
       name: '@deepseek-ai/dsh-speech-to-text-deepseek'

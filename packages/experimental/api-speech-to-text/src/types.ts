@@ -16,6 +16,10 @@ export interface TranscriptionRequest {
   readonly audioBase64: string
   readonly providerId?: SpeechProviderId
   readonly language?: string
+  /** When true, request an intermediate live preview; cloud providers return empty without billing. */
+  readonly preview?: boolean
+  /** Optional hotwords for contextual biasing; workspace terms are only merged for Host-local providers. */
+  readonly hotwords?: readonly string[]
 }
 
 /** Current provider choices and audio intake limits. */

@@ -44,10 +44,11 @@ export interface SpeechDownloadFailure {
 }
 
 /**
- * Why a provider refuses recordings until the user acts; automatic selection skips it. `sign-in-required`: neither a
- * DeepSeek account sign-in nor a DeepSeek API key is available.
+ * Why a provider refuses recordings until the user acts; automatic selection skips it.
+ * `sign-in-required`: neither a DeepSeek account sign-in nor a DeepSeek API key is available.
+ * `cpu-unsupported`: the Host CPU failed the local recognizer's startup audio probe.
  */
-export type SpeechUnavailableReason = 'sign-in-required'
+export type SpeechUnavailableReason = 'sign-in-required' | 'cpu-unsupported'
 
 /** Host-owned preparation state; byte totals describe downloads, never estimated installation percentages. */
 export type SpeechPreparationState = (
@@ -127,6 +128,10 @@ export interface SpeechInput {
   readonly audio: Uint8Array
   /** A hint the provider lists in `languages`. */
   readonly language: string
+  /** When true, request an intermediate live preview; providers may coalesce or ignore stale previews. */
+  readonly preview?: boolean
+  /** Optional sanitized domain or workspace hotwords for recognizers that support contextual biasing. */
+  readonly hotwords?: readonly string[]
 }
 
 /** Final transcription; an empty string means no speech was recognized. */
@@ -154,6 +159,10 @@ export interface SpeechRequest {
   readonly audio: Uint8Array
   readonly providerId?: SpeechProviderId
   readonly language?: string
+  /** When true, request an intermediate live preview instead of a final transcript. */
+  readonly preview?: boolean
+  /** Optional sanitized domain or workspace hotwords for recognizers that support contextual biasing. */
+  readonly hotwords?: readonly string[]
 }
 
 /** Resolved selection pins the exact registered provider, including its lifetime. */

@@ -1,5 +1,5 @@
 /** Local provider queueing, cancellation and process cleanup with real managed subprocesses. */
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +10,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Config } from '../src/config.ts'
 import { SenseVoiceWorker } from '../src/recognizer.ts'
 import { inspectRuntime, prepareRuntime } from '../src/runtime.ts'
+import { cpuProbeCachePath, currentCpuFingerprint, readCpuProbeVerdict, writeCpuProbeVerdict } from '../src/cpu-probe.ts'
 import { SpeechDownloadError } from '../src/download-error.ts'
+import { createRequire } from 'node:module'
+
+const sherpaVersion = (createRequire(import.meta.url)('sherpa-onnx-node/package.json') as { version: string }).version
 
 vi.mock('../src/runtime.ts', () => ({ inspectRuntime: vi.fn(), prepareRuntime: vi.fn() }))
 const cleanup: Array<() => Promise<void>> = []
@@ -478,4 +482,101 @@ it('reuses a loaded worker only after explicitly classified input rejection', as
   expect(worker.snapshot().phase).toBe('standby')
   expect((await worker.transcribe({ audio, language: 'zh' }, signal())).text).toBe('zh')
   expect(spawn).toHaveBeenCalledTimes(2)
+})
+
+it('short-circuits funasr-nano inspect and prepare when the CPU probe cache says unsupported', async () => {
+  const { worker, root, spawn } = await fixture({ modelFamily: 'funasr-nano', cpuProbeEnabled: true })
+  const fp = currentCpuFingerprint(sherpaVersion)
+  await writeCpuProbeVerdict(cpuProbeCachePath(root), fp, 'unsupported', 0)
+
+  worker.inspect()
+  await vi.waitFor(() => { expect(worker.snapshot().phase).toBe('unavailable') })
+  expect(worker.snapshot()).toMatchObject({ phase: 'unavailable', reason: 'cpu-unsupported' })
+  expect(inspectRuntime).not.toHaveBeenCalled()
+  expect(spawn).not.toHaveBeenCalled()
+
+  worker.prepare()
+  await vi.waitFor(() => { expect(worker.snapshot()).toMatchObject({ phase: 'unavailable', reason: 'cpu-unsupported' }) })
+  expect(prepareRuntime).not.toHaveBeenCalled()
+  expect(spawn).not.toHaveBeenCalled()
+})
+
+it('caches ok after a passing funasr-nano probe and skips re-probing on restart', async () => {
+  const { worker, root, spawn } = await fixture({ modelFamily: 'funasr-nano', cpuProbeEnabled: true })
+  const workerPath = join(root, 'probe-ok.mjs')
+  await writeFile(workerPath, `
+    import { createServer } from 'node:http'
+    const cfg = JSON.parse(process.argv[2])
+    const server = createServer((req, res) => {
+      const url = new URL(req.url, 'http://localhost')
+      req.resume()
+      req.on('end', () => {
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify({
+          text: JSON.stringify({
+            preview: url.searchParams.get('preview'),
+            hotwords: req.headers['x-dsh-hotwords'] ?? null,
+            probed: Boolean(cfg.runCpuProbe),
+          }),
+          audioSeconds: 1,
+          inferenceSeconds: 0.1,
+        }))
+      })
+    })
+    server.listen(0, '127.0.0.1', () => {
+      process.stdout.write(JSON.stringify({ port: server.address().port, probed: Boolean(cfg.runCpuProbe) }) + '\\n')
+    })
+  `)
+  vi.mocked(prepareRuntime).mockResolvedValue({
+    encoderAdaptor: root, llm: root, embedding: root, tokenizerDir: root,
+    probeAudio: join(root, 'lyrics.wav'), vad: root, worker: workerPath,
+  })
+  await prepare(worker)
+  expect(JSON.parse(spawn.mock.calls[0]![0].argv.at(-1)!)).toMatchObject({ runCpuProbe: true })
+  const fp = currentCpuFingerprint(sherpaVersion)
+  expect(await readCpuProbeVerdict(cpuProbeCachePath(root), fp)).toBe('ok')
+
+  const result = await worker.transcribe({ audio, language: 'zh', preview: true, hotwords: ['TypeScript'] }, signal())
+  expect(JSON.parse(result.text)).toEqual({
+    preview: '1',
+    hotwords: Buffer.from(JSON.stringify(['TypeScript']), 'utf8').toString('base64'),
+    probed: true,
+  })
+
+  const restarted = await fixture({ modelFamily: 'funasr-nano', cpuProbeEnabled: true })
+  await writeCpuProbeVerdict(cpuProbeCachePath(restarted.root), fp, 'ok', 2)
+  vi.mocked(prepareRuntime).mockResolvedValue({
+    encoderAdaptor: restarted.root, llm: restarted.root, embedding: restarted.root, tokenizerDir: restarted.root,
+    probeAudio: join(restarted.root, 'lyrics.wav'), vad: restarted.root, worker: workerPath,
+  })
+  await prepare(restarted.worker)
+  expect(JSON.parse(restarted.spawn.mock.calls[0]![0].argv.at(-1)!)).not.toHaveProperty('runCpuProbe')
+})
+
+it('caches unsupported and preserves unavailable state when funasr-nano probe fails on prepare or wake', async () => {
+  const { worker, root } = await fixture({ modelFamily: 'funasr-nano', cpuProbeEnabled: true })
+  const failWorker = join(root, 'probe-fail.mjs')
+  await writeFile(failWorker, 'process.stdout.write(\'{"cpuUnsupported":true}\\n\', () => { process.exit(0) })\n')
+  vi.mocked(prepareRuntime).mockResolvedValue({
+    encoderAdaptor: root, llm: root, embedding: root, tokenizerDir: root,
+    probeAudio: join(root, 'lyrics.wav'), vad: root, worker: failWorker,
+  })
+  worker.prepare()
+  await vi.waitFor(() => { expect(worker.snapshot().phase).toBe('unavailable') }, { timeout: 10000 })
+  expect(worker.snapshot()).toMatchObject({ phase: 'unavailable', reason: 'cpu-unsupported' })
+  const fp = currentCpuFingerprint(sherpaVersion)
+  expect(await readCpuProbeVerdict(cpuProbeCachePath(root), fp)).toBe('unsupported')
+
+  const wake = await fixture({ modelFamily: 'funasr-nano', cpuProbeEnabled: true })
+  const wakeWorker = join(wake.root, 'probe-fail.mjs')
+  await writeFile(wakeWorker, 'process.stdout.write(\'{"cpuUnsupported":true}\\n\', () => { process.exit(0) })\n')
+  vi.mocked(inspectRuntime).mockResolvedValue({
+    encoderAdaptor: wake.root, llm: wake.root, embedding: wake.root, tokenizerDir: wake.root,
+    probeAudio: join(wake.root, 'lyrics.wav'), vad: wake.root, worker: wakeWorker,
+  })
+  wake.worker.inspect()
+  await vi.waitFor(() => { expect(wake.worker.snapshot().phase).toBe('standby') })
+  await expect(wake.worker.transcribe({ audio, language: 'zh' }, signal())).rejects.toThrow('empty output')
+  expect(wake.worker.snapshot()).toMatchObject({ phase: 'unavailable', reason: 'cpu-unsupported' })
+  expect(await readCpuProbeVerdict(cpuProbeCachePath(wake.root), fp)).toBe('unsupported')
 })

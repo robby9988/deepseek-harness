@@ -1,11 +1,10 @@
 /** Verified runtime assets and managed command execution for local transcription. */
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, readFileSync } from 'node:fs'
+import { createReadStream, createWriteStream, readFileSync } from 'node:fs'
 import { access, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { createWriteStream } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-subprocess'
@@ -23,18 +22,58 @@ export interface Asset {
   readonly bytes: number
 }
 
+interface Qwen3AsrLock {
+  convFrontend: Asset
+  encoder: Asset
+  decoder: Asset
+  tokenizer: Asset[]
+}
+
+interface FunasrNanoLock {
+  encoderAdaptor: Asset
+  llm: Asset
+  embedding: Asset
+  tokenizer: Asset[]
+  probeAudio: Asset
+}
+
 interface RuntimeLock {
   models: Record<Config['precision'], Asset>
   tokens: Asset
   vad: Asset
+  qwen3Asr: Qwen3AsrLock
+  funasrNano: FunasrNanoLock
 }
 
 /** Prepared model and process paths, private to the local provider. */
 export interface RuntimePaths {
-  readonly model: string
-  readonly tokens: string
+  readonly model?: string | undefined
+  readonly tokens?: string | undefined
+  readonly convFrontend?: string | undefined
+  readonly encoder?: string | undefined
+  readonly decoder?: string | undefined
+  readonly encoderAdaptor?: string | undefined
+  readonly llm?: string | undefined
+  readonly embedding?: string | undefined
+  readonly tokenizerDir?: string | undefined
+  readonly probeAudio?: string | undefined
   readonly vad: string
   readonly worker: string
+}
+
+interface ManagedAsset {
+  readonly asset: Asset
+  readonly root: string
+  readonly path: string
+  readonly step: 'model' | 'vad'
+}
+
+interface ResolvedRuntime {
+  readonly paths: RuntimePaths
+  readonly modelAssets: readonly ManagedAsset[]
+  readonly requiredPaths: readonly string[]
+  readonly vadAsset: ManagedAsset
+  readonly optionalProbePath?: string
 }
 
 async function matchesAsset(path: string, asset: Asset, signal: AbortSignal): Promise<boolean> {
@@ -52,34 +91,102 @@ async function matchesAsset(path: string, asset: Asset, signal: AbortSignal): Pr
   }
 }
 
-function resolveRuntime(config: Config) {
+function resolveRuntime(config: Config): ResolvedRuntime {
   const supported = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']
   if (!supported.includes(`${process.platform}-${process.arch}`)) throw new Error(`Local speech is unavailable for ${process.platform}-${process.arch}`)
   const lock = JSON.parse(readFileSync(new URL('../runtime/assets.json', import.meta.url), 'utf8')) as RuntimeLock
-  const modelRoot = config.modelDirectory ?? join(config.dataRoot, 'models', 'sensevoice-onnx')
-  const paths: RuntimePaths = {
-    model: join(modelRoot, lock.models[config.precision].name), tokens: join(modelRoot, lock.tokens.name),
-    vad: config.vadModelPath ?? join(config.dataRoot, 'models', 'silero', lock.vad.name),
-    /* v8 ignore next -- built worker resolution is exercised by real Node and Electron process smokes */
-    worker: fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url)),
+  const vadRoot = join(config.dataRoot, 'models', 'silero')
+  const vad = config.vadModelPath ?? join(vadRoot, lock.vad.name)
+  /* v8 ignore next -- built worker resolution is exercised by real Node and Electron process smokes */
+  const worker = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url))
+  const vadAsset: ManagedAsset = { asset: lock.vad, root: vadRoot, path: vad, step: 'vad' }
+
+  if (config.modelFamily === 'qwen3-asr') {
+    const modelRoot = config.modelDirectory ?? join(config.dataRoot, 'models', 'qwen3-asr-0.6b-int8')
+    const tokenizerDir = join(modelRoot, 'tokenizer')
+    const convFrontend = join(modelRoot, lock.qwen3Asr.convFrontend.name)
+    const encoder = join(modelRoot, lock.qwen3Asr.encoder.name)
+    const decoder = join(modelRoot, lock.qwen3Asr.decoder.name)
+    const modelAssets: ManagedAsset[] = [
+      { asset: lock.qwen3Asr.convFrontend, root: modelRoot, path: convFrontend, step: 'model' },
+      { asset: lock.qwen3Asr.encoder, root: modelRoot, path: encoder, step: 'model' },
+      { asset: lock.qwen3Asr.decoder, root: modelRoot, path: decoder, step: 'model' },
+      ...lock.qwen3Asr.tokenizer.map(asset => ({ asset, root: tokenizerDir, path: join(tokenizerDir, asset.name), step: 'model' as const })),
+    ]
+    return {
+      paths: { convFrontend, encoder, decoder, tokenizerDir, vad, worker },
+      modelAssets,
+      requiredPaths: [...modelAssets.map(entry => entry.path), vad],
+      vadAsset,
+    }
   }
-  return { lock, modelRoot, paths }
+
+  if (config.modelFamily === 'funasr-nano') {
+    const modelRoot = config.modelDirectory ?? join(config.dataRoot, 'models', 'funasr-nano-int8')
+    const tokenizerDir = join(modelRoot, 'Qwen3-0.6B')
+    const encoderAdaptor = join(modelRoot, lock.funasrNano.encoderAdaptor.name)
+    const llm = join(modelRoot, lock.funasrNano.llm.name)
+    const embedding = join(modelRoot, lock.funasrNano.embedding.name)
+    const probeAudio = join(modelRoot, lock.funasrNano.probeAudio.name)
+    const modelAssets: ManagedAsset[] = [
+      { asset: lock.funasrNano.encoderAdaptor, root: modelRoot, path: encoderAdaptor, step: 'model' },
+      { asset: lock.funasrNano.llm, root: modelRoot, path: llm, step: 'model' },
+      { asset: lock.funasrNano.embedding, root: modelRoot, path: embedding, step: 'model' },
+      ...lock.funasrNano.tokenizer.map(asset => ({ asset, root: tokenizerDir, path: join(tokenizerDir, asset.name), step: 'model' as const })),
+      ...config.modelDirectory === undefined ? [{ asset: lock.funasrNano.probeAudio, root: modelRoot, path: probeAudio, step: 'model' as const }] : [],
+    ]
+    const paths: RuntimePaths = config.modelDirectory === undefined
+      ? { encoderAdaptor, llm, embedding, tokenizerDir, probeAudio, vad, worker }
+      : { encoderAdaptor, llm, embedding, tokenizerDir, vad, worker }
+    return {
+      paths,
+      modelAssets,
+      requiredPaths: [...modelAssets.map(entry => entry.path), vad],
+      vadAsset,
+      ...config.modelDirectory !== undefined ? { optionalProbePath: probeAudio } : {},
+    }
+  }
+
+  const modelRoot = config.modelDirectory ?? join(config.dataRoot, 'models', 'sensevoice-onnx')
+  const model = join(modelRoot, lock.models[config.precision].name)
+  const tokens = join(modelRoot, lock.tokens.name)
+  const modelAssets: ManagedAsset[] = [
+    { asset: lock.models[config.precision], root: modelRoot, path: model, step: 'model' },
+    { asset: lock.tokens, root: modelRoot, path: tokens, step: 'model' },
+  ]
+  return {
+    paths: { model, tokens, vad, worker },
+    modelAssets,
+    requiredPaths: [model, tokens, vad],
+    vadAsset,
+  }
 }
 
-async function verifyRuntime(config: Config, paths: RuntimePaths, lock: RuntimeLock, signal: AbortSignal): Promise<boolean> {
+async function resolveOptionalProbe(resolved: ResolvedRuntime): Promise<RuntimePaths> {
+  if (resolved.optionalProbePath === undefined) return resolved.paths
+  try {
+    await access(resolved.optionalProbePath)
+    return { ...resolved.paths, probeAudio: resolved.optionalProbePath }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return resolved.paths
+  }
+}
+
+async function verifyRuntime(config: Config, resolved: ResolvedRuntime, signal: AbortSignal): Promise<RuntimePaths | undefined> {
   signal.throwIfAborted()
-  try { await Promise.all([paths.model, paths.tokens, paths.vad].map(path => access(path))) }
+  try { await Promise.all(resolved.requiredPaths.map(path => access(path))) }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    return false
+    return undefined
   }
   const verified = [
-    ...config.modelDirectory === undefined ? [[paths.model, lock.models[config.precision]], [paths.tokens, lock.tokens]] as const : [],
-    ...config.vadModelPath === undefined ? [[paths.vad, lock.vad]] as const : [],
+    ...config.modelDirectory === undefined ? resolved.modelAssets : [],
+    ...config.vadModelPath === undefined ? [resolved.vadAsset] : [],
   ]
-  for (const [path, asset] of verified) if (!await matchesAsset(path, asset, signal)) return false
+  for (const entry of verified) if (!await matchesAsset(entry.path, entry.asset, signal)) return undefined
   signal.throwIfAborted()
-  return true
+  return await resolveOptionalProbe(resolved)
 }
 
 /**
@@ -89,8 +196,8 @@ async function verifyRuntime(config: Config, paths: RuntimePaths, lock: RuntimeL
  * @returns cached paths when all files exist and managed assets match their pinned size and hash; otherwise undefined.
  */
 export async function inspectRuntime(config: Config, signal: AbortSignal): Promise<RuntimePaths | undefined> {
-  const { lock, paths } = resolveRuntime(config)
-  return await verifyRuntime(config, paths, lock, signal) ? paths : undefined
+  const resolved = resolveRuntime(config)
+  return await verifyRuntime(config, resolved, signal)
 }
 
 /**
@@ -157,7 +264,7 @@ export async function downloadAsset(asset: Asset, root: string, signal: AbortSig
  */
 export async function prepareRuntime(_ctx: Context, config: Config, signal: AbortSignal,
   report: (state: SpeechPreparationState) => void = () => {}): Promise<RuntimePaths> {
-  const { lock, modelRoot, paths } = resolveRuntime(config)
+  const resolved = resolveRuntime(config)
   const download = async (asset: Asset, root: string, step: 'model' | 'vad'): Promise<void> => {
     if (await matchesAsset(join(root, asset.name), asset, signal)) return
     const origins = config.modelOrigin === undefined ? config.modelOrigins : [config.modelOrigin]
@@ -174,14 +281,14 @@ export async function prepareRuntime(_ctx: Context, config: Config, signal: Abor
   }
   if (config.modelDirectory === undefined) {
     report({ phase: 'checking', step: 'model', startedAt: Date.now() })
-    await download(lock.models[config.precision], modelRoot, 'model')
-    await download(lock.tokens, modelRoot, 'model')
+    for (const entry of resolved.modelAssets) await download(entry.asset, entry.root, 'model')
   }
   if (config.vadModelPath === undefined) {
     report({ phase: 'checking', step: 'vad', startedAt: Date.now() })
-    await download(lock.vad, join(config.dataRoot, 'models', 'silero'), 'vad')
+    await download(resolved.vadAsset.asset, resolved.vadAsset.root, 'vad')
   }
   report({ phase: 'checking', step: 'verify', startedAt: Date.now() })
-  if (!await verifyRuntime(config, paths, lock, signal)) throw new Error('Speech model verification failed: missing or corrupted model files')
-  return paths
+  const verified = await verifyRuntime(config, resolved, signal)
+  if (!verified) throw new Error('Speech model verification failed: missing or corrupted model files')
+  return verified
 }

@@ -2,10 +2,19 @@
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 
+/** Local recognizer family served by sherpa-onnx-node. */
+export type LocalSpeechModelFamily = 'sensevoice' | 'qwen3-asr' | 'funasr-nano'
+
 /** Local runtime, inference, and retention settings. */
 export interface Config {
   /** Unique registration id; consumers select this exact id. */
   providerId: string
+  /** Selected local recognizer model family. */
+  modelFamily: LocalSpeechModelFamily
+  /** Whether to run and cache the startup audio probe for CPU compatibility. */
+  cpuProbeEnabled: boolean
+  /** Maximum sanitized hotwords forwarded to the recognizer. */
+  maxHotwords: number
   /** Absolute directory for verified ONNX models. */
   dataRoot: string
   /** Existing directory containing the selected ONNX model and tokens.txt; omission downloads verified files. */
@@ -55,6 +64,9 @@ export interface Config {
 /** Validate deployment-varying runtime choices at plugin activation. */
 export const Config: z<Partial<Config>, Config> = z.object({
   providerId: z.string().min(1).default('sensevoice-local'),
+  modelFamily: z.union(['sensevoice', 'qwen3-asr', 'funasr-nano']).default('sensevoice'),
+  cpuProbeEnabled: z.boolean().default(true),
+  maxHotwords: z.natural().min(0).max(64).default(24),
   dataRoot: z.string().min(1).required(),
   modelDirectory: z.union([z.string().min(1), z.const(undefined)]),
   vadModelPath: z.union([z.string().min(1), z.const(undefined)]),

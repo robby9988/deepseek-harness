@@ -47,3 +47,24 @@ it.each([
 ])('rejects invalid download source configuration %j', (config) => {
   expect(() => Provider.Config({ dataRoot: process.cwd(), ...config })).toThrow()
 })
+
+it.each([
+  ['qwen3-asr', 'Qwen3-ASR 0.6B (INT8)', ['auto', 'zh', 'en', 'yue', 'ja', 'ko', 'es', 'fr', 'de', 'ru', 'pt'], 1_200_000_000],
+  ['funasr-nano', 'Fun-ASR-Nano (INT8)', ['auto', 'zh', 'en', 'ja'], 1_500_000_000],
+] as const)('exposes family metadata for %s', async (modelFamily, displayName, expectedLanguages, bytes) => {
+  const ctx = new Context()
+  try {
+    await ctx.plugin(LocalSubprocess)
+    await ctx.plugin(SpeechToText, { defaultProvider: 'local-asr', language: 'auto' })
+    const fiber = ctx.plugin(Provider, { providerId: 'local-asr', dataRoot: process.cwd(), modelFamily })
+    await fiber
+    const info = ctx.get('speechToText')!.listProviders()[0]!
+    expect(info.name).toBe(displayName)
+    expect(info.languages).toEqual(expectedLanguages)
+    expect(info.setupEstimate?.recommendedDiskBytes).toBe(bytes)
+    const parsed = Provider.Config({ dataRoot: process.cwd(), modelFamily })
+    expect(parsed.cpuProbeEnabled).toBe(true)
+    expect(parsed.maxHotwords).toBe(24)
+    await fiber.dispose()
+  } finally { await ctx.fiber.dispose() }
+})

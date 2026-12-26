@@ -5,6 +5,7 @@ import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typer
 import { SpeechTranscriptionError } from '@deepseek-ai/dsh-experimental-speech-to-text'
 import type { SpeechPreparationOptions, SpeechProviderId, SpeechSelectionPatch, Transcript } from '@deepseek-ai/dsh-experimental-speech-to-text/types'
 import type { SpeechCatalog, TranscriptionRequest } from './types.ts'
+import { extractWorkspaceHotwords, mergeHotwords, sanitizeHotwords } from './hotwords.ts'
 import { validateWave } from '@deepseek-ai/dsh-experimental-speech-to-text/wave'
 
 export type * from './types.ts'
@@ -97,10 +98,26 @@ export default class SpeechController extends TypertRemoteService {
       if (audio.toString('base64') !== encoded) throw new Error('Audio must use canonical base64 encoding')
       if (audio.length > this.config.maxAudioBytes) throw new Error('Audio exceeds the configured byte limit')
       validateWave(audio, this.config.maxDurationSeconds)
-      const spec = this.ctx.speechToText.resolve({ audio,
+      if (request.hotwords !== undefined && (!Array.isArray(request.hotwords) || request.hotwords.some(term => typeof term !== 'string'))) {
+        throw new Error('Hotwords must be an array of strings')
+      }
+      const baseRequest = {
+        audio,
         ...request.providerId === undefined ? {} : { providerId: request.providerId },
         ...request.language === undefined ? {} : { language: request.language },
-      })
+        ...request.preview === undefined ? {} : { preview: request.preview },
+      }
+      const initialSpec = this.ctx.speechToText.resolve(baseRequest)
+      if (initialSpec.provider.info.location === 'cloud') {
+        if (request.preview === true) {
+          return { text: '', audioSeconds: 0, inferenceSeconds: 0 }
+        }
+        // Privacy invariant: never forward local workspace or client context hotwords to cloud ASR providers.
+        return await this.ctx.speechToText.transcribe(initialSpec, signal)
+      }
+      const workspaceHotwords = await extractWorkspaceHotwords(this.workspacePaths())
+      const hotwords = mergeHotwords(sanitizeHotwords(request.hotwords), workspaceHotwords)
+      const spec = hotwords.length === 0 ? initialSpec : { ...initialSpec, hotwords }
       return await this.ctx.speechToText.transcribe(spec, signal)
     } catch (error) {
       signal.throwIfAborted()
@@ -108,5 +125,11 @@ export default class SpeechController extends TypertRemoteService {
       throw new RemoteError('speech/transcription-failed', reason,
         error instanceof SpeechTranscriptionError ? { reason, code: error.code } : { reason })
     }
+  }
+
+  private workspacePaths(): string[] {
+    const registry = this.ctx.get('workspaceRegistry' as never) as { list?: () => readonly { readonly path: string }[] } | undefined
+    const items = registry?.list?.()
+    return items ? items.map(item => item.path) : []
   }
 }

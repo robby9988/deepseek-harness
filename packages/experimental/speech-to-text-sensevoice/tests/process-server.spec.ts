@@ -33,4 +33,41 @@ it('serves transcripts on an ephemeral loopback port and rejects unauthorized or
   const nativeFailure = await fetch(`${base}/transcribe`, { method: 'POST', headers, body })
   expect(nativeFailure.status).toBe(500)
   expect(await nativeFailure.json()).toEqual({ error: 'native decode failed' })
+
+  const encodedHotwords = Buffer.from(JSON.stringify(['TypeScript', 'Cordis']), 'utf8').toString('base64')
+  const withOptions = await fetch(`${base}/transcribe?language=en&preview=1`, {
+    method: 'POST',
+    headers: { ...headers, 'x-dsh-hotwords': encodedHotwords },
+    body,
+  })
+  expect(withOptions.status).toBe(200)
+  expect(transcribe).toHaveBeenLastCalledWith(body, 'en', { preview: true, hotwords: ['TypeScript', 'Cordis'] })
+
+  const previewOnly = await fetch(`${base}/transcribe?language=en&preview=1`, { method: 'POST', headers, body })
+  expect(previewOnly.status).toBe(200)
+  expect(transcribe).toHaveBeenLastCalledWith(body, 'en', { preview: true })
+
+  const hotwordsOnly = await fetch(`${base}/transcribe?language=en`, {
+    method: 'POST',
+    headers: { ...headers, 'x-dsh-hotwords': encodedHotwords },
+    body,
+  })
+  expect(hotwordsOnly.status).toBe(200)
+  expect(transcribe).toHaveBeenLastCalledWith(body, 'en', { hotwords: ['TypeScript', 'Cordis'] })
+
+  const badHotwords = await fetch(`${base}/transcribe`, {
+    method: 'POST',
+    headers: { ...headers, 'x-dsh-hotwords': Buffer.from('{bad').toString('base64') },
+    body,
+  })
+  expect(badHotwords.status).toBe(400)
+  expect(await badHotwords.json()).toMatchObject({ code: 'invalid-input' })
+
+  const badSchemaHotwords = await fetch(`${base}/transcribe`, {
+    method: 'POST',
+    headers: { ...headers, 'x-dsh-hotwords': Buffer.from(JSON.stringify([123])).toString('base64') },
+    body,
+  })
+  expect(badSchemaHotwords.status).toBe(400)
+  expect(await badSchemaHotwords.json()).toMatchObject({ code: 'invalid-input' })
 })

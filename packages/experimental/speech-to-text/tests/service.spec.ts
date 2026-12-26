@@ -109,7 +109,12 @@ describe('speech providers', () => {
     const spec = service.resolve({ audio })
     expect(spec).toEqual({ audio, language: 'zh', provider: a })
     expect(service.resolve({ audio, providerId: b.info.id, language: 'en' })).toEqual({ audio, language: 'en', provider: b })
+    expect(service.resolve({ audio, preview: true })).toEqual({ audio, language: 'zh', provider: a, preview: true })
+    expect(service.resolve({ audio, hotwords: ['Cordis', 'DeepSeek'] })).toEqual({
+      audio, language: 'zh', provider: a, hotwords: ['Cordis', 'DeepSeek'],
+    })
     expect(await service.transcribe(spec, input)).toEqual(result)
+    expect(await service.transcribe(service.resolve({ audio, preview: true, hotwords: ['Cordis'] }), input)).toEqual(result)
     expect(() => service.register(a)).toThrow('already registered')
     expect(() => service.resolve({ audio, providerId: 'missing' as SpeechProviderId })).toThrow('unavailable')
     await removeA(); await removeA()

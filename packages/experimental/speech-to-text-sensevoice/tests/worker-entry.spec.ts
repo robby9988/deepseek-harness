@@ -43,6 +43,8 @@ it.each([
   ['a missing launch argument', undefined, TOKEN, 'invalid_type'],
   ['a malformed launch argument', '{', TOKEN, 'JSON'],
   ['launch JSON without model paths', JSON.stringify({ dataRoot: LAUNCH.dataRoot }), TOKEN, '"model"'],
+  ['qwen3-asr launch JSON without convFrontend', JSON.stringify({ dataRoot: LAUNCH.dataRoot, modelFamily: 'qwen3-asr' }), TOKEN, '"convFrontend"'],
+  ['funasr-nano launch JSON without encoderAdaptor', JSON.stringify({ dataRoot: LAUNCH.dataRoot, modelFamily: 'funasr-nano' }), TOKEN, '"encoderAdaptor"'],
   ['launch JSON without a data root', JSON.stringify({ ...LAUNCH, dataRoot: undefined }), TOKEN, 'dataRoot'],
   ['a missing bearer token', JSON.stringify(LAUNCH), undefined, 'invalid_type'],
   ['a malformed bearer token', JSON.stringify(LAUNCH), 'not-hex', '[a-f0-9]{64}'],

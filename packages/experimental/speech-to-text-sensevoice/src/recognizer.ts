@@ -1,12 +1,14 @@
-/** One serial SenseVoice worker with request-owned cancellation and idle reclamation. */
+/** One serial local ASR worker with request-owned cancellation, CPU probing, and idle reclamation. */
 import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import type { SpeechPreparationOptions, SpeechInput, SpeechPreparationState, SpeechPreparationStep, SpeechPreparationStepKind, Transcript } from '@deepseek-ai/dsh-experimental-speech-to-text/types'
 import { deadline } from '@deepseek-ai/dsh-timeout'
 import { z } from 'zod'
 import type { Config } from './config.ts'
+import { cpuProbeCachePath, CpuUnsupportedError, currentCpuFingerprint, readCpuProbeVerdict, writeCpuProbeVerdict } from './cpu-probe.ts'
 import { SpeechInputError } from './input.ts'
 import { SpeechDownloadError } from './download-error.ts'
 import { inspectRuntime, prepareRuntime, type RuntimePaths } from './runtime.ts'
@@ -15,11 +17,21 @@ const transcriptSchema = z.object({
   text: z.string(), audioSeconds: z.number().nonnegative(), inferenceSeconds: z.number().nonnegative(),
 }).strict()
 
+const readinessSchema = z.union([
+  z.object({ port: z.number().int().min(1).max(65535), probed: z.boolean().optional() }).strict(),
+  z.object({ cpuUnsupported: z.literal(true) }).strict(),
+])
+
 interface Worker {
   readonly handle: SubprocessHandle
   readonly url: string
   readonly token: string
   closed: boolean
+}
+
+function readSherpaVersion(): string {
+  const pkg = createRequire(import.meta.url)('sherpa-onnx-node/package.json') as { version: string }
+  return pkg.version
 }
 
 /** Wait for a cancellable operation without losing ownership of its eventual settlement. */
@@ -33,7 +45,7 @@ function waitFor<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * Read one bounded worker readiness frame and reject exit before readiness.
+ * Read one bounded worker readiness frame and reject exit before readiness or unsupported CPUs.
  * @param handle - newly spawned worker with piped stdout.
  * @param limit - maximum readiness bytes.
  * @param signal - startup deadline or caller cancellation.
@@ -51,7 +63,11 @@ export async function readReady(handle: SubprocessHandle, limit: number, signal:
     const end = text.indexOf('\n')
     if (end < 0) return
     try {
-      const value = z.object({ port: z.number().int().min(1).max(65535) }).strict().parse(JSON.parse(text.slice(0, end)))
+      const value = readinessSchema.parse(JSON.parse(text.slice(0, end)))
+      if ('cpuUnsupported' in value) {
+        pending.reject(new CpuUnsupportedError('Fun-ASR-Nano INT8 produced empty output on this CPU'))
+        return
+      }
       pending.resolve(value.port)
     } catch (error) { pending.reject(new Error('Invalid speech worker readiness', { cause: error })) }
   }
@@ -103,6 +119,7 @@ export class SenseVoiceWorker {
   private worker: Worker | undefined
   private tail: Promise<void> = Promise.resolve()
   private pending = 0
+  private readonly queuedPreviews = new Set<{ readonly preempt: AbortController; release: () => void }>()
   private readonly lifetime = new AbortController()
   private idle: ReturnType<typeof setTimeout> | undefined
   private runtime: RuntimePaths | undefined
@@ -140,7 +157,7 @@ export class SenseVoiceWorker {
   }
 
   private publish(state: SpeechPreparationState): void {
-    if (this.preparing && ['ready', 'standby', 'unprepared', 'failed', 'cancelled'].includes(state.phase)) {
+    if (this.preparing && ['ready', 'standby', 'unprepared', 'unavailable', 'failed', 'cancelled'].includes(state.phase)) {
       this.preparing.completed = true
     }
     const previous = this.state
@@ -167,6 +184,15 @@ export class SenseVoiceWorker {
     this.runPreparation(async (signal) => {
       using inspection = deadline(signal, this.config.prepareTimeoutMs, 'SPEECH_PREPARE_TIMEOUT')
       this.publish({ phase: 'checking', step: 'check', startedAt: Date.now() })
+      if (this.config.modelFamily === 'funasr-nano' && this.config.cpuProbeEnabled) {
+        const verdict = await readCpuProbeVerdict(cpuProbeCachePath(this.config.dataRoot), currentCpuFingerprint(readSherpaVersion()))
+        if (verdict === 'unsupported') {
+          this.publish({ phase: 'unavailable', reason: 'cpu-unsupported', steps: this.state.steps.map(({ kind }) => ({
+            kind, status: kind === 'check' ? 'complete' : 'pending',
+          })) })
+          return
+        }
+      }
       const runtime = await inspectRuntime(this.config, inspection.signal)
       inspection.signal.throwIfAborted()
       this.runtime = runtime
@@ -196,7 +222,7 @@ export class SenseVoiceWorker {
     this.preparing = task
     task.settled = this.enqueue(run, abort.signal)
       .catch((error: unknown) => {
-        if (this.lifetime.signal.aborted) return
+        if (this.lifetime.signal.aborted || error instanceof CpuUnsupportedError) return
         this.publish(abort.signal.aborted ? { phase: 'cancelled' }
           : { phase: 'failed', message: error instanceof Error ? error.message : String(error),
             ...error instanceof SpeechDownloadError ? { download: error.download } : {} })
@@ -217,26 +243,52 @@ export class SenseVoiceWorker {
   /**
    * Queue one bounded recording; cancellation never leaves inference running after settlement.
    * Verified resources accept recordings while the worker wakes; other preparation states reject without downloading.
+   * Pending preview requests are coalesced so only the latest preview runs, and any final request preempts pending previews.
    * @param input - complete WAV and language hint.
    * @param signal - caller cancellation.
    * @returns recognized text; cancelled waiting jobs never acquire the worker.
    */
   async transcribe(input: SpeechInput, signal: AbortSignal): Promise<Transcript> {
-    return await this.enqueue(async combined => await this.execute(input, combined), signal)
+    return await this.enqueue(async combined => await this.execute(input, combined), signal, input.preview === true)
   }
 
-  private async enqueue<T>(run: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
-    const combined = AbortSignal.any([signal, this.lifetime.signal])
-    combined.throwIfAborted()
+  private preemptQueuedPreviews(reason: string): void {
+    for (const entry of [...this.queuedPreviews]) {
+      this.queuedPreviews.delete(entry)
+      entry.release()
+      entry.preempt.abort(new Error(reason))
+    }
+  }
+
+  private async enqueue<T>(run: (signal: AbortSignal) => Promise<T>, signal: AbortSignal, preview = false): Promise<T> {
+    const baseSignal = AbortSignal.any([signal, this.lifetime.signal])
+    baseSignal.throwIfAborted()
+    if (preview) {
+      this.preemptQueuedPreviews('Speech preview superseded')
+    } else {
+      this.preemptQueuedPreviews('Speech preview preempted')
+    }
     if (this.pending >= this.config.maxPending) throw new Error('Speech transcription queue is full')
     clearTimeout(this.idle)
+    let counted = true
+    const release = (): void => {
+      if (!counted) return
+      counted = false
+      this.pending--
+    }
     this.pending++
+    const preempt = preview ? new AbortController() : undefined
+    const combined = preempt ? AbortSignal.any([baseSignal, preempt.signal]) : baseSignal
+    const previewEntry = preempt ? { preempt, release } : undefined
+    if (previewEntry) this.queuedPreviews.add(previewEntry)
     const job = this.tail.then(async () => {
+      if (previewEntry) this.queuedPreviews.delete(previewEntry)
       combined.throwIfAborted()
       return await run(combined)
     })
     this.tail = job.then(() => undefined, () => undefined).finally(() => {
-      this.pending--
+      if (previewEntry) this.queuedPreviews.delete(previewEntry)
+      release()
       if (this.pending === 0 && !this.lifetime.signal.aborted && this.config.idleTimeoutMs > 0) {
         this.idle = setTimeout(() => {
           this.tail = this.tail.then(async () => { await this.stop() })
@@ -251,22 +303,38 @@ export class SenseVoiceWorker {
     if (this.worker?.closed) await this.stop()
     if (this.worker) return this.worker
     using setup = deadline(signal, this.config.prepareTimeoutMs, 'SPEECH_PREPARE_TIMEOUT')
+    const shouldProbe = this.config.modelFamily === 'funasr-nano' && this.config.cpuProbeEnabled
+    const probePath = shouldProbe ? cpuProbeCachePath(this.config.dataRoot) : undefined
+    const fingerprint = shouldProbe ? currentCpuFingerprint(readSherpaVersion()) : undefined
+    let cachedVerdict: 'ok' | 'unsupported' | undefined
+    if (probePath && fingerprint) {
+      cachedVerdict = await readCpuProbeVerdict(probePath, fingerprint)
+      if (cachedVerdict === 'unsupported') {
+        this.publish({ phase: 'unavailable', reason: 'cpu-unsupported' })
+        throw new CpuUnsupportedError('Fun-ASR-Nano INT8 produced empty output on this CPU')
+      }
+    }
     const cached = this.runtime !== undefined
     if (!cached) this.publish({ phase: 'checking', step: 'check', startedAt: Date.now() })
     const runtime = this.runtime ?? await prepareRuntime(this.ctx, preparationConfig, setup.signal, (state) => { this.publish(state) })
     this.runtime = runtime
     setup.signal.throwIfAborted()
+    const runCpuProbe = shouldProbe && cachedVerdict === undefined && runtime.probeAudio !== undefined
     this.publish({ phase: cached ? 'waking' : 'loading', step: 'load', startedAt: Date.now() })
     await mkdir(this.config.dataRoot, { recursive: true })
     const token = randomBytes(32).toString('hex')
+    const payload = Object.assign({}, this.config, runtime, runCpuProbe ? { runCpuProbe: true } : {})
     const handle = this.ctx.subprocess.spawn({
-      argv: [process.execPath, ...runtime.worker.endsWith('.ts') ? ['--import', import.meta.resolve('tsx/esm')] : [], runtime.worker, JSON.stringify(Object.assign({}, this.config, runtime))],
+      argv: [process.execPath, ...runtime.worker.endsWith('.ts') ? ['--import', import.meta.resolve('tsx/esm')] : [], runtime.worker, JSON.stringify(payload)],
       cwd: this.config.dataRoot, graceMs: this.config.graceMs,
       env: { DSH_SPEECH_TOKEN: token, ELECTRON_RUN_AS_NODE: '1' },
       stdio: { stdin: 'ignore', stdout: 'pipe', stderr: { maxBytes: this.config.maxLogBytes } },
     })
     try {
       const port = await readReady(handle, this.config.maxLogBytes, setup.signal)
+      if (runCpuProbe && probePath && fingerprint) {
+        await writeCpuProbeVerdict(probePath, fingerprint, 'ok', 2)
+      }
       const worker = { handle, url: `http://127.0.0.1:${port}`, token, closed: false }
       this.worker = worker
       this.publish({ phase: 'ready' })
@@ -278,6 +346,10 @@ export class SenseVoiceWorker {
     } catch (error) {
       handle.terminate()
       await handle.waitForExit()
+      if (error instanceof CpuUnsupportedError && probePath && fingerprint) {
+        await writeCpuProbeVerdict(probePath, fingerprint, 'unsupported', 0)
+        this.publish({ phase: 'unavailable', reason: 'cpu-unsupported' })
+      }
       throw error
     }
   }
@@ -288,8 +360,14 @@ export class SenseVoiceWorker {
     try {
       const worker = await this.start(signal)
       using call = deadline(signal, this.config.inferenceTimeoutMs, 'SPEECH_INFERENCE_TIMEOUT')
-      const response = await fetch(`${worker.url}/transcribe?language=${encodeURIComponent(input.language)}`, {
-        method: 'POST', headers: { authorization: `Bearer ${worker.token}`, 'content-type': 'audio/wav' },
+      const params = new URLSearchParams({ language: input.language })
+      if (input.preview === true) params.set('preview', '1')
+      const headers: Record<string, string> = { authorization: `Bearer ${worker.token}`, 'content-type': 'audio/wav' }
+      if (input.hotwords !== undefined && input.hotwords.length > 0) {
+        headers['x-dsh-hotwords'] = Buffer.from(JSON.stringify(input.hotwords), 'utf8').toString('base64')
+      }
+      const response = await fetch(`${worker.url}/transcribe?${params.toString()}`, {
+        method: 'POST', headers,
         body: Buffer.from(input.audio), signal: call.signal,
       })
       const result = await readTranscript(response, this.config.maxResponseBytes).catch((error: unknown) => {
@@ -301,6 +379,7 @@ export class SenseVoiceWorker {
     } catch (error) {
       if (error instanceof SpeechInputError) throw error
       await this.stop()
+      if (error instanceof CpuUnsupportedError) throw error
       this.publish({ phase: 'standby' })
       throw error
     }

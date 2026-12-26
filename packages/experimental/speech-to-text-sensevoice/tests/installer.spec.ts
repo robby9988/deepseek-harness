@@ -64,9 +64,9 @@ it.each(['model', 'tokens', 'vad'] as const)('requires preparation for a missing
   const paths = await prepareRuntime(new Context(), config, signal)
   fetcher.mockClear()
   expect(await inspectRuntime(config, signal)).toEqual(paths)
-  await writeFile(paths[file], Buffer.alloc(bytes.length))
+  await writeFile(paths[file]!, Buffer.alloc(bytes.length))
   expect(await inspectRuntime(config, signal)).toBeUndefined()
-  await rm(paths[file])
+  await rm(paths[file]!)
   expect(await inspectRuntime(config, signal)).toBeUndefined()
   expect(fetcher).not.toHaveBeenCalled()
 })
@@ -91,7 +91,24 @@ it('reports filesystem access errors instead of treating unreadable caches as ab
 })
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'dsh-speech-onnx-')); roots.push(root)
-  fake.lock = { models: { int8: asset('model.int8.onnx'), fp32: asset('model.onnx') }, tokens: asset('tokens.txt'), vad: asset('silero_vad.onnx') }
+  fake.lock = {
+    models: { int8: asset('model.int8.onnx'), fp32: asset('model.onnx') },
+    tokens: asset('tokens.txt'),
+    vad: asset('silero_vad.onnx'),
+    qwen3Asr: {
+      convFrontend: asset('conv_frontend.onnx'),
+      encoder: asset('encoder.int8.onnx'),
+      decoder: asset('decoder.int8.onnx'),
+      tokenizer: [asset('vocab.json'), asset('merges.txt'), asset('tokenizer_config.json')],
+    },
+    funasrNano: {
+      encoderAdaptor: asset('encoder_adaptor.int8.onnx'),
+      llm: asset('llm.int8.onnx'),
+      embedding: asset('embedding.int8.onnx'),
+      tokenizer: [asset('tokenizer.json'), asset('vocab.json'), asset('merges.txt')],
+      probeAudio: asset('lyrics.wav'),
+    },
+  }
   const fetcher = vi.fn(async (_url: string, _init?: RequestInit) => new Response(bytes)); vi.stubGlobal('fetch', fetcher)
   return { root, fetcher }
 }
@@ -101,7 +118,7 @@ it.each(['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64'])
   const report = vi.fn<(state: SpeechPreparationState) => void>()
   const config = Config({ dataRoot: root, modelOrigin: 'https://mirror.example' })
   const runtime = await prepareRuntime(new Context(), config, new AbortController().signal, report)
-  expect(await readFile(runtime.model)).toEqual(bytes)
+  expect(await readFile(runtime.model!)).toEqual(bytes)
   expect(runtime.tokens).toContain('tokens.txt')
   expect(runtime.vad).toContain('silero_vad.onnx')
   expect(report.mock.calls.map(([state]) => state.step)).toEqual(expect.arrayContaining(['model', 'vad', 'verify']))
@@ -120,7 +137,7 @@ it('selects FP32 explicitly and skips downloads for existing model paths', async
     vadModelPath: runtime.vad })), new AbortController().signal)
   expect(offline).toEqual(runtime)
   expect(fetcher).not.toHaveBeenCalled()
-  await rm(runtime.model)
+  await rm(runtime.model!)
   const missing = Config(Object.assign({}, config, { modelDirectory: root, vadModelPath: runtime.vad }))
   await expect(prepareRuntime(new Context(), missing, new AbortController().signal)).rejects.toThrow()
 })
@@ -168,7 +185,7 @@ it.each(['http', 'network', 'integrity'] as const)('falls back after a %s failur
     return reason === 'http' ? new Response('unavailable', { status: 503 }) : new Response('corrupt')
   })
   const paths = await prepareRuntime(new Context(), Config({ dataRoot: root }), new AbortController().signal)
-  expect(await readFile(paths.model)).toEqual(bytes)
+  expect(await readFile(paths.model!)).toEqual(bytes)
   const downloads = fetcher.mock.calls.filter(([, init]) => init?.method !== 'HEAD').map(([url]) => new URL(url).origin)
   expect(downloads).toEqual(['https://hf-mirror.com', 'https://huggingface.co',
     'https://hf-mirror.com', 'https://huggingface.co', 'https://hf-mirror.com', 'https://huggingface.co'])
@@ -200,4 +217,43 @@ it('reports the final source when every download fails', async () => {
     download: { source: 'https://hf-mirror.com', reason: 'http', status: 503 },
   })
   expect(fetcher.mock.calls.filter(([, init]) => init?.method !== 'HEAD')).toHaveLength(2)
+})
+
+it('prepares and inspects qwen3-asr and funasr-nano model directories', async () => {
+  const { root, fetcher } = await fixture()
+  const signal = new AbortController().signal
+  const qwenConfig = Config({ dataRoot: root, modelFamily: 'qwen3-asr', modelOrigin: 'https://mirror.example' })
+  const qwenPaths = await prepareRuntime(new Context(), qwenConfig, signal)
+  expect(qwenPaths.tokenizerDir).toBe(join(root, 'models', 'qwen3-asr-0.6b-int8', 'tokenizer'))
+  expect(await inspectRuntime(qwenConfig, signal)).toEqual(qwenPaths)
+
+  const funasrConfig = Config({ dataRoot: root, modelFamily: 'funasr-nano', modelOrigin: 'https://mirror.example' })
+  const funasrPaths = await prepareRuntime(new Context(), funasrConfig, signal)
+  expect(funasrPaths.tokenizerDir).toBe(join(root, 'models', 'funasr-nano-int8', 'Qwen3-0.6B'))
+  expect(funasrPaths.probeAudio).toBe(join(root, 'models', 'funasr-nano-int8', 'lyrics.wav'))
+  expect(await inspectRuntime(funasrConfig, signal)).toEqual(funasrPaths)
+
+  const customDir = join(root, 'custom-funasr')
+  await mkdir(join(customDir, 'Qwen3-0.6B'), { recursive: true })
+  for (const name of ['encoder_adaptor.int8.onnx', 'llm.int8.onnx', 'embedding.int8.onnx']) {
+    await writeFile(join(customDir, name), bytes)
+  }
+  for (const name of ['tokenizer.json', 'vocab.json', 'merges.txt']) {
+    await writeFile(join(customDir, 'Qwen3-0.6B', name), bytes)
+  }
+  const customConfig = Config({ dataRoot: root, modelFamily: 'funasr-nano', modelDirectory: customDir, vadModelPath: funasrPaths.vad })
+  const withoutProbe = await inspectRuntime(customConfig, signal)
+  expect(withoutProbe?.probeAudio).toBeUndefined()
+
+  await writeFile(join(customDir, 'lyrics.wav'), bytes)
+  const withProbe = await inspectRuntime(customConfig, signal)
+  expect(withProbe?.probeAudio).toBe(join(customDir, 'lyrics.wav'))
+
+  const probeFailure = Object.assign(new Error('probe unreadable'), { code: 'EACCES' })
+  const accessMock = vi.mocked(access)
+  accessMock.mockImplementation(async (target) => {
+    if (String(target) === join(customDir, 'lyrics.wav')) throw probeFailure
+  })
+  await expect(inspectRuntime(customConfig, signal)).rejects.toBe(probeFailure)
+  expect(fetcher.mock.calls.length).toBeGreaterThan(0)
 })

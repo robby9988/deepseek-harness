@@ -78,3 +78,53 @@ it('preserves cancellation and reports recognizer failures', async () => {
     code: 'speech/transcription-failed', message: 'HTTP 429', details: { reason: 'HTTP 429', code: 'rate-limited' },
   })
 })
+
+it('skips cloud providers for live preview requests and forwards preview to host-local providers', async () => {
+  const ctx = new Context(); roots.push(ctx)
+  const cloudId = 'cloud-asr' as SpeechProviderId
+  const speech = new SpeechToText(ctx, SpeechToText.Config({ defaultProvider: cloudId, language: 'auto' }))
+  const cloudRecognize = vi.fn(async (_input: SpeechInput, _signal: AbortSignal) => ({ text: 'cloud', audioSeconds: 1, inferenceSeconds: 0.1 }))
+  const localRecognize = vi.fn(async (_input: SpeechInput, _signal: AbortSignal) => ({ text: 'partial', audioSeconds: 1, inferenceSeconds: 0.1 }))
+  speech.register({ info: { id: cloudId, name: 'cloud', location: 'cloud', languages: ['auto'] }, transcribe: cloudRecognize })
+  speech.register({ info: { id, name: 'local', location: 'host-local', languages: ['auto'] }, transcribe: localRecognize })
+  const api = new SpeechController(ctx, { maxAudioBytes: 32044, maxDurationSeconds: 1 })
+  expect(await api.transcribe({ audioBase64: recording(), providerId: cloudId, preview: true }, new AbortController().signal))
+    .toEqual({ text: '', audioSeconds: 0, inferenceSeconds: 0 })
+  expect(cloudRecognize).not.toHaveBeenCalled()
+  expect(await api.transcribe({ audioBase64: recording(), providerId: id, preview: true }, new AbortController().signal))
+    .toEqual({ text: 'partial', audioSeconds: 1, inferenceSeconds: 0.1 })
+  expect(localRecognize).toHaveBeenCalledWith(expect.objectContaining({ preview: true }), expect.any(AbortSignal))
+})
+
+it('validates hotwords and only merges workspace hotwords for host-local providers', async () => {
+  const ctx = new Context(); roots.push(ctx)
+  const cloudId = 'cloud-asr' as SpeechProviderId
+  const speech = new SpeechToText(ctx, SpeechToText.Config({ defaultProvider: id, language: 'auto' }))
+  const cloudRecognize = vi.fn(async (_input: SpeechInput, _signal: AbortSignal) => ({ text: 'cloud', audioSeconds: 1, inferenceSeconds: 0.1 }))
+  const localRecognize = vi.fn(async (_input: SpeechInput, _signal: AbortSignal) => ({ text: 'local', audioSeconds: 1, inferenceSeconds: 0.1 }))
+  speech.register({ info: { id: cloudId, name: 'cloud', location: 'cloud', languages: ['auto'] }, transcribe: cloudRecognize })
+  speech.register({ info: { id, name: 'local', location: 'host-local', languages: ['auto'] }, transcribe: localRecognize })
+  const api = new SpeechController(ctx, { maxAudioBytes: 32044, maxDurationSeconds: 1 })
+
+  // Invalid hotwords shape rejected before calling recognizer.
+  await expect(api.transcribe({ audioBase64: recording(), hotwords: [123 as never] }, new AbortController().signal))
+    .rejects.toMatchObject({ code: 'speech/transcription-failed', message: 'Hotwords must be an array of strings' })
+  await expect(api.transcribe({ audioBase64: recording(), hotwords: 'bad' as never }, new AbortController().signal))
+    .rejects.toMatchObject({ code: 'speech/transcription-failed', message: 'Hotwords must be an array of strings' })
+  expect(localRecognize).not.toHaveBeenCalled()
+
+  // With workspaceRegistry present, host-local merges workspace directory names while cloud strips all hotwords.
+  const workspacePath = '/virtual/my-secret-workspace'
+  ctx.provide('workspaceRegistry' as never, { list: () => [{ path: workspacePath }] } as never)
+  await api.transcribe({ audioBase64: recording(), providerId: id, hotwords: ['Cordis', 'cordis'] }, new AbortController().signal)
+  expect(localRecognize).toHaveBeenCalledWith(
+    expect.objectContaining({ hotwords: ['Cordis', 'my-secret-workspace'] }),
+    expect.any(AbortSignal),
+  )
+
+  await api.transcribe({ audioBase64: recording(), providerId: cloudId, hotwords: ['Cordis'] }, new AbortController().signal)
+  expect(cloudRecognize).toHaveBeenCalledWith(
+    expect.not.objectContaining({ hotwords: expect.anything() }),
+    expect.any(AbortSignal),
+  )
+})
