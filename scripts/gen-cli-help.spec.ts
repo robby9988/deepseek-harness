@@ -67,8 +67,8 @@ describe('CLI help discovery', () => {
     }, ['web'])
     expect(visited).toEqual(['', 'plugin', 'web', 'web nested', '--profile web'])
     expect(pages.map(page => page.invocations)).toEqual([
-      ['dsh'], ['dsh plugin'], ['dsh web', 'dsh --profile web'],
-      ['dsh web nested', 'dsh --profile web nested'],
+      ['misi'], ['misi plugin'], ['misi web', 'misi --profile web'],
+      ['misi web nested', 'misi --profile web nested'],
     ])
   })
 
@@ -84,8 +84,8 @@ describe('CLI help discovery', () => {
     }, ['web'])
     expect(visited).toEqual(['', 'plugin', 'web', 'web serve', 'web s', 'web help', '--profile web'])
     expect(pages.map(page => page.invocations)).toEqual([
-      ['dsh'], ['dsh plugin'], ['dsh web', 'dsh web help', 'dsh --profile web', 'dsh --profile web help'],
-      ['dsh web serve', 'dsh web s', 'dsh --profile web serve', 'dsh --profile web s'],
+      ['misi'], ['misi plugin'], ['misi web', 'misi web help', 'misi --profile web', 'misi --profile web help'],
+      ['misi web serve', 'misi web s', 'misi --profile web serve', 'misi --profile web s'],
     ])
   })
 

@@ -54,6 +54,7 @@ import {
   candidateScopeKey,
   renderInstructionChanges,
   renderAgentInstructionSet,
+  scopeForDisplayPath,
   USER_GLOBAL_DIRECTORY,
   USER_GLOBAL_FILE,
   type ChangeRenderItem,
@@ -877,20 +878,23 @@ describe('workspace context instruction discovery', () => {
     }
   })
 
-  it('labels the default DSH home as ~/.dsh when HOME points at the configured default', async () => {
+  it('labels the default Misi home as ~/.misi when HOME points at the configured default', async () => {
     const root = await tempRepo()
     const home = await tempRepo()
     try {
-      await write(join(home, '.dsh/AGENTS.md'), 'global default rule')
+      await write(join(home, '.misi/AGENTS.md'), 'global default rule')
 
-      // A set DSH_HOME would override the homedir default and relabel the home.
+      // A set MISI_HOME or DSH_HOME would override the homedir default and relabel the home.
+      vi.stubEnv('MISI_HOME', '')
       vi.stubEnv('DSH_HOME', '')
       vi.resetModules()
       vi.doMock('node:os', () => ({ homedir: () => home }))
       const isolated = await import('@deepseek-ai/dsh-agent-instructions')
       const files = await isolated.discoverBaselineInstructionFiles({ cwd: root })
 
-      expect(files.map(file => file.displayPath)).toEqual(['~/.dsh/AGENTS.md'])
+      expect(files.map(file => file.displayPath)).toEqual(['~/.misi/AGENTS.md'])
+      expect(scopeForDisplayPath('~/.misi/AGENTS.md')).toBe(USER_GLOBAL_DIRECTORY)
+      expect(scopeForDisplayPath('$MISI_HOME/AGENTS.md')).toBe(USER_GLOBAL_DIRECTORY)
     } finally {
       vi.unstubAllEnvs()
       vi.doUnmock('node:os')
@@ -900,19 +904,19 @@ describe('workspace context instruction discovery', () => {
     }
   })
 
-  it('expands a ~/.dsh DSH_HOME to the operating-system home directory', async () => {
+  it('expands a ~/.misi home to the operating-system home directory', async () => {
     const root = await tempRepo()
     const home = await tempRepo()
     try {
-      await write(join(home, '.dsh/AGENTS.md'), 'global tilde rule')
+      await write(join(home, '.misi/AGENTS.md'), 'global tilde rule')
 
       vi.resetModules()
       vi.doMock('node:os', () => ({ homedir: () => home }))
       const isolated = await import('@deepseek-ai/dsh-agent-instructions')
-      pinHarnessHome('~/.dsh')
+      pinHarnessHome('~/.misi')
       const files = await isolated.discoverBaselineInstructionFiles({ cwd: root })
 
-      expect(files).toEqual([{ absolutePath: join(home, '.dsh/AGENTS.md'), displayPath: '~/.dsh/AGENTS.md' }])
+      expect(files).toEqual([{ absolutePath: join(home, '.misi/AGENTS.md'), displayPath: '~/.misi/AGENTS.md' }])
     } finally {
       vi.unstubAllEnvs()
       vi.doUnmock('node:os')

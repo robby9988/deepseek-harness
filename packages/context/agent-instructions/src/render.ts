@@ -10,6 +10,7 @@ import {
   DEFAULT_AGENTS_HOME_DISPLAY,
   DEFAULT_DSH_HOME_DISPLAY,
   DSH_HOME_ENV,
+  MISI_HOME_ENV,
 } from '@deepseek-ai/dsh-home-paths'
 import type { InstructionFile, LoadedInstructionFile } from './files.ts'
 
@@ -137,7 +138,9 @@ export const USER_GLOBAL_FILE = 'AGENTS.md'
  */
 export function scopeForDisplayPath(displayPath: string): string {
   if (displayPath === `${DEFAULT_DSH_HOME_DISPLAY}/${USER_GLOBAL_FILE}`
-    || displayPath === `$${DSH_HOME_ENV}/${USER_GLOBAL_FILE}`) return USER_GLOBAL_DIRECTORY
+    || displayPath === `$${MISI_HOME_ENV}/${USER_GLOBAL_FILE}`
+    || displayPath === `$${DSH_HOME_ENV}/${USER_GLOBAL_FILE}`
+    || displayPath === `~/.dsh/${USER_GLOBAL_FILE}`) return USER_GLOBAL_DIRECTORY
   if (displayPath === `${DEFAULT_AGENTS_HOME_DISPLAY}/${USER_GLOBAL_FILE}`
     || displayPath === `$${AGENTS_HOME_ENV}/${USER_GLOBAL_FILE}`) return AGENTS_GLOBAL_DIRECTORY
   return dirname(displayPath)

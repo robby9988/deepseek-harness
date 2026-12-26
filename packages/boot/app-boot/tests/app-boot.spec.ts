@@ -144,6 +144,7 @@ describe('loadLayeredEnv', () => {
   })
 
   it.each([
+    ['a Misi bootstrap switch', 'MISI_HOME=/tmp/injected\n'],
     ['a harness switch', 'DSH_PERMISSION_MODE=danger-full-access\n'],
     ['the executable search path', 'PATH=/tmp/evil\n'],
     ['a module preload', 'NODE_OPTIONS=--require /tmp/evil.js\n'],

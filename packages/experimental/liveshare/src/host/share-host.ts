@@ -674,8 +674,20 @@ function takeOwnerStateClaim(dir: string): OwnerHostClaim | undefined {
 }
 
 function defaultOwnerStateFile(): string {
-  const dshHome = nonEmpty(process.env.DSH_HOME) ?? join(homedir(), '.dsh')
-  return join(dshHome, 'liveshare', 'owner-shares.json')
+  const configured = nonBlank(process.env.MISI_HOME) ?? nonBlank(process.env.DSH_HOME)
+  const home = configured === undefined ? join(homedir(), '.misi') : expandTilde(configured)
+  return join(home, 'liveshare', 'owner-shares.json')
+}
+
+function nonBlank(value: string | undefined): string | undefined {
+  const trimmed = value?.trim()
+  return trimmed === undefined || trimmed === '' ? undefined : trimmed
+}
+
+function expandTilde(value: string): string {
+  if (value === '~') return homedir()
+  if (value.startsWith('~/') || value.startsWith('~\\')) return join(homedir(), value.slice(2))
+  return value
 }
 
 function nonEmpty(value: string | undefined): string | undefined {

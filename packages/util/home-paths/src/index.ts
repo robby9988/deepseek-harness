@@ -1,5 +1,5 @@
 /**
- * Shared filesystem path helpers for DeepSeek Harness user data.
+ * Shared filesystem path helpers for Misi user data.
  *
  * @module @deepseek-ai/dsh-home-paths
  */
@@ -8,13 +8,22 @@ import { opendir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
-/** Directory name for the default DeepSeek Harness home under the OS home. */
-export const DSH_HOME_DIR_NAME = '.dsh'
+/** Directory name for the default Misi home under the OS home. */
+export const MISI_HOME_DIR_NAME = '.misi'
 
-/** Stable user-facing display form for the default DeepSeek Harness home. */
-export const DEFAULT_DSH_HOME_DISPLAY = `~/${DSH_HOME_DIR_NAME}`
+/** Compatibility alias for {@link MISI_HOME_DIR_NAME}. */
+export const DSH_HOME_DIR_NAME = MISI_HOME_DIR_NAME
 
-/** Environment variable that overrides the default DeepSeek Harness home. */
+/** Stable user-facing display form for the default Misi home. */
+export const DEFAULT_MISI_HOME_DISPLAY = `~/${MISI_HOME_DIR_NAME}`
+
+/** Compatibility alias for {@link DEFAULT_MISI_HOME_DISPLAY}. */
+export const DEFAULT_DSH_HOME_DISPLAY = DEFAULT_MISI_HOME_DISPLAY
+
+/** Primary environment variable that overrides the default Misi home. */
+export const MISI_HOME_ENV = 'MISI_HOME'
+
+/** Compatibility environment variable that overrides the default Misi home. */
 export const DSH_HOME_ENV = 'DSH_HOME'
 
 /** Directory name for the default shared agent configuration root under the OS home. */
@@ -64,11 +73,12 @@ export async function canonicalizeWatchPath(path: string): Promise<string> {
 }
 
 /**
- * Resolve the default DeepSeek Harness home using Node's platform path rules.
- * @returns the absolute default harness home path.
+ * Resolve the default Misi home (`~/.misi`) using Node's platform path rules.
+ * Never reads or falls back to `~/.dsh`.
+ * @returns the absolute default Misi home path.
  */
 export function defaultDshHome(): string {
-  return join(homedir(), DSH_HOME_DIR_NAME)
+  return join(homedir(), MISI_HOME_DIR_NAME)
 }
 
 /**
@@ -91,22 +101,25 @@ export function expandHomePath(path: string): string {
 }
 
 /**
- * Resolve one user-data root from an explicit path, an environment override, and a default.
+ * Resolve one user-data root from an explicit path, ordered environment overrides, and a default.
  * @param configured - explicit path, which has highest precedence.
  * @param env - environment mapping to read.
- * @param envName - environment variable that overrides the default.
+ * @param envNames - environment variables checked in precedence order.
  * @param fallback - default root, used when neither the explicit path nor the environment provides one.
  * @returns the normalized absolute root.
  */
 function resolveRoot(
   configured: string | undefined,
   env: Record<string, string | undefined>,
-  envName: string,
+  envNames: readonly string[],
   fallback: () => string,
 ): string {
-  const fromEnv = env[envName]
-  const selected = configured ?? (fromEnv !== undefined && fromEnv.trim().length > 0 ? fromEnv : fallback())
-  return resolve(expandHomePath(selected))
+  if (configured !== undefined) return resolve(expandHomePath(configured))
+  for (const envName of envNames) {
+    const fromEnv = env[envName]
+    if (fromEnv !== undefined && fromEnv.trim().length > 0) return resolve(expandHomePath(fromEnv))
+  }
+  return resolve(expandHomePath(fallback()))
 }
 
 /**
@@ -122,18 +135,18 @@ function rootDisplay(resolvedRoot: string, defaultRoot: string, defaultLabel: st
 }
 
 /**
- * Resolve the single-root DeepSeek Harness home.
+ * Resolve the single-root Misi home.
  *
- * Precedence, highest first: an explicit configured path, `$DSH_HOME`, then
- * `~/.dsh`. The harness keeps all user data under one root. An empty or
- * whitespace-only `$DSH_HOME` is treated as unset, so a blank override never
- * resolves the home to the current working directory.
- * @param configured - explicit harness-home override, which has highest precedence.
- * @param env - environment mapping used to read `DSH_HOME`.
- * @returns the normalized absolute harness home path.
+ * Precedence, highest first: an explicit configured path, `$MISI_HOME`, `$DSH_HOME`,
+ * then `~/.misi`. Never reads or falls back to `~/.dsh` on disk. An empty or
+ * whitespace-only override is treated as unset, so a blank override never resolves
+ * the home to the current working directory.
+ * @param configured - explicit home override, which has highest precedence.
+ * @param env - environment mapping used to read `MISI_HOME` and `DSH_HOME`.
+ * @returns the normalized absolute Misi home path.
  */
 export function resolveDshHome(configured?: string, env: Record<string, string | undefined> = process.env): string {
-  return resolveRoot(configured, env, DSH_HOME_ENV, defaultDshHome)
+  return resolveRoot(configured, env, [MISI_HOME_ENV, DSH_HOME_ENV], defaultDshHome)
 }
 
 /**
@@ -141,21 +154,21 @@ export function resolveDshHome(configured?: string, env: Record<string, string |
  *
  * Precedence, highest first: an explicit configured path, `$DSH_AGENTS_HOME`,
  * then `~/.agents`. The root holds configuration shared with other agent tools,
- * so it stays independent of the DeepSeek Harness home. An empty or
- * whitespace-only `$DSH_AGENTS_HOME` is treated as unset, so a blank override
- * never resolves the root to the current working directory.
+ * so it stays independent of the Misi home. An empty or whitespace-only
+ * `$DSH_AGENTS_HOME` is treated as unset, so a blank override never resolves
+ * the root to the current working directory.
  * @param configured - explicit shared-root override, which has highest precedence.
  * @param env - environment mapping used to read `DSH_AGENTS_HOME`.
  * @returns the normalized absolute shared agent configuration root.
  */
 export function resolveAgentsHome(configured?: string, env: Record<string, string | undefined> = process.env): string {
-  return resolveRoot(configured, env, AGENTS_HOME_ENV, defaultAgentsHome)
+  return resolveRoot(configured, env, [AGENTS_HOME_ENV], defaultAgentsHome)
 }
 
 /**
- * Join path segments onto the resolved DeepSeek Harness home. It addresses the
+ * Join path segments onto the resolved Misi home. It addresses the
  * existing top-level entries; a new path uses {@link dshPath} with its category.
- * @param segments - path segments appended to the Harness home; an empty list returns the home itself.
+ * @param segments - path segments appended to the Misi home; an empty list returns the home itself.
  * @returns the normalized absolute joined path.
  */
 export function dshHomePath(...segments: string[]): string {
@@ -163,7 +176,7 @@ export function dshHomePath(...segments: string[]): string {
 }
 
 /**
- * Join path segments onto the resolved Harness home's `cache` directory without creating it; no arguments returns the directory itself.
+ * Join path segments onto the resolved Misi home's `cache` directory without creating it; no arguments returns the directory itself.
  * @param optionsOrSegment - explicit home override, or the first path segment; omission uses the default home resolution.
  * @param segments - additional path segments after the first child, if any.
  * @returns the normalized absolute cache path.
@@ -174,8 +187,8 @@ export function dshCachePath(optionsOrSegment: { dshHome?: string } | string = {
 }
 
 /**
- * Category directory under the Harness home, named after the XDG Base Directory
- * kinds. A new file kept under `$DSH_HOME` belongs to exactly one category, and
+ * Category directory under the Misi home, named after the XDG Base Directory
+ * kinds. A new file kept under `$MISI_HOME` belongs to exactly one category, and
  * the category directory name equals the category. Existing top-level entries,
  * such as `sessions/`, `profiles/`, and `.credentials.yaml`, keep their current
  * locations; the [home path categories proposal](../../../../.agents/notes/proposed/architecture/2026-11-04-dsh-home-path-categories.md)
@@ -192,16 +205,16 @@ export function dshCachePath(optionsOrSegment: { dshHome?: string } | string = {
  */
 export type DshHomeCategory = 'config' | 'data' | 'state' | 'cache' | 'backup'
 
-/** A category directory under an explicitly configured Harness home. */
+/** A category directory under an explicitly configured Misi home. */
 export interface DshPathLocation {
   /** Category directory to join under. */
   category: DshHomeCategory
-  /** Explicit harness-home override, resolved by {@link resolveDshHome}; omission uses `$DSH_HOME`, then `~/.dsh`. */
+  /** Explicit home override, resolved by {@link resolveDshHome}; omission uses `$MISI_HOME`, `$DSH_HOME`, then `~/.misi`. */
   dshHome?: string | undefined
 }
 
 /**
- * Join path segments onto one category directory of the Harness home without
+ * Join path segments onto one category directory of the Misi home without
  * creating it. An owner passes its own directory name, normally its package
  * name without the `@deepseek-ai/dsh-` prefix, as the first segment.
  * @param location - category under the resolved home, or a category with an explicit home override.
@@ -214,15 +227,15 @@ export function dshPath(location: DshHomeCategory | DshPathLocation, ...segments
 }
 
 /**
- * Describe a resolved harness home symbolically for user-facing display.
+ * Describe a resolved Misi home symbolically for user-facing display.
  *
  * It never returns an absolute machine path: the default home is labelled
- * `~/.dsh`, and any configured home is labelled `$DSH_HOME`.
+ * `~/.misi`, and any configured home is labelled `$DSH_HOME`.
  * @param resolvedHome - the absolute path returned by {@link resolveDshHome}.
- * @returns `~/.dsh` for the default home, otherwise `$DSH_HOME`.
+ * @returns `~/.misi` for the default home, otherwise `$DSH_HOME`.
  */
 export function dshHomeDisplay(resolvedHome: string): string {
-  return rootDisplay(resolvedHome, defaultDshHome(), DEFAULT_DSH_HOME_DISPLAY, DSH_HOME_ENV)
+  return rootDisplay(resolvedHome, defaultDshHome(), DEFAULT_MISI_HOME_DISPLAY, DSH_HOME_ENV)
 }
 
 /**

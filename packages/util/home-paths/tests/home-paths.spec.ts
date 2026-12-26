@@ -6,7 +6,10 @@ import {
   AGENTS_HOME_DIR_NAME,
   DEFAULT_AGENTS_HOME_DISPLAY,
   DEFAULT_DSH_HOME_DISPLAY,
+  DEFAULT_MISI_HOME_DISPLAY,
   DSH_HOME_DIR_NAME,
+  MISI_HOME_DIR_NAME,
+  MISI_HOME_ENV,
   agentsHomeDisplay,
   canonicalizeWatchPath,
   defaultAgentsHome,
@@ -24,42 +27,48 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-describe('dsh path helpers', () => {
-  it('owns the shared default DSH home directory name', () => {
-    expect(DSH_HOME_DIR_NAME).toBe('.dsh')
-    expect(DEFAULT_DSH_HOME_DISPLAY).toBe('~/.dsh')
-    expect(defaultDshHome()).toBe(join(homedir(), '.dsh'))
+describe('misi home path helpers', () => {
+  it('owns the shared default Misi home directory name (~/.misi) and never defaults to ~/.dsh', () => {
+    expect(MISI_HOME_DIR_NAME).toBe('.misi')
+    expect(DSH_HOME_DIR_NAME).toBe('.misi')
+    expect(MISI_HOME_ENV).toBe('MISI_HOME')
+    expect(DEFAULT_MISI_HOME_DISPLAY).toBe('~/.misi')
+    expect(DEFAULT_DSH_HOME_DISPLAY).toBe('~/.misi')
+    expect(defaultDshHome()).toBe(join(homedir(), '.misi'))
   })
 
   it('expands tilde paths without changing non-tilde paths', () => {
     expect(expandHomePath('~')).toBe(homedir())
-    expect(expandHomePath('~/.dsh')).toBe(join(homedir(), '.dsh'))
-    expect(expandHomePath('~\\.dsh')).toBe(join(homedir(), '.dsh'))
-    expect(expandHomePath('/tmp/.dsh')).toBe('/tmp/.dsh')
-    expect(expandHomePath('~other/.dsh')).toBe('~other/.dsh')
+    expect(expandHomePath('~/.misi')).toBe(join(homedir(), '.misi'))
+    expect(expandHomePath('~\\.misi')).toBe(join(homedir(), '.misi'))
+    expect(expandHomePath('/tmp/.misi')).toBe('/tmp/.misi')
+    expect(expandHomePath('~other/.misi')).toBe('~other/.misi')
   })
 
-  it('resolves explicit path before DSH_HOME and the default', () => {
-    const envHome = join(homedir(), 'env-dsh')
+  it('resolves explicit path before MISI_HOME, DSH_HOME, and the default', () => {
+    const misiEnvHome = join(homedir(), 'env-misi')
+    const dshEnvHome = join(homedir(), 'env-dsh')
 
-    expect(resolveDshHome('/tmp/explicit-dsh', { DSH_HOME: '~/env-dsh' })).toBe(resolve('/tmp/explicit-dsh'))
-    expect(resolveDshHome(undefined, { DSH_HOME: '~/env-dsh' })).toBe(envHome)
+    expect(resolveDshHome('/tmp/explicit-misi', { MISI_HOME: '~/env-misi', DSH_HOME: '~/env-dsh' })).toBe(resolve('/tmp/explicit-misi'))
+    expect(resolveDshHome(undefined, { MISI_HOME: '~/env-misi', DSH_HOME: '~/env-dsh' })).toBe(misiEnvHome)
+    expect(resolveDshHome(undefined, { MISI_HOME: '   ', DSH_HOME: '~/env-dsh' })).toBe(dshEnvHome)
+    expect(resolveDshHome(undefined, { DSH_HOME: '~/env-dsh' })).toBe(dshEnvHome)
     expect(resolveDshHome(undefined, {})).toBe(defaultDshHome())
   })
 
-  it('treats an empty or whitespace-only DSH_HOME as unset', () => {
-    expect(resolveDshHome(undefined, { DSH_HOME: '' })).toBe(defaultDshHome())
-    expect(resolveDshHome(undefined, { DSH_HOME: '   ' })).toBe(defaultDshHome())
+  it('treats empty or whitespace-only MISI_HOME and DSH_HOME as unset', () => {
+    expect(resolveDshHome(undefined, { MISI_HOME: '', DSH_HOME: '' })).toBe(defaultDshHome())
+    expect(resolveDshHome(undefined, { MISI_HOME: '   ', DSH_HOME: '   ' })).toBe(defaultDshHome())
   })
 
-  it('joins child segments onto the resolved DSH_HOME', () => {
-    vi.stubEnv('DSH_HOME', '~/env-dsh')
-    expect(dshHomePath()).toBe(join(homedir(), 'env-dsh'))
-    expect(dshHomePath('storages', 'cache')).toBe(join(homedir(), 'env-dsh', 'storages', 'cache'))
+  it('joins child segments onto the resolved home', () => {
+    vi.stubEnv('MISI_HOME', '~/env-misi')
+    expect(dshHomePath()).toBe(join(homedir(), 'env-misi'))
+    expect(dshHomePath('storages', 'cache')).toBe(join(homedir(), 'env-misi', 'storages', 'cache'))
   })
 
   it('labels a resolved home by whether it is the default root', () => {
-    expect(dshHomeDisplay(resolve(defaultDshHome()))).toBe('~/.dsh')
+    expect(dshHomeDisplay(resolve(defaultDshHome()))).toBe('~/.misi')
     expect(dshHomeDisplay('/some/other/root')).toBe('$DSH_HOME')
   })
 
@@ -88,12 +97,13 @@ describe('dsh path helpers', () => {
   })
 
   it.each([
-    [undefined, join(homedir(), '.dsh')],
-    ['', join(homedir(), '.dsh')],
-    ['   ', join(homedir(), '.dsh')],
+    [undefined, join(homedir(), '.misi')],
+    ['', join(homedir(), '.misi')],
+    ['   ', join(homedir(), '.misi')],
     ['~/env-dsh', join(homedir(), 'env-dsh')],
     ['./relative-dsh', resolve('./relative-dsh')],
   ] as const)('resolves cache paths with DSH_HOME=%j', (home, expectedHome) => {
+    vi.stubEnv('MISI_HOME', undefined)
     vi.stubEnv('DSH_HOME', home)
     try {
       expect(dshCachePath()).toBe(join(expectedHome, 'cache'))
@@ -104,6 +114,7 @@ describe('dsh path helpers', () => {
   })
 
   it('resolves configured cache homes before the environment', () => {
+    vi.stubEnv('MISI_HOME', undefined)
     vi.stubEnv('DSH_HOME', '~/env-dsh')
     try {
       expect(dshCachePath({ dshHome: '~/explicit-dsh' })).toBe(join(homedir(), 'explicit-dsh', 'cache'))
@@ -116,11 +127,12 @@ describe('dsh path helpers', () => {
   })
 
   it.each([
-    [undefined, join(homedir(), '.dsh')],
-    ['', join(homedir(), '.dsh')],
+    [undefined, join(homedir(), '.misi')],
+    ['', join(homedir(), '.misi')],
     ['~/env-dsh', join(homedir(), 'env-dsh')],
     ['./relative-dsh', resolve('./relative-dsh')],
   ] as const)('resolves category paths with DSH_HOME=%j', (home, expectedHome) => {
+    vi.stubEnv('MISI_HOME', undefined)
     vi.stubEnv('DSH_HOME', home)
     for (const category of ['config', 'data', 'state', 'cache', 'backup'] as const) {
       expect(dshPath(category)).toBe(join(expectedHome, category))
@@ -129,6 +141,7 @@ describe('dsh path helpers', () => {
   })
 
   it('resolves a configured category home before the environment', () => {
+    vi.stubEnv('MISI_HOME', undefined)
     vi.stubEnv('DSH_HOME', '~/env-dsh')
     expect(dshPath({ category: 'state', dshHome: '~/explicit-dsh' }, 'logs')).toBe(join(homedir(), 'explicit-dsh', 'state', 'logs'))
     expect(dshPath({ category: 'data', dshHome: undefined })).toBe(join(homedir(), 'env-dsh', 'data'))

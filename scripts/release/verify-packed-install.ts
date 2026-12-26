@@ -40,7 +40,8 @@ function consumerEnvironment(consumerRoot: string): NodeJS.ProcessEnv {
   delete environment.NPM_CONFIG_USER_AGENT
   delete environment.NODE_OPTIONS
   delete environment.NODE_PATH
-  environment.DSH_HOME = resolve(consumerRoot, '.dsh')
+  environment.MISI_HOME = resolve(consumerRoot, '.misi')
+  environment.DSH_HOME = resolve(consumerRoot, '.misi')
   environment.DSH_AGENTS_HOME = resolve(consumerRoot, '.agents')
   return environment
 }

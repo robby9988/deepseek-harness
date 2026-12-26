@@ -163,9 +163,29 @@ describe('configuration guards', () => {
     })
   })
 
-  it('derives its default owner state file from DSH_HOME', async () => {
+  it('derives its default owner state file from MISI_HOME before DSH_HOME and expands tilde paths', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'liveshare-misi-home-'))
+    roots.push(root)
+    vi.stubEnv('HOME', root)
+    vi.stubEnv('USERPROFILE', root)
+    vi.stubEnv('MISI_HOME', '~/misi-custom')
+    vi.stubEnv('DSH_HOME', join(root, 'ignored-dsh-home'))
+    vi.stubEnv('LIVESHARE_OWNER_STATE_FILE', '')
+    vi.stubEnv('LIVESHARE_OWNER_CREDENTIAL_FILE', '')
+    const mounted = await mount({ useDshHome: true })
+    expect(mounted.routes.size).toBeGreaterThan(0)
+    await mounted.ctx.fiber.dispose()
+
+    vi.stubEnv('MISI_HOME', '~')
+    const bareTilde = await mount({ useDshHome: true })
+    expect(bareTilde.routes.size).toBeGreaterThan(0)
+    await bareTilde.ctx.fiber.dispose()
+  })
+
+  it('derives its default owner state file from DSH_HOME when MISI_HOME is blank', async () => {
     const root = mkdtempSync(join(tmpdir(), 'liveshare-dsh-home-'))
     roots.push(root)
+    vi.stubEnv('MISI_HOME', '   ')
     vi.stubEnv('DSH_HOME', root)
     vi.stubEnv('LIVESHARE_OWNER_STATE_FILE', '')
     vi.stubEnv('LIVESHARE_OWNER_CREDENTIAL_FILE', '')
@@ -174,10 +194,12 @@ describe('configuration guards', () => {
     await mounted.ctx.fiber.dispose()
   })
 
-  it('falls back to the user home when neither DSH_HOME nor a state file is named', async () => {
+  it('falls back to the user home when neither MISI_HOME, DSH_HOME nor a state file is named', async () => {
     const root = mkdtempSync(join(tmpdir(), 'liveshare-home-'))
     roots.push(root)
     vi.stubEnv('HOME', root)
+    vi.stubEnv('USERPROFILE', root)
+    vi.stubEnv('MISI_HOME', '')
     vi.stubEnv('DSH_HOME', '')
     vi.stubEnv('LIVESHARE_OWNER_STATE_FILE', '')
     vi.stubEnv('LIVESHARE_OWNER_CREDENTIAL_FILE', '')

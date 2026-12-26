@@ -226,7 +226,8 @@ export async function runLoaderSmoke(options: LoaderSmokeOptions): Promise<Loade
       ...options.sourceImport !== undefined ? { sourceImport: options.sourceImport } : {},
       tsconfigPath: options.tsconfigPath,
       env: {
-        DSH_HOME: join(cwd, '.dsh'),
+        MISI_HOME: join(cwd, '.misi'),
+        DSH_HOME: join(cwd, '.misi'),
         DSH_AGENTS_HOME: join(cwd, '.agents'),
         ...options.env,
       },

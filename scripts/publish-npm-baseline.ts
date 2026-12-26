@@ -899,7 +899,8 @@ function installedArtifactEnvironment(consumerRoot: string): NodeJS.ProcessEnv {
   const environment = npmClientEnvironment()
   delete environment.NODE_OPTIONS
   delete environment.NODE_PATH
-  environment.DSH_HOME = resolve(consumerRoot, '.dsh')
+  environment.MISI_HOME = resolve(consumerRoot, '.misi')
+  environment.DSH_HOME = resolve(consumerRoot, '.misi')
   environment.DSH_AGENTS_HOME = resolve(consumerRoot, '.agents')
   environment.DEEPSEEK_API_KEY = 'keyless-installed-web-no-call'
   environment.LANG = 'en_US.UTF-8'
